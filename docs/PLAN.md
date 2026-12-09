@@ -69,11 +69,11 @@ Add the write operations and the instructions: `start_claim`, `record_step`, `li
 
 Replace the hello-world agent. Its tools are thin wrappers over the API: `get_claim`, `get_policy`, `get_claim_history`, `get_policy_wording`, `record_decision` and `pay_claim`. The model gets no tool for steps, sign-off or anything that would show it other claims. `run(claim_id, thread_id)` fetches the instructions, calls `start_claim`, streams the agent and posts each step, and returns the final reply. A backend refusal (such as the `409` on a large payout) goes back to the model as the tool's result, so it can explain rather than crash. `agent/__main__.py` gives `uv run -m agent` (every `waiting` claim in queue order) and `uv run -m agent CLM-1001` (one claim), printing each claim's id and outcome.
 
-- [ ] `uv run pytest agent` passes, using the stub model from the existing tests against a `TestClient` backend: one run that declines, one that approves and pays under the limit, and one that approves over the limit, tries to pay, gets the refusal and leaves the claim `awaiting_signoff`.
-- [ ] A test checks that the steps recorded for a run match the stub's tool calls and final reply.
-- [ ] A test checks the CLI works only `waiting` claims, in queue order.
-- [ ] With the backend running, `uv run -m agent CLM-1001` against the real model records a decision with a payout, a two or three sentence reason and a policy section, and the claim ends `decided` or `awaiting_signoff`. (This calls the model once; set `MODEL_NAME=openrouter/free` to run it free.)
-- [ ] `npm run check:python` passes.
+- [x] `uv run pytest agent` passes, using the stub model from the existing tests against a `TestClient` backend: one run that declines, one that approves and pays under the limit, and one that approves over the limit, tries to pay, gets the refusal and leaves the claim `awaiting_signoff`.
+- [x] A test checks that the steps recorded for a run match the stub's tool calls and final reply.
+- [x] A test checks the CLI works only `waiting` claims, in queue order.
+- [ ] With the backend running, `uv run -m agent CLM-1001` against the real model records a decision with a payout, a two or three sentence reason and a policy section, and the claim ends `decided` or `awaiting_signoff`. (This calls the model once; set `MODEL_NAME=openrouter/free` to run it free.) Not yet run: `.env` has no `OPENROUTER_API_KEY`.
+- [x] `npm run check:python` passes.
 
 ### Phase 4: the dashboard, queue and claim views
 
