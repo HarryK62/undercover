@@ -72,7 +72,7 @@ Replace the hello-world agent. Its tools are thin wrappers over the API: `get_cl
 - [x] `uv run pytest agent` passes, using the stub model from the existing tests against a `TestClient` backend: one run that declines, one that approves and pays under the limit, and one that approves over the limit, tries to pay, gets the refusal and leaves the claim `awaiting_signoff`.
 - [x] A test checks that the steps recorded for a run match the stub's tool calls and final reply.
 - [x] A test checks the CLI works only `waiting` claims, in queue order.
-- [ ] With the backend running, `uv run -m agent CLM-1001` against the real model records a decision with a payout, a two or three sentence reason and a policy section, and the claim ends `decided` or `awaiting_signoff`. (This calls the model once; set `MODEL_NAME=openrouter/free` to run it free.) Not yet run: `.env` has no `OPENROUTER_API_KEY`.
+- [x] With the backend running, `uv run -m agent CLM-1001` against the real model records a decision with a payout, a two or three sentence reason and a policy section, and the claim ends `decided` or `awaiting_signoff`. (This calls the model once; set `MODEL_NAME=openrouter/free` to run it free.) Run with the default model: approved for $420.00 and paid, decided.
 - [x] `npm run check:python` passes.
 
 ### Phase 4: the dashboard, queue and claim views
