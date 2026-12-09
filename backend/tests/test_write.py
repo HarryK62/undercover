@@ -1,0 +1,198 @@
+import pytest
+
+from backend import main
+
+
+def decide(client, claim_id, decision, payout):
+    return client.post(
+        f"/api/claims/{claim_id}/decision",
+        json={
+            "decision": decision,
+            "payout": payout,
+            "reason": "Covered by the policy.",
+            "policy_section": "3. Trip Delay",
+        },
+    )
+
+
+def started(client, claim_id="CLM-1001"):
+    assert client.post(f"/api/claims/{claim_id}/start").json()["status"] == (
+        "in_progress"
+    )
+    return claim_id
+
+
+def pay(client, claim_id, amount):
+    return client.post(f"/api/claims/{claim_id}/payment", json={"amount": amount})
+
+
+def test_instructions(client):
+    text = client.get("/api/instructions").json()["text"]
+    assert text.startswith("You are the UnderCover Agent")
+
+
+@pytest.mark.parametrize("decision", ["decline", "refer"])
+def test_decline_and_refer_are_decided_at_once(client, decision):
+    claim = decide(client, started(client), decision, 0).json()
+    assert claim["status"] == "decided"
+    assert claim["decision"]["decision"] == decision
+    assert claim["payment"] is None
+
+
+def test_approve_under_limit_is_decided_once_paid(client):
+    claim_id = started(client)
+    claim = decide(client, claim_id, "approve", 420.004).json()
+    assert claim["status"] == "in_progress"
+    assert claim["decision"]["payout"] == 420.0
+    claim = pay(client, claim_id, 420).json()
+    assert claim["status"] == "decided"
+    assert claim["payment"]["amount"] == 420.0
+    assert claim["payment"]["signed_off_by"] is None
+    summary = client.get("/api/claims").json()[0]
+    assert (summary["decision"], summary["payout"]) == ("approve", 420.0)
+
+
+def test_approve_over_limit_waits_for_sign_off(client):
+    claim_id = started(client)
+    claim = decide(client, claim_id, "approve", 1250).json()
+    assert claim["status"] == "awaiting_signoff"
+
+    refused = pay(client, claim_id, 1250)
+    assert refused.status_code == 409
+    assert "sign-off" in refused.json()["detail"]
+    assert client.get(f"/api/claims/{claim_id}").json()["payment"] is None
+
+    claim = client.post(
+        f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-02"}
+    ).json()
+    assert claim["status"] == "decided"
+    assert claim["payment"] == {
+        "amount": 1250.0,
+        "signed_off_by": "HND-02",
+        "paid_at": claim["payment"]["paid_at"],
+    }
+
+
+def test_payout_at_the_limit_needs_no_sign_off(client):
+    claim_id = started(client)
+    assert decide(client, claim_id, "approve", 1000).json()["status"] == "in_progress"
+    assert pay(client, claim_id, 1000).json()["status"] == "decided"
+
+
+def test_pay_before_any_decision(client):
+    response = pay(client, "CLM-1001", 100)
+    assert response.status_code == 409
+    assert "not approved" in response.json()["detail"]
+
+
+def test_pay_a_declined_claim(client):
+    claim_id = started(client)
+    decide(client, claim_id, "decline", 0)
+    assert pay(client, claim_id, 100).status_code == 409
+
+
+def test_pay_a_different_amount(client):
+    claim_id = started(client)
+    decide(client, claim_id, "approve", 300)
+    response = pay(client, claim_id, 350)
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "The amount $350.00 doesn't match the approved payout $300.00"
+    )
+
+
+def test_pay_twice(client):
+    claim_id = started(client)
+    decide(client, claim_id, "approve", 300)
+    pay(client, claim_id, 300)
+    response = pay(client, claim_id, 300)
+    assert response.status_code == 409
+    assert "already paid" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("decision", "payout"), [("decline", 50), ("refer", 10), ("approve", 0)]
+)
+def test_payout_must_fit_the_decision(client, decision, payout):
+    assert decide(client, started(client), decision, payout).status_code == 422
+
+
+def test_negative_payout_is_invalid(client):
+    assert decide(client, started(client), "approve", -5).status_code == 422
+
+
+def test_decide_a_claim_not_in_progress(client):
+    assert decide(client, "CLM-1001", "decline", 0).status_code == 409
+    claim_id = started(client)
+    decide(client, claim_id, "decline", 0)
+    response = decide(client, claim_id, "approve", 100)
+    assert response.status_code == 409
+    assert "decided" in response.json()["detail"]
+
+
+def test_start_a_decided_claim(client):
+    claim_id = started(client)
+    decide(client, claim_id, "decline", 0)
+    assert client.post(f"/api/claims/{claim_id}/start").status_code == 409
+
+
+def test_start_again_while_in_progress(client):
+    started(client)
+    started(client)
+
+
+def test_sign_off_by_unknown_handler(client):
+    claim_id = started(client)
+    decide(client, claim_id, "approve", 2000)
+    response = client.post(
+        f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-99"}
+    )
+    assert response.status_code == 404
+
+
+def test_sign_off_a_claim_not_waiting(client):
+    response = client.post(
+        "/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-01"}
+    )
+    assert response.status_code == 409
+
+
+def test_sign_off_needs_authority(client, monkeypatch):
+    claim_id = started(client)
+    decide(client, claim_id, "approve", 2000)
+    real_load = main.load
+
+    def junior(database, table, key, value):
+        record = real_load(database, table, key, value)
+        if table == "handlers":
+            record["can_approve_over_limit"] = False
+        return record
+
+    monkeypatch.setattr(main, "load", junior)
+    response = client.post(
+        f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-03"}
+    )
+    assert response.status_code == 403
+
+
+def test_steps_in_order(client):
+    for kind, content in [
+        ("tool_call", "get_claim"),
+        ("tool_result", "{...}"),
+        ("reply", "Approved."),
+    ]:
+        response = client.post(
+            "/api/claims/CLM-1001/steps", json={"kind": kind, "content": content}
+        )
+        assert response.status_code == 200
+    steps = client.get("/api/claims/CLM-1001/steps").json()
+    assert [s["kind"] for s in steps] == ["tool_call", "tool_result", "reply"]
+    assert steps[0]["step_id"] < steps[1]["step_id"] < steps[2]["step_id"]
+
+
+def test_steps_for_unknown_claim(client):
+    assert client.get("/api/claims/CLM-0000/steps").status_code == 404
+    response = client.post(
+        "/api/claims/CLM-0000/steps", json={"kind": "reply", "content": "x"}
+    )
+    assert response.status_code == 404

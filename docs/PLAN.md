@@ -59,11 +59,11 @@ Build `backend/db.py` (connection, schema, seed) and the read operations: `list_
 
 Add the write operations and the instructions: `start_claim`, `record_step`, `list_steps`, `record_decision`, `pay_claim`, `sign_off` and `get_instructions`, with `backend/instructions.md` holding the agent's instructions (how to work a claim, which tools to call in what order, how to work out the payout from section 10 of the wording, and that a decision is two or three sentences naming the section).
 
-- [ ] Tests walk each path through the states: decline and refer go straight to `decided`; an approve at or under $1,000 is `decided` after `pay_claim`; an approve over $1,000 is `awaiting_signoff`, `pay_claim` returns `409` and no payment is recorded, then `sign_off` pays it and the claim is `decided`.
-- [ ] Tests refuse: paying a claim that isn't approved, paying a different amount from the payout, paying twice, a payout above zero on a decline or refer, a decision on a claim that is already decided, and a sign-off by an unknown handler or on a claim not awaiting sign-off.
-- [ ] Steps come back from `list_steps` in the order they were recorded.
-- [ ] `curl -X POST .../api/claims/CLM-1001/payment` with an amount, before any decision, returns `409`.
-- [ ] `npm run check:python` passes with coverage at or above 80%.
+- [x] Tests walk each path through the states: decline and refer go straight to `decided`; an approve at or under $1,000 is `decided` after `pay_claim`; an approve over $1,000 is `awaiting_signoff`, `pay_claim` returns `409` and no payment is recorded, then `sign_off` pays it and the claim is `decided`.
+- [x] Tests refuse: paying a claim that isn't approved, paying a different amount from the payout, paying twice, a payout above zero on a decline or refer, a decision on a claim that is already decided, and a sign-off by an unknown handler or on a claim not awaiting sign-off.
+- [x] Steps come back from `list_steps` in the order they were recorded.
+- [x] `curl -X POST .../api/claims/CLM-1001/payment` with an amount, before any decision, returns `409`.
+- [x] `npm run check:python` passes with coverage at or above 80%.
 
 ### Phase 3: the UnderCover Agent
 

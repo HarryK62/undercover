@@ -5,6 +5,7 @@ import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from http import HTTPStatus
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -15,11 +16,19 @@ from backend.models import (
     ClaimHistory,
     ClaimSummary,
     Decision,
+    DecisionIn,
     Handler,
     Payment,
+    PaymentIn,
     Policy,
+    SignOffIn,
+    Status,
+    Step,
+    StepIn,
     Text,
 )
+
+INSTRUCTIONS = Path(__file__).resolve().parent / "instructions.md"
 
 
 @asynccontextmanager
@@ -35,6 +44,14 @@ Db = Annotated[sqlite3.Connection, Depends(db.get_db)]
 
 def not_found(what: str) -> HTTPException:
     return HTTPException(HTTPStatus.NOT_FOUND, f"{what} not found")
+
+
+def conflict(message: str) -> HTTPException:
+    return HTTPException(HTTPStatus.CONFLICT, message)
+
+
+def money(amount: float) -> str:
+    return f"${amount:,.2f}"
 
 
 def load(database: sqlite3.Connection, table: str, key: str, value: str) -> Any:
@@ -74,6 +91,26 @@ def document(database: sqlite3.Connection, name: str) -> str:
         "SELECT body FROM documents WHERE name = ?", (name,)
     ).fetchone()
     return row["body"]
+
+
+def approval_limit(database: sqlite3.Connection) -> float:
+    return json.loads(document(database, "company"))["payout_approval_limit"]
+
+
+def set_status(database: sqlite3.Connection, claim_id: str, status: Status) -> None:
+    database.execute(
+        "UPDATE claims SET status = ? WHERE claim_id = ?", (status, claim_id)
+    )
+
+
+def record_payment(
+    database: sqlite3.Connection, claim_id: str, amount: float, handler_id: str | None
+) -> None:
+    database.execute(
+        "INSERT INTO payments VALUES (?, ?, ?, ?)",
+        (claim_id, amount, handler_id, db.now()),
+    )
+    set_status(database, claim_id, "decided")
 
 
 def build_claim(database: sqlite3.Connection, claim_id: str) -> Claim:
@@ -152,3 +189,124 @@ def list_handlers(database: Db) -> list[Handler]:
     """List the claims handlers who can sign off payouts."""
     rows = database.execute("SELECT body FROM handlers ORDER BY handler_id")
     return [Handler.model_validate_json(r["body"]) for r in rows]
+
+
+@app.get("/api/instructions", operation_id="get_instructions")
+def get_instructions() -> Text:
+    """Get the UnderCover Agent's instructions."""
+    return Text(text=INSTRUCTIONS.read_text(encoding="utf-8"))
+
+
+@app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
+def start_claim(claim_id: str, database: Db) -> Claim:
+    """Mark a waiting claim as in progress before the agent works it."""
+    status = claim_row(database, claim_id)["status"]
+    if status not in {"waiting", "in_progress"}:
+        raise conflict(f"Claim {claim_id} is {status} and can't be worked again")
+    set_status(database, claim_id, "in_progress")
+    return build_claim(database, claim_id)
+
+
+@app.post("/api/claims/{claim_id}/steps", operation_id="record_step")
+def record_step(claim_id: str, step: StepIn, database: Db) -> Step:
+    """Record one step the agent took on a claim."""
+    claim_row(database, claim_id)
+    created_at = db.now()
+    cursor = database.execute(
+        "INSERT INTO steps (claim_id, kind, content, created_at) VALUES (?, ?, ?, ?)",
+        (claim_id, step.kind, step.content, created_at),
+    )
+    return Step(
+        **step.model_dump(), step_id=cursor.lastrowid or 0, created_at=created_at
+    )
+
+
+@app.get("/api/claims/{claim_id}/steps", operation_id="list_steps")
+def list_steps(claim_id: str, database: Db) -> list[Step]:
+    """List the steps the agent took on a claim, oldest first."""
+    claim_row(database, claim_id)
+    rows = database.execute(
+        "SELECT * FROM steps WHERE claim_id = ? ORDER BY step_id", (claim_id,)
+    )
+    return [Step.model_validate(dict(r)) for r in rows]
+
+
+@app.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
+def record_decision(claim_id: str, decision: DecisionIn, database: Db) -> Claim:
+    """Record a decision on a claim in progress: approve, decline or refer."""
+    status = claim_row(database, claim_id)["status"]
+    if status != "in_progress":
+        raise conflict(
+            f"Claim {claim_id} is {status}; only a claim in progress can be decided"
+        )
+    approve = decision.decision == "approve"
+    if approve and decision.payout <= 0:
+        raise HTTPException(
+            HTTPStatus.UNPROCESSABLE_ENTITY, "An approval needs a payout above zero"
+        )
+    if not approve and decision.payout != 0:
+        raise HTTPException(
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            f"A {decision.decision} has a payout of zero",
+        )
+    payout = round(decision.payout, 2)
+    database.execute(
+        "INSERT OR REPLACE INTO decisions VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            claim_id,
+            decision.decision,
+            payout,
+            decision.reason,
+            decision.policy_section,
+            db.now(),
+        ),
+    )
+    if not approve:
+        set_status(database, claim_id, "decided")
+    elif payout > approval_limit(database):
+        set_status(database, claim_id, "awaiting_signoff")
+    return build_claim(database, claim_id)
+
+
+@app.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
+def pay_claim(claim_id: str, payment: PaymentIn, database: Db) -> Claim:
+    """Pay an approved claim the amount that was approved."""
+    claim_row(database, claim_id)
+    decision = decision_of(database, claim_id)
+    if payment_of(database, claim_id):
+        raise conflict(f"Claim {claim_id} is already paid")
+    if decision is None or decision.decision != "approve":
+        raise conflict(f"Claim {claim_id} is not approved, so it can't be paid")
+    if round(payment.amount, 2) != decision.payout:
+        raise conflict(
+            f"The amount {money(payment.amount)} doesn't match "
+            f"the approved payout {money(decision.payout)}"
+        )
+    limit = approval_limit(database)
+    if decision.payout > limit:
+        raise conflict(
+            f"A payout over {money(limit)} needs a handler's sign-off. "
+            "The claim is waiting for sign-off, "
+            "and the payment is made when a handler signs off."
+        )
+    record_payment(database, claim_id, decision.payout, None)
+    return build_claim(database, claim_id)
+
+
+@app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
+def sign_off(claim_id: str, body: SignOffIn, database: Db) -> Claim:
+    """Sign off a payout over the approval limit as a handler, which pays it."""
+    status = claim_row(database, claim_id)["status"]
+    handler = load(database, "handlers", "handler_id", body.handler_id)
+    if handler is None:
+        raise not_found(f"Handler {body.handler_id}")
+    if not handler["can_approve_over_limit"]:
+        raise HTTPException(
+            HTTPStatus.FORBIDDEN,
+            f"{handler['name']} can't sign off payouts over the limit",
+        )
+    decision = decision_of(database, claim_id)
+    if status != "awaiting_signoff" or decision is None:
+        raise conflict(f"Claim {claim_id} is {status}, not waiting for sign-off")
+    record_payment(database, claim_id, decision.payout, body.handler_id)
+    return build_claim(database, claim_id)
