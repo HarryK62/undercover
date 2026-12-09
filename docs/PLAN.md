@@ -96,10 +96,10 @@ While a claim is `in_progress`, the claim view polls `list_steps` and the claim 
 
 Run the agent over the queue, fix whatever that turns up in the product (not by tuning against the handlers' answers, which stay unopened), and bring `docs/STATUS.md` up to date with what's built, the commands (`npm run dev`, `uv run -m agent`, `uv run -m agent CLM-1001`, `npm run check`) and how to start from a fresh database.
 
-- [ ] On a fresh database, `uv run -m agent` works all 25 claims and none is left `waiting` or `in_progress`. (This is 25 model calls; use `MODEL_NAME=openrouter/free` to run it free, or skip it if you'd rather not spend.)
-- [ ] Every claim over $1,000 that the agent approved is `awaiting_signoff` with no payment recorded.
-- [ ] In the browser through the Playwright MCP server, the queue shows the outcomes and a few claim views show their reasons, sections and steps.
-- [ ] `docs/STATUS.md` is updated, and `npm run check` passes in full.
+- [x] On a fresh database, `uv run -m agent` works all 25 claims and none is left `waiting` or `in_progress`. (This is 25 model calls; use `MODEL_NAME=openrouter/free` to run it free, or skip it if you'd rather not spend.) Run with the default model: 14 approved, 5 declined, 6 referred; 22 decided and 3 waiting for sign-off.
+- [x] Every claim over $1,000 that the agent approved is `awaiting_signoff` with no payment recorded.
+- [x] In the browser through the Playwright MCP server, the queue shows the outcomes and a few claim views show their reasons, sections and steps.
+- [x] `docs/STATUS.md` is updated, and `npm run check` passes in full.
 
 ## Left for later
 

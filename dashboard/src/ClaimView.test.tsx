@@ -32,7 +32,7 @@ it("shows a waiting claim in full", async () => {
   expect(screen.getByText("Waiting")).toBeDefined();
   expect(screen.getByText("No decision yet.")).toBeDefined();
   expect(
-    screen.getByText("The agent hasn't worked this claim yet."),
+    await screen.findByText("The agent hasn't worked this claim yet."),
   ).toBeDefined();
   expect(
     screen.getByText("Total claimed").nextElementSibling?.textContent,

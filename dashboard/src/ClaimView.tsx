@@ -184,7 +184,11 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           </div>
           <div className="panel">
             <h2>What the agent did</h2>
-            <Steps steps={steps ?? []} />
+            {steps === null ? (
+              <p className="muted">Loading…</p>
+            ) : (
+              <Steps steps={steps} />
+            )}
           </div>
           <div className="panel">
             <h2>Policy</h2>
