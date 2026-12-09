@@ -85,12 +85,12 @@ Build the queue (a table of every claim with its status as a colored label, amou
 
 ### Phase 5: live progress and sign-off
 
-While a claim is `in_progress`, the claim view polls `list_steps` and the claim every two seconds and shows each step as it lands (the tool called and a short form of its result, then the final reply); polling stops when the claim leaves `in_progress`. The queue polls too, so statuses change as the agent works. A claim `awaiting_signoff` shows a handler picker and a Sign off button that calls `sign_off`, then shows the payment.
+While a claim is `in_progress`, the claim view polls `list_steps` and the claim every two seconds and shows each step as it lands (the tool called and a short form of its result, then the final reply); polling stops once the claim has left the queue and the agent's final reply is in, since the reply lands a moment after the decision. The queue polls too, so statuses change as the agent works. A claim `awaiting_signoff` shows a handler picker and a Sign off button that calls `sign_off`, then shows the payment.
 
-- [ ] `vitest` tests cover the steps list, polling stopping when the claim is decided, and the sign-off flow, including the error shown when the backend refuses.
-- [ ] Playwright tests in `e2e/` run against their own fresh database (set by `UNDERCOVER_DB` in `playwright.config.ts`) and cover: the queue loads; a claim opens; a claim put into `awaiting_signoff` through the API is signed off in the dashboard and shows as paid and `decided`. No e2e test calls a model.
-- [ ] In the browser through the Playwright MCP server: with the dashboard open on a waiting claim, `uv run -m agent <that claim>` makes the steps appear one by one and the status change without a reload.
-- [ ] `npm run check:ts` and `npm run e2e` pass.
+- [x] `vitest` tests cover the steps list, polling stopping when the claim is decided, and the sign-off flow, including the error shown when the backend refuses.
+- [x] Playwright tests in `e2e/` run against their own fresh database (set by `UNDERCOVER_DB` in `playwright.config.ts`, on ports 8001 and 5174) and cover: the queue loads; a claim opens; a claim put into `awaiting_signoff` through the API is signed off in the dashboard and shows as paid and `decided`. No e2e test calls a model.
+- [x] In the browser through the Playwright MCP server: with the dashboard open on a waiting claim, `uv run -m agent <that claim>` makes the steps appear one by one and the status change without a reload. Checked on CLM-1003: approved for $3,750.00, payment refused, waiting for sign-off.
+- [x] `npm run check:ts` and `npm run e2e` pass.
 
 ### Phase 6: the whole queue, and handover
 

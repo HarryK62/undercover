@@ -9,7 +9,7 @@ The claims pilot, built from `docs/PLAN.md`.
 - The agent's instructions are `backend/instructions.md`, served by `get_instructions`.
 - `agent/`: the UnderCover Agent, LangChain's `create_agent` on OpenRouter. It fetches its instructions from the backend, marks the claim in progress, and records every tool call, tool result and its final reply as steps. Its tools: `get_claim`, `get_policy`, `get_claim_history`, `get_policy_wording`, `record_decision`, `pay_claim`. A backend refusal goes back to the model as the tool's result.
 - `dashboard/`: React, Vite and TypeScript, with hash routes for the queue (`#/`), a claim (`#/claims/CLM-1001`) and the agent's instructions (`#/instructions`, read only). The queue polls every 3 seconds. A claim view polls the claim and the agent's steps every 2 seconds until the claim has left the queue and the agent has replied. A claim waiting for sign-off has a handler picker and a Sign off button. Fonts and colors follow `docs/BRAND.md`, in light and dark mode.
-- `e2e/`: one test of that page.
+- `e2e/`: Playwright tests of the queue, opening a claim, a handler's sign-off and the instructions. They start their own backend on port 8001, on a fresh database in the system temp folder, and their own dashboard on port 5174, so a running `npm run dev` is never touched. No e2e test calls a model.
 
 ## Commands
 
