@@ -1,0 +1,201 @@
+import { useState } from "react";
+import type { Claim, ClaimHistory, Policy, Step } from "./api";
+import { decisionLabels, label, money } from "./format";
+import { SignOff } from "./SignOff";
+import { StatusBadge } from "./StatusBadge";
+import { Steps } from "./Steps";
+import { useResource } from "./useResource";
+
+export const CLAIM_POLL_MS = 2000;
+
+function Loading({ error }: Readonly<{ error: string | null }>) {
+  return <p className={error ? "error" : "muted"}>{error ?? "Loading…"}</p>;
+}
+
+function DecisionPanel({
+  claim,
+  onChange,
+}: Readonly<{ claim: Claim; onChange: () => void }>) {
+  const { decision, payment } = claim;
+  if (decision === null) {
+    return <p className="muted">No decision yet.</p>;
+  }
+  return (
+    <>
+      <p className="decision">
+        <strong>{decisionLabels[decision.decision]}</strong>
+        {decision.decision === "approve" && (
+          <span className="mono"> {money(decision.payout)}</span>
+        )}
+      </p>
+      <p>{decision.reason}</p>
+      <p className="muted small">Policy section: {decision.policy_section}</p>
+      {payment && (
+        <p className="paid">
+          Paid {money(payment.amount)}
+          {payment.signed_off_by && `, signed off by ${payment.signed_off_by}`}
+        </p>
+      )}
+      {claim.status === "awaiting_signoff" && (
+        <SignOff
+          claimId={claim.claim_id}
+          payout={decision.payout}
+          onSignedOff={onChange}
+        />
+      )}
+    </>
+  );
+}
+
+function PolicyPanel({ policyId }: Readonly<{ policyId: string }>) {
+  const { data: policy, error } = useResource<Policy>(
+    `/api/policies/${policyId}`,
+    null,
+  );
+  if (policy === null) return <Loading error={error} />;
+  return (
+    <dl>
+      <dt>Policy</dt>
+      <dd className="mono">{policy.policy_id}</dd>
+      <dt>Plan</dt>
+      <dd>{policy.plan_details.name}</dd>
+      <dt>Add-ons</dt>
+      <dd>{policy.add_ons.map(label).join(", ") || "None"}</dd>
+      <dt>Bought</dt>
+      <dd className="mono">{policy.purchased_on}</dd>
+      <dt>Trip</dt>
+      <dd>
+        {policy.trip.destination},{" "}
+        <span className="mono">
+          {policy.trip.departs_on} to {policy.trip.returns_on}
+        </span>
+      </dd>
+      <dt>Trip cost</dt>
+      <dd className="mono">{money(policy.trip.trip_cost)}</dd>
+      <dt>Travelers</dt>
+      <dd>{policy.travelers.join(", ")}</dd>
+    </dl>
+  );
+}
+
+function HistoryPanel({ customerId }: Readonly<{ customerId: string }>) {
+  const { data: history, error } = useResource<ClaimHistory>(
+    `/api/customers/${customerId}/history`,
+    null,
+  );
+  if (history === null) return <Loading error={error} />;
+  if (history.previous_claims.length === 0) {
+    return <p className="muted">No earlier claims.</p>;
+  }
+  return (
+    <ul className="history">
+      {history.previous_claims.map((c) => (
+        <li key={c.claim_id}>
+          <span className="mono">{c.filed_on}</span> {c.summary}.{" "}
+          {label(c.outcome)}, {money(c.amount_paid)}.
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ClaimDetails({ claim }: Readonly<{ claim: Claim }>) {
+  return (
+    <>
+      <div className="panel">
+        <h2>Story</h2>
+        <p>{claim.story}</p>
+        <p className="muted small">
+          {label(claim.claim_type)} in {claim.incident_location} on{" "}
+          <span className="mono">{claim.incident_date}</span>, submitted{" "}
+          <span className="mono">{claim.submitted_on}</span>
+        </p>
+      </div>
+      <div className="panel">
+        <h2>Items claimed</h2>
+        <table>
+          <tbody>
+            {claim.items.map((item) => (
+              <tr key={item.description}>
+                <td>{item.description}</td>
+                <td className="muted">{label(item.category)}</td>
+                <td className="amount mono">{money(item.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th colSpan={2}>Total claimed</th>
+              <td className="amount mono">{money(claim.amount_claimed)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <div className="panel">
+        <h2>Documents</h2>
+        {claim.documents.map((doc) => (
+          <div key={doc.name} className="document">
+            <h3>
+              {doc.name} <span className="muted small">{label(doc.type)}</span>
+            </h3>
+            <p>{doc.content}</p>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
+  const claimPath = `/api/claims/${claimId}`;
+  // Once the agent has replied and the claim has left the queue, nothing
+  // changes without a handler, so polling stops.
+  const [finished, setFinished] = useState(false);
+  const pollMs = finished ? null : CLAIM_POLL_MS;
+  const { data: claim, error, refresh } = useResource<Claim>(claimPath, pollMs);
+  const { data: steps } = useResource<Step[]>(`${claimPath}/steps`, pollMs);
+  const nowFinished =
+    claim !== null &&
+    !["waiting", "in_progress"].includes(claim.status) &&
+    steps?.at(-1)?.kind === "reply";
+  if (nowFinished !== finished) setFinished(nowFinished);
+
+  if (claim === null) return <Loading error={error} />;
+
+  return (
+    <section>
+      <p>
+        <a href="#/">Back to the queue</a>
+      </p>
+      <div className="title-row">
+        <h1>
+          <span className="mono">{claim.claim_id}</span> {claim.summary}
+        </h1>
+        <StatusBadge status={claim.status} />
+      </div>
+      <div className="columns">
+        <div className="column">
+          <ClaimDetails claim={claim} />
+        </div>
+        <div className="column">
+          <div className="panel">
+            <h2>Decision</h2>
+            <DecisionPanel claim={claim} onChange={refresh} />
+          </div>
+          <div className="panel">
+            <h2>What the agent did</h2>
+            <Steps steps={steps ?? []} />
+          </div>
+          <div className="panel">
+            <h2>Policy</h2>
+            <PolicyPanel policyId={claim.policy_id} />
+          </div>
+          <div className="panel">
+            <h2>Earlier claims</h2>
+            <HistoryPanel customerId={claim.customer_id} />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

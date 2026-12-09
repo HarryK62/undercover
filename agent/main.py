@@ -19,7 +19,8 @@ load_dotenv(override=True)
 BACKEND_URL = "http://localhost:8000"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "openai/gpt-6-luna"
-STEP_LENGTH = 600
+# Tool results are long JSON; the dashboard only needs enough to follow along.
+STEP_LENGTH = {"tool_call": 600, "tool_result": 200, "reply": 2000}
 
 
 def backend() -> httpx.Client:
@@ -113,8 +114,9 @@ def model() -> ChatOpenAI:
     )
 
 
-def shorten(text: str) -> str:
-    return text if len(text) <= STEP_LENGTH else text[:STEP_LENGTH] + "…"
+def shorten(kind: str, text: str) -> str:
+    limit = STEP_LENGTH[kind]
+    return text if len(text) <= limit else text[:limit] + "…"
 
 
 def steps(update: dict[str, Any]) -> Iterator[tuple[str, str]]:
@@ -148,7 +150,7 @@ def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
             request(
                 "POST",
                 f"/api/claims/{claim_id}/steps",
-                {"kind": kind, "content": shorten(content)},
+                {"kind": kind, "content": shorten(kind, content)},
             )
             if kind == "reply":
                 reply = content

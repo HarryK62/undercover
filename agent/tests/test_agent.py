@@ -103,6 +103,7 @@ def test_steps_match_the_run(api):
     assert steps[0]["content"] == "get_policy_wording({})"
     assert steps[1]["content"].startswith("get_policy_wording: {")
     assert steps[1]["content"].endswith("…")
+    assert len(steps[1]["content"]) == 201
     assert steps[2]["content"].startswith('record_decision({"claim_id": "CLM-1001"')
     assert steps[4]["content"] == "Referred."
 

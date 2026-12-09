@@ -79,9 +79,9 @@ Replace the hello-world agent. Its tools are thin wrappers over the API: `get_cl
 
 Build the queue (a table of every claim with its status as a colored label, amount claimed, and decision and payout once decided), the claim view (story, items, documents, the policy and plan, the customer's history, then the decision, reason, policy section, payout and payment) and the instructions view (read only). Follow `docs/BRAND.md`: Instrument Sans, JetBrains Mono for ids and amounts, the brand colors with light and dark modes, rounded panels with no outlines, money as $1,250.00. Status colors: waiting Cerulean, in progress Coral, waiting for sign-off Marigold, decided Sea Green.
 
-- [ ] `vitest` tests cover the queue, the claim view with and without a decision, the instructions view, money formatting and the status labels, with `fetch` stubbed; coverage at or above 80%.
-- [ ] In the browser through the Playwright MCP server, with `npm run dev`: the queue shows 25 claims; clicking CLM-1001 opens its claim view; the browser's back button returns to the queue; the instructions view shows the text of `backend/instructions.md`. Screenshots in light and dark mode match the brand.
-- [ ] `npm run check:ts` passes.
+- [x] `vitest` tests cover the queue, the claim view with and without a decision, the instructions view, money formatting and the status labels, with `fetch` stubbed; coverage at or above 80%.
+- [x] In the browser through the Playwright MCP server, with `npm run dev`: the queue shows 25 claims; clicking CLM-1001 opens its claim view; the browser's back button returns to the queue; the instructions view shows the text of `backend/instructions.md`. Screenshots in light and dark mode match the brand.
+- [x] `npm run check:ts` passes.
 
 ### Phase 5: live progress and sign-off
 

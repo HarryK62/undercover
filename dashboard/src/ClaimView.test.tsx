@@ -1,0 +1,193 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { CLAIM_POLL_MS, ClaimView } from "./ClaimView";
+import { claim, claimRoutes, Reply, serve, step } from "./fakeApi";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const approved = {
+  decision: "approve" as const,
+  payout: 420,
+  reason: "Covered by Trip Delay.",
+  policy_section: "3. Trip Delay",
+  decided_at: "2026-12-09T03:10:45+00:00",
+};
+
+it("shows a waiting claim in full", async () => {
+  serve(claimRoutes(claim()));
+  render(<ClaimView claimId="CLM-1001" />);
+  expect(
+    await screen.findByText("My flight home from Rome was canceled."),
+  ).toBeDefined();
+  expect(screen.getByText("Waiting")).toBeDefined();
+  expect(screen.getByText("No decision yet.")).toBeDefined();
+  expect(
+    screen.getByText("The agent hasn't worked this claim yet."),
+  ).toBeDefined();
+  expect(
+    screen.getByText("Total claimed").nextElementSibling?.textContent,
+  ).toBe("$420.00");
+  expect(screen.getByText("Hotel receipt")).toBeDefined();
+  expect(await screen.findByText("UnderCover Premium")).toBeDefined();
+  expect(screen.getByText("Electronics plus")).toBeDefined();
+  expect(
+    await screen.findByText(/Checked bag arrived 30 hours late/),
+  ).toBeDefined();
+});
+
+it("shows the decision, the payment and the agent's steps", async () => {
+  const decided = claim({
+    status: "decided",
+    decision: approved,
+    payment: {
+      amount: 420,
+      signed_off_by: null,
+      paid_at: "2026-12-09T03:10:52+00:00",
+    },
+  });
+  serve(
+    claimRoutes(decided, [
+      step(1, "tool_call", 'get_claim({"claim_id": "CLM-1001"})'),
+      step(2, "tool_result", "get_claim: {...}"),
+      step(3, "reply", "Approved for $420.00."),
+    ]),
+  );
+  render(<ClaimView claimId="CLM-1001" />);
+  expect(await screen.findByText("Covered by Trip Delay.")).toBeDefined();
+  expect(screen.getByText("Approved")).toBeDefined();
+  expect(screen.getByText("Policy section: 3. Trip Delay")).toBeDefined();
+  expect(screen.getByText("Paid $420.00")).toBeDefined();
+  expect(await screen.findByText("Approved for $420.00.")).toBeDefined();
+  expect(screen.getByText("Called")).toBeDefined();
+  expect(screen.getByText("Result")).toBeDefined();
+});
+
+it("signs off a payout over the limit", async () => {
+  const waiting = claim({
+    status: "awaiting_signoff",
+    decision: { ...approved, payout: 1250 },
+  });
+  const routes = claimRoutes(waiting, [
+    step(1, "reply", "Waiting for sign-off."),
+  ]);
+  const fetchMock = serve(routes);
+  render(<ClaimView claimId="CLM-1001" />);
+  expect(
+    await screen.findByText(/The payout of \$1,250.00 is over/),
+  ).toBeDefined();
+  const button = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Sign off",
+  });
+  expect(button.disabled).toBe(true);
+
+  await screen.findByRole("option", { name: "Dana Whitfield" });
+  fireEvent.change(screen.getByLabelText("Handler"), {
+    target: { value: "HND-01" },
+  });
+  const signedOff = {
+    ...waiting,
+    status: "decided",
+    payment: { amount: 1250, signed_off_by: "HND-01", paid_at: "2026-12-09" },
+  };
+  routes["POST /api/claims/CLM-1001/sign-off"] = signedOff;
+  routes["GET /api/claims/CLM-1001"] = signedOff;
+  fireEvent.click(button);
+
+  expect(
+    await screen.findByText("Paid $1,250.00, signed off by HND-01"),
+  ).toBeDefined();
+  expect(screen.getByText("Decided")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
+  const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(post?.[1]?.body).toBe('{"handler_id":"HND-01"}');
+});
+
+it("shows why a sign-off was refused", async () => {
+  const routes = claimRoutes(
+    claim({
+      status: "awaiting_signoff",
+      decision: { ...approved, payout: 1250 },
+    }),
+  );
+  routes["POST /api/claims/CLM-1001/sign-off"] = new Reply(409, {
+    detail: "Claim CLM-1001 is decided, not waiting for sign-off",
+  });
+  serve(routes);
+  render(<ClaimView claimId="CLM-1001" />);
+  await screen.findByRole("option", { name: "Dana Whitfield" });
+  fireEvent.change(screen.getByLabelText("Handler"), {
+    target: { value: "HND-01" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Sign off" }));
+  expect(
+    await screen.findByText(
+      "Claim CLM-1001 is decided, not waiting for sign-off",
+    ),
+  ).toBeDefined();
+});
+
+it("follows the agent while it works, then stops polling", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const routes = claimRoutes(claim({ status: "in_progress" }), [
+    step(1, "tool_call", "get_claim({})"),
+  ]);
+  const fetchMock = serve(routes);
+  render(<ClaimView claimId="CLM-1001" />);
+  expect(await screen.findByText("get_claim({})")).toBeDefined();
+  expect(screen.getByText("In progress")).toBeDefined();
+
+  routes["GET /api/claims/CLM-1001"] = claim({
+    status: "decided",
+    decision: {
+      ...approved,
+      decision: "decline",
+      payout: 0,
+    },
+  });
+  routes["GET /api/claims/CLM-1001/steps"] = [
+    step(1, "tool_call", "get_claim({})"),
+    step(2, "reply", "Declined."),
+  ];
+  await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS));
+  expect(await screen.findByText("Declined.")).toBeDefined();
+  expect(screen.getByText("Decided")).toBeDefined();
+
+  const polls = () =>
+    fetchMock.mock.calls.filter(([url]) => url === "/api/claims/CLM-1001")
+      .length;
+  const before = polls();
+  await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS * 3));
+  expect(polls()).toBe(before);
+});
+
+it("says when a customer has no earlier claims", async () => {
+  const routes = claimRoutes(claim());
+  routes["GET /api/customers/CUS-3001/history"] = {
+    customer_id: "CUS-3001",
+    customer_since: "2025-01-01",
+    previous_claims: [],
+  };
+  serve(routes);
+  render(<ClaimView claimId="CLM-1001" />);
+  expect(await screen.findByText("No earlier claims.")).toBeDefined();
+});
+
+it("shows an error for an unknown claim", async () => {
+  serve({
+    "GET /api/claims/CLM-0000": new Reply(404, {
+      detail: "Claim CLM-0000 not found",
+    }),
+  });
+  render(<ClaimView claimId="CLM-0000" />);
+  expect(await screen.findByText("Claim CLM-0000 not found")).toBeDefined();
+});

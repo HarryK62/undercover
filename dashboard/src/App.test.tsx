@@ -1,20 +1,63 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { claimRoutes, claim, serve, summary } from "./fakeApi";
+
+beforeEach(() => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+});
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  window.location.hash = "";
 });
 
-it("shows that the backend is up", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}")));
+function go(hash: string) {
+  act(() => {
+    window.location.hash = hash;
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+}
+
+it("shows the queue by default", async () => {
+  serve({ "GET /api/claims": [summary()] });
   render(<App />);
-  expect(await screen.findByText("Backend: up")).toBeDefined();
+  expect(await screen.findByText("Claims queue")).toBeDefined();
+  expect(
+    screen.getByRole("link", { name: "Queue" }).getAttribute("aria-current"),
+  ).toBe("page");
 });
 
-it("shows that the backend is down", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+it("opens a claim and the instructions from the address", async () => {
+  serve({
+    "GET /api/claims": [summary()],
+    "GET /api/instructions": { text: "You are the UnderCover Agent." },
+    ...claimRoutes(claim()),
+  });
   render(<App />);
-  expect(await screen.findByText("Backend: down")).toBeDefined();
+  await screen.findByText("Claims queue");
+
+  go("#/claims/CLM-1001");
+  expect(
+    await screen.findByText("My flight home from Rome was canceled."),
+  ).toBeDefined();
+
+  go("#/instructions");
+  expect(
+    await screen.findByText("You are the UnderCover Agent."),
+  ).toBeDefined();
+  expect(
+    screen
+      .getByRole("link", { name: "Agent instructions" })
+      .getAttribute("aria-current"),
+  ).toBe("page");
+});
+
+it("shows an error when the instructions can't load", async () => {
+  serve({});
+  window.location.hash = "#/instructions";
+  render(<App />);
+  expect(await screen.findByText("Not found")).toBeDefined();
 });

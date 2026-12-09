@@ -1,0 +1,126 @@
+import { vi } from "vitest";
+import type { Claim, ClaimSummary, Policy, Step } from "./api";
+
+/** A response with a status other than 200. */
+export class Reply {
+  constructor(
+    readonly status: number,
+    readonly body: unknown,
+  ) {}
+}
+
+/** Stub fetch with routes keyed by "METHOD /path"; tests can change them. */
+export function serve(routes: Record<string, unknown>) {
+  const fetchMock = vi.fn((input: string, init?: RequestInit) => {
+    const route = routes[`${init?.method ?? "GET"} ${input}`];
+    let reply = new Reply(200, route);
+    if (route instanceof Reply) reply = route;
+    if (route === undefined) reply = new Reply(404, { detail: "Not found" });
+    return Promise.resolve(Response.json(reply.body, { status: reply.status }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+export function summary(overrides: Partial<ClaimSummary> = {}): ClaimSummary {
+  return {
+    claim_id: "CLM-1001",
+    customer_name: "Maya Patel",
+    claim_type: "trip_delay",
+    summary: "Flight home canceled",
+    amount_claimed: 420,
+    submitted_on: "2026-06-24",
+    status: "waiting",
+    decision: null,
+    payout: null,
+    ...overrides,
+  };
+}
+
+export function claim(overrides: Partial<Claim> = {}): Claim {
+  return {
+    claim_id: "CLM-1001",
+    policy_id: "POL-2001",
+    customer_id: "CUS-3001",
+    claim_type: "trip_delay",
+    submitted_on: "2026-06-24",
+    incident_date: "2026-06-18",
+    incident_location: "Rome, Italy",
+    summary: "Flight home canceled",
+    story: "My flight home from Rome was canceled.",
+    items: [
+      { description: "Airport hotel", category: "accommodation", amount: 245 },
+      { description: "Taxis", category: "transport", amount: 175 },
+    ],
+    amount_claimed: 420,
+    documents: [
+      {
+        name: "Hotel receipt",
+        type: "receipt",
+        content: "One night, $245.00.",
+      },
+    ],
+    status: "waiting",
+    decision: null,
+    payment: null,
+    ...overrides,
+  };
+}
+
+export const policy: Policy = {
+  policy_id: "POL-2001",
+  plan: "premium",
+  add_ons: ["electronics_plus"],
+  purchased_on: "2026-04-22",
+  trip: {
+    destination: "Rome, Italy",
+    departs_on: "2026-06-10",
+    returns_on: "2026-06-18",
+    trip_cost: 3100,
+  },
+  travelers: ["Maya Patel"],
+  plan_details: { name: "UnderCover Premium", deductible: 50 },
+};
+
+export const history = {
+  customer_id: "CUS-3001",
+  customer_since: "2023-04-11",
+  previous_claims: [
+    {
+      claim_id: "CLM-0412",
+      filed_on: "2024-08-19",
+      claim_type: "baggage_delay",
+      summary: "Checked bag arrived 30 hours late",
+      outcome: "approved",
+      amount_paid: 140,
+    },
+  ],
+};
+
+export const handlers = [
+  {
+    handler_id: "HND-01",
+    name: "Dana Whitfield",
+    role: "Senior Claims Handler",
+    can_approve_over_limit: true,
+  },
+];
+
+export function step(
+  step_id: number,
+  kind: Step["kind"],
+  content: string,
+): Step {
+  return { step_id, kind, content, created_at: "2026-12-09T03:10:45+00:00" };
+}
+
+/** The routes a claim view needs, for claim CLM-1001. */
+export function claimRoutes(current: Claim, steps: Step[] = []) {
+  return {
+    "GET /api/claims/CLM-1001": current,
+    "GET /api/claims/CLM-1001/steps": steps,
+    "GET /api/policies/POL-2001": policy,
+    "GET /api/customers/CUS-3001/history": history,
+    "GET /api/handlers": handlers,
+  } as Record<string, unknown>;
+}
