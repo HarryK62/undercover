@@ -14,24 +14,31 @@ class StubModel(GenericFakeChatModel):
     """
 
     failures: list[Any] = Field(default_factory=list)
+    seen: list[str] = Field(default_factory=list)
 
     def bind_tools(self, tools, **kwargs):
         return self
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.seen.append(messages[-1].text)
         if self.failures:
             raise self.failures.pop(0)
         return super()._generate(messages, stop, run_manager, **kwargs)
 
 
-def script(*tool_calls, reply, failures=()):
-    """Script the model's messages: each tool call in turn, then the reply."""
+def script(*turns, reply, failures=()):
+    """Script the model's messages: each turn in order, then the reply.
+
+    A turn is a (tool name, args) call, or a text reply the agent is sent back from.
+    """
     messages = [
-        AIMessage(
+        AIMessage(content=turn)
+        if isinstance(turn, str)
+        else AIMessage(
             content="",
-            tool_calls=[{"name": name, "args": args, "id": f"{name}-{i}"}],
+            tool_calls=[{"name": turn[0], "args": turn[1], "id": f"{turn[0]}-{i}"}],
         )
-        for i, (name, args) in enumerate(tool_calls)
+        for i, turn in enumerate(turns)
     ]
     return [*messages, AIMessage(content=reply)], list(failures)
 

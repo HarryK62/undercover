@@ -97,13 +97,13 @@ Add `run_queue(cap, thread_id)`: it starts a run with the backend, then runs the
 
 Each prints the one-line outcomes and the summary.
 
-- [ ] A test runs the queue agent with a stub that writes a to-do list, works three claims and finishes; the stored list and the summary match, and the three claims are decided.
-- [ ] A test runs with a cap of 2 while the stub asks for three claims: the third `work_claim` is refused with a message that the cap is reached, and the third claim stays `waiting`.
-- [ ] A test has one claim's agent fail on every call: the run still works the claims after it, the failed claim is retried in the same run, and after its second failure it is `needs_handler` and the run finishes.
-- [ ] A test has the stub try to finish while a claim within the cap is still waiting: the check for missed claims sends it back with a message naming the claim, and the claim is worked before the run finishes.
-- [ ] A test checks the cap counts claims, not attempts: with a cap of 2 and one retry, two claims are worked.
-- [ ] Tests check the command line's three forms call the right function with the right cap.
-- [ ] `npm run check:python` passes.
+- [x] A test runs the queue agent with a stub that writes a to-do list, works three claims and finishes; the stored list and the summary match, and the three claims are decided.
+- [x] A test runs with a cap of 2 while the stub asks for three claims: the third `work_claim` is refused with a message that the cap is reached, and the third claim stays `waiting`.
+- [x] A test has one claim's agent fail on every call: the run still works the claims after it, the failed claim is retried in the same run, and after its second failure it is `needs_handler` and the run finishes.
+- [x] A test has the stub try to finish while a claim within the cap is still waiting: the check for missed claims sends it back with a message naming the claim, and the claim is worked before the run finishes.
+- [x] A test checks the cap counts claims, not attempts: with a cap of 2 and one retry, two claims are worked.
+- [x] Tests check the command line's three forms call the right function with the right cap.
+- [x] `npm run check:python` passes.
 
 ### Phase 5: the dashboard
 

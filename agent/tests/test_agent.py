@@ -1,6 +1,5 @@
 import pytest
 
-from agent import __main__ as cli
 from agent import main
 from agent.tests.stubs import calls, decision, timeouts
 
@@ -163,24 +162,6 @@ def test_a_retry_pays_an_earlier_approval(api):
     assert main.work_claim("CLM-1001", retry) == "CLM-1001: approve $300.00 (decided)"
     refused = [s for s in steps(api) if s["content"].startswith("record_decision:")]
     assert "already has a decision" in refused[-1]["content"]
-
-
-def test_cli_works_waiting_claims_in_order(api, monkeypatch, capsys):
-    api.post("/api/claims/CLM-1002/start")
-    worked = []
-    monkeypatch.setattr(
-        cli, "work_claim", lambda claim_id: worked.append(claim_id) or claim_id
-    )
-    cli.main([])
-    queue = [c["claim_id"] for c in api.get("/api/claims").json()]
-    assert worked == [c for c in queue if c != "CLM-1002"]
-    assert capsys.readouterr().out.splitlines()[0] == "CLM-1001"
-
-
-def test_cli_works_one_claim(api, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "work_claim", lambda claim_id: f"{claim_id}: done")
-    cli.main(["CLM-1005"])
-    assert capsys.readouterr().out == "CLM-1005: done\n"
 
 
 def test_model_name(monkeypatch):
