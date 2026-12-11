@@ -169,6 +169,10 @@ def test_a_retry_pays_an_earlier_approval(api_client):
     assert "already has a decision" in refused[-1]["content"]
 
 
+def test_the_backend_is_reached_by_ip_address():
+    assert api.backend().base_url.host == "127.0.0.1"
+
+
 def test_model_name(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)

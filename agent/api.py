@@ -4,7 +4,8 @@ from typing import Any, Literal, TypedDict
 
 import httpx
 
-BACKEND_URL = "http://localhost:8000"
+# Not localhost: on Windows that tries IPv6 first and waits about two seconds a request.
+BACKEND_URL = "http://127.0.0.1:8000"
 
 DecisionKind = Literal["approve", "decline", "refer"]
 DocumentName = Literal["wording", "manual"]
