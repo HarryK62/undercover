@@ -27,8 +27,10 @@ def pay(client, claim_id, amount):
 
 
 def test_instructions(client):
-    text = client.get("/api/instructions").json()["text"]
+    text = client.get("/api/instructions/claim").json()["text"]
     assert text.startswith("You are the UnderCover Agent")
+    assert "read_section" in text
+    assert client.get("/api/instructions/evals").status_code == 404
 
 
 @pytest.mark.parametrize("decision", ["decline", "refer"])

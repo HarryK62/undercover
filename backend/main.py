@@ -46,7 +46,8 @@ DOCUMENTS = {
     "manual": ("claims_manual", "Claims manual"),
 }
 
-INSTRUCTIONS = Path(__file__).resolve().parent / "instructions.md"
+INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
+INSTRUCTION_NAMES = ("queue", "claim")
 
 
 @asynccontextmanager
@@ -274,12 +275,6 @@ def get_section(document_name: str, number: str, database: Db) -> Section:
     raise not_found(f"Section {number} of the {document_name}")
 
 
-@app.get("/api/policy-wording", operation_id="get_policy_wording")
-def get_policy_wording(database: Db) -> Text:
-    """Get the policy wording, the contract that decisions follow."""
-    return Text(text=document(database, "policy_wording"))
-
-
 @app.get("/api/handlers", operation_id="list_handlers")
 def list_handlers(database: Db) -> list[Handler]:
     """List the claims handlers who can sign off payouts."""
@@ -287,10 +282,12 @@ def list_handlers(database: Db) -> list[Handler]:
     return [Handler.model_validate_json(r["body"]) for r in rows]
 
 
-@app.get("/api/instructions", operation_id="get_instructions")
-def get_instructions() -> Text:
-    """Get the UnderCover Agent's instructions."""
-    return Text(text=INSTRUCTIONS.read_text(encoding="utf-8"))
+@app.get("/api/instructions/{name}", operation_id="get_instructions")
+def get_instructions(name: str) -> Text:
+    """Get the agent's instructions for running the queue or working a claim."""
+    if name not in INSTRUCTION_NAMES:
+        raise not_found(f"Instructions {name}")
+    return Text(text=(INSTRUCTIONS / f"{name}.md").read_text(encoding="utf-8"))
 
 
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")

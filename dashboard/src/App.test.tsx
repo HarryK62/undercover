@@ -33,7 +33,7 @@ it("shows the queue by default", async () => {
 it("opens a claim and the instructions from the address", async () => {
   serve({
     "GET /api/claims": [summary()],
-    "GET /api/instructions": { text: "You are the UnderCover Agent." },
+    "GET /api/instructions/claim": { text: "You are the UnderCover Agent." },
     ...claimRoutes(claim()),
   });
   render(<App />);

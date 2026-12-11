@@ -2,7 +2,7 @@
 
 The claims pilot is built, from `docs/PLAN.md`. All six phases are done.
 
-The harness (`docs/PLAN_HARNESS.md`) is being built. Done so far: phase 1, the backend's runs, to-do lists and failed attempts; phase 2, the claims manual and the wording served by section (`get_contents`, `get_section`).
+The harness (`docs/PLAN_HARNESS.md`) is being built. Done so far: phase 1, the backend's runs, to-do lists and failed attempts; phase 2, the claims manual and the wording served by section (`get_contents`, `get_section`); phase 3, the claim agent, which looks up sections, retries failed model calls and puts a failed claim back in the queue (`work_claim`), on DeepSeek V4.1 Flash by default. Until phase 4, `uv run -m agent` still works the waiting claims in queue order, one `work_claim` each.
 
 ## What's built
 

@@ -2,7 +2,7 @@ import type { Text } from "./api";
 import { useResource } from "./useResource";
 
 export function Instructions() {
-  const { data, error } = useResource<Text>("/api/instructions", null);
+  const { data, error } = useResource<Text>("/api/instructions/claim", null);
   return (
     <section>
       <h1>Agent instructions</h1>

@@ -45,9 +45,8 @@ def test_claim_history_has_no_contact_details(client):
         assert private not in text
 
 
-def test_policy_wording(client):
-    text = client.get("/api/policy-wording").json()["text"]
-    assert text.startswith("# UnderCover Travel Insurance: Policy Wording")
+def test_the_whole_wording_is_not_served(client):
+    assert client.get("/api/policy-wording").status_code == 404
 
 
 def test_list_handlers(client):

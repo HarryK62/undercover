@@ -77,15 +77,15 @@ Seed `claims_manual.md` into `documents`, split both documents into their `##` s
 
 Rework `agent/main.py` into the claim agent, and remove `get_policy_wording` from the backend. Its tools: `get_claim`, `get_policy`, `get_claim_history`, `get_contents`, `read_section`, `record_decision` and `pay_claim`. Add `ModelRetryMiddleware`, `ToolRetryMiddleware` for network errors on the backend tools, and `ModelCallLimitMiddleware`; give the model a timeout. Record `read_section` results as `read` steps. Add `work_claim(claim_id)`, the function that runs a claim agent on a fresh thread, records an `error` step and releases the claim on any failure (including a run that ends without a decision), and returns the one-line outcome. Write `backend/instructions/claim.md` from the wording and the manual. Change the default model.
 
-- [ ] `uv run pytest agent` passes with the stub model, including the pilot's tests updated for the new tools.
-- [ ] A test runs a claim whose stub reads manual section 9 and wording section 5 and declines; the steps include two `read` steps naming those sections, and the decision is recorded.
-- [ ] A test has the stub model raise on every call: `work_claim` returns a failure line, the claim is `waiting` with an `error` step, and a second failure leaves it `needs_handler`.
-- [ ] A test has the stub model reply without deciding: `work_claim` treats it as a failed attempt and the claim goes back to `waiting`.
-- [ ] A test has the stub model fail once and then succeed, and the retry middleware lets the claim be decided (the retry delay set to zero in the test).
-- [ ] A test retries a claim that was approved under the limit but not paid: the second attempt pays it, and the decision isn't replaced.
-- [ ] A test checks the default model is `deepseek/deepseek-v4.1-flash` with low reasoning effort, and that `MODEL_NAME` overrides it.
-- [ ] `backend/instructions/claim.md` names `get_contents` and `read_section`, and nothing in it comes from `data/evals/`.
-- [ ] `npm run check:python` passes.
+- [x] `uv run pytest agent` passes with the stub model, including the pilot's tests updated for the new tools.
+- [x] A test runs a claim whose stub reads manual section 9 and wording section 5 and declines; the steps include two `read` steps naming those sections, and the decision is recorded.
+- [x] A test has the stub model raise on every call: `work_claim` returns a failure line, the claim is `waiting` with an `error` step, and a second failure leaves it `needs_handler`.
+- [x] A test has the stub model reply without deciding: `work_claim` treats it as a failed attempt and the claim goes back to `waiting`.
+- [x] A test has the stub model fail once and then succeed, and the retry middleware lets the claim be decided (the retry delay set to zero in the test).
+- [x] A test retries a claim that was approved under the limit but not paid: the second attempt pays it, and the decision isn't replaced.
+- [x] A test checks the default model is `deepseek/deepseek-v4.1-flash` with low reasoning effort, and that `MODEL_NAME` overrides it.
+- [x] `backend/instructions/claim.md` names `get_contents` and `read_section`, and nothing in it comes from `data/evals/`.
+- [x] `npm run check:python` passes.
 
 ### Phase 4: the queue agent
 
