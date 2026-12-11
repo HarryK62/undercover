@@ -33,6 +33,7 @@ def test_instructions(client):
     queue = client.get("/api/instructions/queue").json()["text"]
     assert "write_todos" in queue
     assert "work_claim" in queue
+    assert "Don't use lists, bullets" in queue
     assert client.get("/api/instructions/evals").status_code == 404
 
 
