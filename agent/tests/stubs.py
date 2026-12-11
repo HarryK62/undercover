@@ -49,11 +49,10 @@ def calls(*tool_calls, reply, failures=()):
     return StubModel(messages=iter(messages), failures=failures)
 
 
-def decision(kind, payout, claim_id="CLM-1001"):
+def decision(kind, payout):
     return (
         "record_decision",
         {
-            "claim_id": claim_id,
             "decision": kind,
             "payout": payout,
             "reason": "The reason.",

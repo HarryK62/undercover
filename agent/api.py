@@ -1,0 +1,108 @@
+"""The UnderCover backend's API: one function for each operation the agent uses."""
+
+from typing import Any, Literal, TypedDict
+
+import httpx
+
+BACKEND_URL = "http://localhost:8000"
+
+DecisionKind = Literal["approve", "decline", "refer"]
+DocumentName = Literal["wording", "manual"]
+StepKind = Literal["tool_call", "tool_result", "read", "reply", "error"]
+InstructionsName = Literal["queue", "claim"]
+
+
+class Todo(TypedDict):
+    content: str
+    status: Literal["pending", "in_progress", "completed", "left_for_handler"]
+
+
+class Refused(Exception):
+    """The backend refused a request, with its status code and reason."""
+
+
+def backend() -> httpx.Client:
+    """Return a client for the UnderCover backend."""
+    return httpx.Client(base_url=BACKEND_URL, timeout=30)
+
+
+def _call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    """Send one request to the backend and return its JSON, or raise Refused."""
+    with backend() as client:
+        response = client.request(method, f"/api{path}", json=body)
+    if response.is_error:
+        raise Refused(f"Error {response.status_code}: {response.json()['detail']}")
+    return response.json()
+
+
+def list_claims() -> list[dict[str, Any]]:
+    return _call("GET", "/claims")
+
+
+def get_claim(claim_id: str) -> dict[str, Any]:
+    return _call("GET", f"/claims/{claim_id}")
+
+
+def get_policy(policy_id: str) -> dict[str, Any]:
+    return _call("GET", f"/policies/{policy_id}")
+
+
+def get_claim_history(customer_id: str) -> dict[str, Any]:
+    return _call("GET", f"/customers/{customer_id}/history")
+
+
+def get_contents() -> list[dict[str, Any]]:
+    return _call("GET", "/documents")
+
+
+def get_section(document: DocumentName, number: str) -> dict[str, Any]:
+    return _call("GET", f"/documents/{document}/sections/{number}")
+
+
+def get_instructions(name: InstructionsName) -> str:
+    return _call("GET", f"/instructions/{name}")["text"]
+
+
+def start_claim(claim_id: str) -> dict[str, Any]:
+    return _call("POST", f"/claims/{claim_id}/start")
+
+
+def release_claim(claim_id: str, error: str) -> dict[str, Any]:
+    return _call("POST", f"/claims/{claim_id}/release", {"error": error})
+
+
+def record_step(claim_id: str, kind: StepKind, content: str) -> dict[str, Any]:
+    body = {"kind": kind, "content": content}
+    return _call("POST", f"/claims/{claim_id}/steps", body)
+
+
+def record_decision(
+    claim_id: str,
+    decision: DecisionKind,
+    payout: float,
+    reason: str,
+    policy_section: str,
+) -> dict[str, Any]:
+    body = {
+        "decision": decision,
+        "payout": payout,
+        "reason": reason,
+        "policy_section": policy_section,
+    }
+    return _call("POST", f"/claims/{claim_id}/decision", body)
+
+
+def pay_claim(claim_id: str, amount: float) -> dict[str, Any]:
+    return _call("POST", f"/claims/{claim_id}/payment", {"amount": amount})
+
+
+def start_run(cap: int) -> dict[str, Any]:
+    return _call("POST", "/runs", {"cap": cap})
+
+
+def update_todos(run_id: int, todos: list[Todo]) -> dict[str, Any]:
+    return _call("PUT", f"/runs/{run_id}/todos", {"todos": todos})
+
+
+def finish_run(run_id: int, summary: str) -> dict[str, Any]:
+    return _call("POST", f"/runs/{run_id}/finish", {"summary": summary})
