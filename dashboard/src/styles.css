@@ -405,3 +405,7 @@ td .mono {
 th.amount {
   font-family: inherit;
 }
+
+.summary {
+  white-space: pre-line;
+}

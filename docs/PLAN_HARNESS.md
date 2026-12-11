@@ -120,11 +120,11 @@ On the queue page, add a "Current run" panel above the queue: the run's cap and 
 
 With your go-ahead, delete `undercover.db` to reseed. Start `npm run dev`, and run `uv run -m agent --cap 5` on the default model while I watch the dashboard. Then update `docs/TECH_STACK.md` (the two agents, the middleware, the default model) and `docs/STATUS.md` (what's built, the commands, the result of the run).
 
-- [ ] After reseeding, `uv run -m agent --cap 5` works five claims on its own and prints a summary. Twenty claims stay `waiting`.
-- [ ] In the browser, the queue page shows the to-do list filling in and items ticked off during the run, and the summary at the end.
-- [ ] Each of the five claims shows its steps, including the sections the agent read, and ends `decided`, `awaiting_signoff` or `needs_handler`, never `in_progress`.
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md` and `docs/STATUS.md` describe the product as it now is.
-- [ ] `npm run check` passes.
+- [x] After reseeding, `uv run -m agent --cap 5` works five claims on its own and prints a summary. Twenty claims stay `waiting`.
+- [x] In the browser, the queue page shows the to-do list filling in and items ticked off during the run, and the summary at the end.
+- [x] Each of the five claims shows its steps, including the sections the agent read, and ends `decided`, `awaiting_signoff` or `needs_handler`, never `in_progress`.
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md` and `docs/STATUS.md` describe the product as it now is.
+- [x] `npm run check` passes.
 
 ## Open questions
 
