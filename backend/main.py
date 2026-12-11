@@ -8,7 +8,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
 
 from backend import db
 from backend.models import (
@@ -28,6 +28,7 @@ from backend.models import (
     RunIn,
     Section,
     SectionHeading,
+    SectionMatch,
     SignOffIn,
     Status,
     Step,
@@ -264,6 +265,29 @@ def get_contents(database: Db) -> list[Contents]:
         )
         for name, (_, title) in DOCUMENTS.items()
     ]
+
+
+@app.get("/api/documents/search", operation_id="search_documents")
+def search_documents(
+    query: Annotated[str, Query(min_length=1)], database: Db
+) -> list[SectionMatch]:
+    """Find the sections of the wording and the manual containing a word or phrase."""
+    wanted = query.lower()
+    matches = []
+    for name in DOCUMENTS:
+        for section in sections(database, name):
+            paragraphs = section.text.split("\n\n")[1:]
+            excerpts = [p.strip() for p in paragraphs if wanted in p.lower()]
+            if excerpts or wanted in section.title.lower():
+                matches.append(
+                    SectionMatch(
+                        document=section.document,
+                        number=section.number,
+                        title=section.title,
+                        excerpts=excerpts,
+                    )
+                )
+    return matches
 
 
 @app.get("/api/documents/{document_name}/sections/{number}", operation_id="get_section")

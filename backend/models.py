@@ -146,6 +146,11 @@ class Section(SectionHeading):
     text: str
 
 
+class SectionMatch(SectionHeading):
+    document: DocumentName
+    excerpts: list[str]
+
+
 class Handler(BaseModel):
     handler_id: str
     name: str

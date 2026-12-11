@@ -26,10 +26,15 @@ def backend() -> httpx.Client:
     return httpx.Client(base_url=BACKEND_URL, timeout=30)
 
 
-def _call(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+def _call(
+    method: str,
+    path: str,
+    body: dict[str, Any] | None = None,
+    params: dict[str, str] | None = None,
+) -> Any:
     """Send one request to the backend and return its JSON, or raise Refused."""
     with backend() as client:
-        response = client.request(method, f"/api{path}", json=body)
+        response = client.request(method, f"/api{path}", json=body, params=params)
     if response.is_error:
         raise Refused(f"Error {response.status_code}: {response.json()['detail']}")
     return response.json()
@@ -53,6 +58,10 @@ def get_claim_history(customer_id: str) -> dict[str, Any]:
 
 def get_contents() -> list[dict[str, Any]]:
     return _call("GET", "/documents")
+
+
+def search_documents(query: str) -> list[dict[str, Any]]:
+    return _call("GET", "/documents/search", params={"query": query})
 
 
 def get_section(document: DocumentName, number: str) -> dict[str, Any]:

@@ -62,6 +62,13 @@ def get_contents() -> str:
     return json.dumps(api.get_contents())
 
 
+@tool
+def search_documents(query: str) -> str:
+    """Find the sections of the wording and the manual containing a word or phrase,
+    with the paragraphs that contain it."""
+    return json.dumps(api.search_documents(query))
+
+
 @tool(response_format="content_and_artifact")
 def read_section(
     document: api.DocumentName, section: str
@@ -142,6 +149,7 @@ CLAIM_TOOLS = [
     get_policy,
     get_claim_history,
     get_contents,
+    search_documents,
     read_section,
     record_decision,
     pay_claim,

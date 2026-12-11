@@ -95,6 +95,20 @@ def test_read_tools(api_client):
     text = tools.read_section.invoke({"document": "manual", "section": "10"})
     assert text.startswith("Claims manual: 10. Meals without receipts\n\n## 10.")
     assert "flat $35" in text
+    found = tools.search_documents.invoke({"query": "meals"})
+    assert '"title": "10. Meals without receipts"' in found
+
+
+def test_a_search_is_recorded_as_a_step(api_client):
+    llm = calls(
+        ("search_documents", {"query": "wild animal"}),
+        decision("decline", 0),
+        reply="Declined.",
+    )
+    work(llm)
+    recorded = steps(api_client)
+    assert recorded[0]["content"] == 'search_documents({"query": "wild animal"})'
+    assert recorded[1]["content"].startswith('search_documents: [{"number": "7"')
 
 
 def test_the_api_raises_a_refusal(api_client):
