@@ -1,14 +1,13 @@
 import { useState } from "react";
 import type { Claim, Handler } from "./api";
 import { post } from "./api";
-import { money } from "./format";
 import { useResource } from "./useResource";
 
 export function SignOff({
   claimId,
-  payout,
+  message,
   onSignedOff,
-}: Readonly<{ claimId: string; payout: number; onSignedOff: () => void }>) {
+}: Readonly<{ claimId: string; message: string; onSignedOff: () => void }>) {
   const { data: handlers } = useResource<Handler[]>("/api/handlers", null);
   const [handlerId, setHandlerId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -23,10 +22,7 @@ export function SignOff({
 
   return (
     <div className="sign-off">
-      <p>
-        The payout of {money(payout)} is over the approval limit. It is paid
-        when a handler signs off.
-      </p>
+      <p>{message}</p>
       <label>
         Handler{" "}
         <select

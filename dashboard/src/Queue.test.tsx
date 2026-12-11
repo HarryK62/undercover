@@ -21,7 +21,13 @@ it("lists the claims with where each stands", async () => {
         decision: "approve",
         payout: 1250,
       }),
+      summary({
+        claim_id: "CLM-1003",
+        customer_name: "Ana Ruiz",
+        status: "needs_handler",
+      }),
     ],
+    "GET /api/runs/latest": null,
   });
   render(<Queue />);
   const row = (await screen.findByText("Tom Becker")).closest("tr");
@@ -39,6 +45,9 @@ it("lists the claims with where each stands", async () => {
   const counts = within(screen.getByRole("list", { name: "Claims by status" }));
   expect(counts.getByText("Waiting").textContent).toBe("1 Waiting");
   expect(counts.getByText("Decided").textContent).toBe("0 Decided");
+  expect(counts.getByText("Left for a handler").textContent).toBe(
+    "1 Left for a handler",
+  );
 });
 
 it("shows an error when the queue can't load", async () => {

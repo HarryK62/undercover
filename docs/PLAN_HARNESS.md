@@ -109,12 +109,12 @@ Each prints the one-line outcomes and the summary.
 
 On the queue page, add a "Current run" panel above the queue: the run's cap and start time, its to-do list with a label for each status, and the summary once it's finished. It polls with the queue. Add the `needs_handler` status to the labels and counts (Raspberry, the brand's alert color). On the claim page, add "What the agent read", listing the `read` steps, show `error` steps in the steps in Raspberry, and offer the Sign off button on a claim left for a handler with an unpaid approval. The instructions page shows both sets of instructions under "Running the queue" and "Working a claim".
 
-- [ ] `vitest` tests cover: the to-do list with each of its four statuses, the panel before any run, the finished run's summary, the new status label, the sections read on a claim, an error step, the Sign off button on a claim left for a handler with an unpaid approval (and not on one without), and both instructions.
-- [ ] An e2e test starts a run, sets a to-do list through the API, and the queue page shows the list; it updates an item to done and the page shows it ticked off without reloading.
-- [ ] An e2e test records a `read` step on a claim through the API and the claim page lists it under "What the agent read".
-- [ ] The instructions e2e test finds both headings.
-- [ ] I check the queue, a claim and the instructions in the browser with the Playwright MCP server, in light and dark mode.
-- [ ] `npm run check:ts` and `npm run e2e` pass.
+- [x] `vitest` tests cover: the to-do list with each of its four statuses, the panel before any run, the finished run's summary, the new status label, the sections read on a claim, an error step, the Sign off button on a claim left for a handler with an unpaid approval (and not on one without), and both instructions.
+- [x] An e2e test starts a run, sets a to-do list through the API, and the queue page shows the list; it updates an item to done and the page shows it ticked off without reloading.
+- [x] An e2e test records a `read` step on a claim through the API and the claim page lists it under "What the agent read".
+- [x] The instructions e2e test finds both headings.
+- [x] I check the queue, a claim and the instructions in the browser with the Playwright MCP server, in light and dark mode.
+- [x] `npm run check:ts` and `npm run e2e` pass.
 
 ### Phase 6: a live run and the documents
 

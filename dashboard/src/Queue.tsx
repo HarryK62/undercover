@@ -1,5 +1,6 @@
 import type { ClaimSummary, Status } from "./api";
 import { decisionLabels, label, money, statusLabels } from "./format";
+import { RunPanel } from "./RunPanel";
 import { StatusBadge } from "./StatusBadge";
 import { useResource } from "./useResource";
 
@@ -9,6 +10,7 @@ const STATUSES: Status[] = [
   "in_progress",
   "awaiting_signoff",
   "decided",
+  "needs_handler",
 ];
 
 export function Queue() {
@@ -36,6 +38,7 @@ export function Queue() {
           ))}
         </ul>
       </div>
+      <RunPanel pollMs={QUEUE_POLL_MS} />
       <div className="panel">
         <table>
           <thead>

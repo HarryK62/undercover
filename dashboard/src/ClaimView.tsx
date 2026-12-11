@@ -39,11 +39,34 @@ function DecisionPanel({
       {claim.status === "awaiting_signoff" && (
         <SignOff
           claimId={claim.claim_id}
-          payout={decision.payout}
+          message={`The payout of ${money(decision.payout)} is over the approval limit. It is paid when a handler signs off.`}
           onSignedOff={onChange}
         />
       )}
+      {claim.status === "needs_handler" &&
+        decision.decision === "approve" &&
+        payment === null && (
+          <SignOff
+            claimId={claim.claim_id}
+            message={`The agent approved ${money(decision.payout)} but couldn't pay it, so the claim is left for a handler. It is paid when a handler signs off.`}
+            onSignedOff={onChange}
+          />
+        )}
     </>
+  );
+}
+
+function ReadPanel({ steps }: Readonly<{ steps: Step[] }>) {
+  const reads = steps.filter((s) => s.kind === "read");
+  if (reads.length === 0) {
+    return <p className="muted">The agent hasn't looked anything up yet.</p>;
+  }
+  return (
+    <ul className="reads">
+      {reads.map((s) => (
+        <li key={s.step_id}>{s.content}</li>
+      ))}
+    </ul>
   );
 }
 
@@ -157,7 +180,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
   const nowFinished =
     claim !== null &&
     !["waiting", "in_progress"].includes(claim.status) &&
-    steps?.at(-1)?.kind === "reply";
+    ["reply", "error"].includes(steps?.at(-1)?.kind ?? "");
   if (nowFinished !== finished) setFinished(nowFinished);
 
   if (claim === null) return <Loading error={error} />;
@@ -181,6 +204,14 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           <div className="panel">
             <h2>Decision</h2>
             <DecisionPanel claim={claim} onChange={refresh} />
+          </div>
+          <div className="panel">
+            <h2>What the agent read</h2>
+            {steps === null ? (
+              <p className="muted">Loading…</p>
+            ) : (
+              <ReadPanel steps={steps} />
+            )}
           </div>
           <div className="panel">
             <h2>What the agent did</h2>

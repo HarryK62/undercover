@@ -1,6 +1,9 @@
-export type Status = "waiting" | "in_progress" | "awaiting_signoff" | "decided";
+export type Status =
+  "waiting" | "in_progress" | "awaiting_signoff" | "decided" | "needs_handler";
 export type DecisionKind = "approve" | "decline" | "refer";
-export type StepKind = "tool_call" | "tool_result" | "reply";
+export type StepKind = "tool_call" | "tool_result" | "read" | "reply" | "error";
+export type TodoStatus =
+  "pending" | "in_progress" | "completed" | "left_for_handler";
 
 export interface ClaimSummary {
   claim_id: string;
@@ -54,6 +57,7 @@ export interface Claim {
   amount_claimed: number;
   documents: ClaimDocument[];
   status: Status;
+  attempts: number;
   decision: Decision | null;
   payment: Payment | null;
 }
@@ -102,6 +106,20 @@ export interface Step {
 
 export interface Text {
   text: string;
+}
+
+export interface Todo {
+  content: string;
+  status: TodoStatus;
+}
+
+export interface Run {
+  run_id: number;
+  cap: number;
+  todos: Todo[];
+  summary: string | null;
+  started_at: string;
+  finished_at: string | null;
 }
 
 async function read<T>(response: Response): Promise<T> {

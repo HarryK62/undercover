@@ -3,7 +3,9 @@ import type { Step, StepKind } from "./api";
 const kindLabels: Record<StepKind, string> = {
   tool_call: "Called",
   tool_result: "Result",
+  read: "Read",
   reply: "Reply",
+  error: "Error",
 };
 
 export function Steps({ steps }: Readonly<{ steps: Step[] }>) {

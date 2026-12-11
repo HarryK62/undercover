@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CLAIM_POLL_MS, ClaimView } from "./ClaimView";
@@ -190,4 +191,64 @@ it("shows an error for an unknown claim", async () => {
   });
   render(<ClaimView claimId="CLM-0000" />);
   expect(await screen.findByText("Claim CLM-0000 not found")).toBeDefined();
+});
+
+it("lists what the agent read and shows an error step", async () => {
+  serve(
+    claimRoutes(claim({ status: "waiting", attempts: 1 }), [
+      step(1, "read", "Claims manual: 9. Repeat claims"),
+      step(2, "read", "Policy wording: 3. Trip Delay"),
+      step(3, "error", "TimeoutError: The model timed out"),
+    ]),
+  );
+  render(<ClaimView claimId="CLM-1001" />);
+  const reads = (
+    await screen.findByRole("heading", { name: "What the agent read" })
+  ).parentElement;
+  if (!reads) throw new Error("no panel");
+  expect(
+    within(reads)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual([
+    "Claims manual: 9. Repeat claims",
+    "Policy wording: 3. Trip Delay",
+  ]);
+  const error = screen.getByText("TimeoutError: The model timed out");
+  expect(error.closest("li")?.className).toBe("step step-error");
+  expect(screen.getByText("Error")).toBeDefined();
+});
+
+it("says when the agent hasn't looked anything up", async () => {
+  serve(claimRoutes(claim(), [step(1, "tool_call", "get_claim({})")]));
+  render(<ClaimView claimId="CLM-1001" />);
+  expect(
+    await screen.findByText("The agent hasn't looked anything up yet."),
+  ).toBeDefined();
+});
+
+it("offers sign-off on an unpaid approval left for a handler", async () => {
+  serve(
+    claimRoutes(
+      claim({ status: "needs_handler", attempts: 2, decision: approved }),
+      [step(1, "error", "TimeoutError: The model timed out")],
+    ),
+  );
+  render(<ClaimView claimId="CLM-1001" />);
+  expect(
+    await screen.findByText(/approved \$420.00 but couldn't pay it/),
+  ).toBeDefined();
+  expect(screen.getByText("Left for a handler")).toBeDefined();
+  expect(screen.getByRole("button", { name: "Sign off" })).toBeDefined();
+});
+
+it("offers no sign-off on a claim left for a handler without an approval", async () => {
+  serve(
+    claimRoutes(claim({ status: "needs_handler", attempts: 2 }), [
+      step(1, "error", "TimeoutError: The model timed out"),
+    ]),
+  );
+  render(<ClaimView claimId="CLM-1001" />);
+  expect(await screen.findByText("Left for a handler")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
 });
