@@ -4,9 +4,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Status = Literal["waiting", "in_progress", "awaiting_signoff", "decided"]
+Status = Literal[
+    "waiting", "in_progress", "awaiting_signoff", "decided", "needs_handler"
+]
 DecisionKind = Literal["approve", "decline", "refer"]
-StepKind = Literal["tool_call", "tool_result", "reply"]
+StepKind = Literal["tool_call", "tool_result", "read", "reply", "error"]
+TodoStatus = Literal["pending", "in_progress", "completed", "left_for_handler"]
 
 
 class Item(BaseModel):
@@ -64,6 +67,7 @@ class Claim(BaseModel):
     amount_claimed: float
     documents: list[Document]
     status: Status
+    attempts: int
     decision: Decision | None
     payment: Payment | None
 
@@ -146,3 +150,33 @@ class PaymentIn(BaseModel):
 
 class SignOffIn(BaseModel):
     handler_id: str
+
+
+class ReleaseIn(BaseModel):
+    error: str = Field(min_length=1)
+
+
+class Todo(BaseModel):
+    content: str = Field(min_length=1)
+    status: TodoStatus
+
+
+class TodosIn(BaseModel):
+    todos: list[Todo]
+
+
+class RunIn(BaseModel):
+    cap: int = Field(ge=0)
+
+
+class FinishIn(BaseModel):
+    summary: str = Field(min_length=1)
+
+
+class Run(BaseModel):
+    run_id: int
+    cap: int
+    todos: list[Todo]
+    summary: str | None
+    started_at: str
+    finished_at: str | None

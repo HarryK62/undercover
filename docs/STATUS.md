@@ -2,6 +2,8 @@
 
 The claims pilot is built, from `docs/PLAN.md`. All six phases are done.
 
+The harness (`docs/PLAN_HARNESS.md`) is being built. Done so far: phase 1, the backend's runs, to-do lists and failed attempts.
+
 ## What's built
 
 - `backend/`: FastAPI on SQLite. On startup it creates `undercover.db` at the repo root (or the file in `UNDERCOVER_DB`) and seeds it from a fixed list of files in `data/` if it is empty. It never reads `data/evals/` or `data/security/`.

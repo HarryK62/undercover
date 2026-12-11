@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS claims (
     claim_id TEXT PRIMARY KEY,
     position INTEGER NOT NULL,
     status TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
     body TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS policies (policy_id TEXT PRIMARY KEY, body TEXT NOT NULL);
@@ -55,6 +56,14 @@ CREATE TABLE IF NOT EXISTS steps (
     kind TEXT NOT NULL,
     content TEXT NOT NULL,
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS runs (
+    run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cap INTEGER NOT NULL,
+    todos TEXT NOT NULL,
+    summary TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
 );
 """
 
@@ -91,7 +100,8 @@ def seed(db: sqlite3.Connection) -> None:
     for claim in claims:
         claim.pop("status")
     db.executemany(
-        "INSERT INTO claims VALUES (?, ?, 'waiting', ?)",
+        "INSERT INTO claims (claim_id, position, status, body)"
+        " VALUES (?, ?, 'waiting', ?)",
         [(c["claim_id"], i, json.dumps(c)) for i, c in enumerate(claims)],
     )
     for table, file, key in (

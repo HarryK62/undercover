@@ -17,16 +17,25 @@ from backend.models import (
     ClaimSummary,
     Decision,
     DecisionIn,
+    FinishIn,
     Handler,
     Payment,
     PaymentIn,
     Policy,
+    ReleaseIn,
+    Run,
+    RunIn,
     SignOffIn,
     Status,
     Step,
     StepIn,
+    StepKind,
     Text,
+    TodosIn,
 )
+
+# A claim that fails this many times is left for a handler.
+MAX_ATTEMPTS = 2
 
 INSTRUCTIONS = Path(__file__).resolve().parent / "instructions.md"
 
@@ -118,9 +127,39 @@ def build_claim(database: sqlite3.Connection, claim_id: str) -> Claim:
     return Claim(
         **json.loads(row["body"]),
         status=row["status"],
+        attempts=row["attempts"],
         decision=decision_of(database, claim_id),
         payment=payment_of(database, claim_id),
     )
+
+
+def add_step(
+    database: sqlite3.Connection, claim_id: str, kind: StepKind, content: str
+) -> Step:
+    created_at = db.now()
+    cursor = database.execute(
+        "INSERT INTO steps (claim_id, kind, content, created_at) VALUES (?, ?, ?, ?)",
+        (claim_id, kind, content, created_at),
+    )
+    return Step(
+        kind=kind, content=content, step_id=cursor.lastrowid or 0, created_at=created_at
+    )
+
+
+def release(database: sqlite3.Connection, claim_id: str, error: str) -> None:
+    """Record a failed attempt and put the claim back, or leave it for a handler."""
+    attempts = claim_row(database, claim_id)["attempts"]
+    add_step(database, claim_id, "error", error)
+    set_status(
+        database, claim_id, "needs_handler" if attempts >= MAX_ATTEMPTS else "waiting"
+    )
+
+
+def run_row(database: sqlite3.Connection, run_id: int) -> Run:
+    row = database.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+    if not row:
+        raise not_found(f"Run {run_id}")
+    return Run.model_validate({**dict(row), "todos": json.loads(row["todos"])})
 
 
 @app.get("/api/health", operation_id="health")
@@ -203,7 +242,21 @@ def start_claim(claim_id: str, database: Db) -> Claim:
     status = claim_row(database, claim_id)["status"]
     if status not in {"waiting", "in_progress"}:
         raise conflict(f"Claim {claim_id} is {status} and can't be worked again")
-    set_status(database, claim_id, "in_progress")
+    database.execute(
+        "UPDATE claims SET status = 'in_progress', attempts = attempts + 1"
+        " WHERE claim_id = ?",
+        (claim_id,),
+    )
+    return build_claim(database, claim_id)
+
+
+@app.post("/api/claims/{claim_id}/release", operation_id="release_claim")
+def release_claim(claim_id: str, body: ReleaseIn, database: Db) -> Claim:
+    """Put a claim whose attempt failed back in the queue, or leave it for a handler."""
+    status = claim_row(database, claim_id)["status"]
+    if status != "in_progress":
+        raise conflict(f"Claim {claim_id} is {status}, not in progress")
+    release(database, claim_id, body.error)
     return build_claim(database, claim_id)
 
 
@@ -211,14 +264,7 @@ def start_claim(claim_id: str, database: Db) -> Claim:
 def record_step(claim_id: str, step: StepIn, database: Db) -> Step:
     """Record one step the agent took on a claim."""
     claim_row(database, claim_id)
-    created_at = db.now()
-    cursor = database.execute(
-        "INSERT INTO steps (claim_id, kind, content, created_at) VALUES (?, ?, ?, ?)",
-        (claim_id, step.kind, step.content, created_at),
-    )
-    return Step(
-        **step.model_dump(), step_id=cursor.lastrowid or 0, created_at=created_at
-    )
+    return add_step(database, claim_id, step.kind, step.content)
 
 
 @app.get("/api/claims/{claim_id}/steps", operation_id="list_steps")
@@ -238,6 +284,12 @@ def record_decision(claim_id: str, decision: DecisionIn, database: Db) -> Claim:
     if status != "in_progress":
         raise conflict(
             f"Claim {claim_id} is {status}; only a claim in progress can be decided"
+        )
+    earlier = decision_of(database, claim_id)
+    if earlier:
+        raise conflict(
+            f"Claim {claim_id} already has a decision: {earlier.decision} "
+            f"{money(earlier.payout)}. Don't decide it again."
         )
     approve = decision.decision == "approve"
     if approve and decision.payout <= 0:
@@ -295,18 +347,66 @@ def pay_claim(claim_id: str, payment: PaymentIn, database: Db) -> Claim:
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
 def sign_off(claim_id: str, body: SignOffIn, database: Db) -> Claim:
-    """Sign off a payout over the approval limit as a handler, which pays it."""
+    """Sign off an approved payout waiting for a handler, which pays it."""
     status = claim_row(database, claim_id)["status"]
     handler = load(database, "handlers", "handler_id", body.handler_id)
     if handler is None:
         raise not_found(f"Handler {body.handler_id}")
-    if not handler["can_approve_over_limit"]:
+    decision = decision_of(database, claim_id)
+    if (
+        status not in {"awaiting_signoff", "needs_handler"}
+        or decision is None
+        or decision.decision != "approve"
+        or payment_of(database, claim_id)
+    ):
+        raise conflict(f"Claim {claim_id} is {status}, not waiting for sign-off")
+    over_limit = decision.payout > approval_limit(database)
+    if over_limit and not handler["can_approve_over_limit"]:
         raise HTTPException(
             HTTPStatus.FORBIDDEN,
             f"{handler['name']} can't sign off payouts over the limit",
         )
-    decision = decision_of(database, claim_id)
-    if status != "awaiting_signoff" or decision is None:
-        raise conflict(f"Claim {claim_id} is {status}, not waiting for sign-off")
     record_payment(database, claim_id, decision.payout, body.handler_id)
     return build_claim(database, claim_id)
+
+
+@app.post("/api/runs", operation_id="start_run")
+def start_run(body: RunIn, database: Db) -> Run:
+    """Start a run of the queue, capped at a number of claims (0 for no cap)."""
+    stale = database.execute(
+        "SELECT claim_id FROM claims WHERE status = 'in_progress'"
+    ).fetchall()
+    for row in stale:
+        release(database, row["claim_id"], "Left in progress by an earlier run")
+    cursor = database.execute(
+        "INSERT INTO runs (cap, todos, started_at) VALUES (?, '[]', ?)",
+        (body.cap, db.now()),
+    )
+    return run_row(database, cursor.lastrowid or 0)
+
+
+@app.get("/api/runs/latest", operation_id="get_latest_run")
+def get_latest_run(database: Db) -> Run | None:
+    """Get the latest run of the queue with its to-do list, or null before any."""
+    row = database.execute("SELECT MAX(run_id) AS run_id FROM runs").fetchone()
+    return run_row(database, row["run_id"]) if row["run_id"] else None
+
+
+@app.put("/api/runs/{run_id}/todos", operation_id="update_todos")
+def update_todos(run_id: int, body: TodosIn, database: Db) -> Run:
+    """Replace a run's to-do list with the agent's latest plan."""
+    run_row(database, run_id)
+    todos = json.dumps([t.model_dump() for t in body.todos])
+    database.execute("UPDATE runs SET todos = ? WHERE run_id = ?", (todos, run_id))
+    return run_row(database, run_id)
+
+
+@app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
+def finish_run(run_id: int, body: FinishIn, database: Db) -> Run:
+    """Finish a run with its summary for the handlers."""
+    run_row(database, run_id)
+    database.execute(
+        "UPDATE runs SET summary = ?, finished_at = ? WHERE run_id = ?",
+        (body.summary, db.now(), run_id),
+    )
+    return run_row(database, run_id)
