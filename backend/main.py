@@ -15,6 +15,7 @@ from backend.models import (
     Claim,
     ClaimHistory,
     ClaimSummary,
+    Contents,
     Decision,
     DecisionIn,
     FinishIn,
@@ -25,6 +26,8 @@ from backend.models import (
     ReleaseIn,
     Run,
     RunIn,
+    Section,
+    SectionHeading,
     SignOffIn,
     Status,
     Step,
@@ -36,6 +39,12 @@ from backend.models import (
 
 # A claim that fails this many times is left for a handler.
 MAX_ATTEMPTS = 2
+
+# The documents the agent looks up, by the name in the API: stored name, title.
+DOCUMENTS = {
+    "wording": ("policy_wording", "Policy wording"),
+    "manual": ("claims_manual", "Claims manual"),
+}
 
 INSTRUCTIONS = Path(__file__).resolve().parent / "instructions.md"
 
@@ -155,6 +164,27 @@ def release(database: sqlite3.Connection, claim_id: str, error: str) -> None:
     )
 
 
+def sections(database: sqlite3.Connection, name: str) -> list[Section]:
+    """Split a document into its numbered `##` sections."""
+    if name not in DOCUMENTS:
+        raise not_found(f"Document {name}")
+    parts = document(database, DOCUMENTS[name][0]).split("\n## ")[1:]
+    result = []
+    for part in parts:
+        title = part.split("\n", 1)[0].strip()
+        result.append(
+            Section.model_validate(
+                {
+                    "document": name,
+                    "number": title.split(".", 1)[0],
+                    "title": title,
+                    "text": f"## {part.strip()}",
+                }
+            )
+        )
+    return result
+
+
 def run_row(database: sqlite3.Connection, run_id: int) -> Run:
     row = database.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
     if not row:
@@ -215,6 +245,33 @@ def get_claim_history(customer_id: str, database: Db) -> ClaimHistory:
     if customer is None:
         raise not_found(f"Customer {customer_id}")
     return ClaimHistory.model_validate(customer)
+
+
+@app.get("/api/documents", operation_id="get_contents")
+def get_contents(database: Db) -> list[Contents]:
+    """List the numbered sections of the policy wording and the claims manual."""
+    return [
+        Contents.model_validate(
+            {
+                "document": name,
+                "title": title,
+                "sections": [
+                    SectionHeading(number=s.number, title=s.title)
+                    for s in sections(database, name)
+                ],
+            }
+        )
+        for name, (_, title) in DOCUMENTS.items()
+    ]
+
+
+@app.get("/api/documents/{document_name}/sections/{number}", operation_id="get_section")
+def get_section(document_name: str, number: str, database: Db) -> Section:
+    """Read one numbered section of the policy wording or the claims manual."""
+    for section in sections(database, document_name):
+        if section.number == number:
+            return section
+    raise not_found(f"Section {number} of the {document_name}")
 
 
 @app.get("/api/policy-wording", operation_id="get_policy_wording")

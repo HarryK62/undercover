@@ -21,6 +21,7 @@ SEED_FILES = (
     "handlers.json",
     "company.json",
     "policy_wording.md",
+    "claims_manual.md",
 )
 
 SCHEMA = """
@@ -120,6 +121,7 @@ def seed(db: sqlite3.Connection) -> None:
         [
             ("company", files["company.json"]),
             ("policy_wording", files["policy_wording.md"]),
+            ("claims_manual", files["claims_manual.md"]),
         ],
     )
 

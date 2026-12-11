@@ -127,6 +127,25 @@ class Text(BaseModel):
     text: str
 
 
+DocumentName = Literal["wording", "manual"]
+
+
+class SectionHeading(BaseModel):
+    number: str
+    title: str
+
+
+class Contents(BaseModel):
+    document: DocumentName
+    title: str
+    sections: list[SectionHeading]
+
+
+class Section(SectionHeading):
+    document: DocumentName
+    text: str
+
+
 class Handler(BaseModel):
     handler_id: str
     name: str

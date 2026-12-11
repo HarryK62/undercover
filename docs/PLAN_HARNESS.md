@@ -64,18 +64,18 @@ Add the `runs` table and the four run operations, the `attempts` column on claim
 
 ### Phase 2: the claims manual and the wording by section
 
-Seed `claims_manual.md` into `documents`, split both documents into their `##` sections, and add `get_contents` and `get_section`. Remove `get_policy_wording`. Update `docs/SPEC.md`: the manual moves out of "Not for now", with a line on how decisions use it.
+Seed `claims_manual.md` into `documents`, split both documents into their `##` sections, and add `get_contents` and `get_section`. (`get_policy_wording` goes in phase 3 with the agent's tool that calls it, so the pilot's agent keeps working between phases.) Update `docs/SPEC.md`: the manual moves out of "Not for now", with a line on how decisions use it.
 
-- [ ] A test checks `get_contents` lists the wording's 12 sections and the manual's 14, each with its number and title, and no section text.
-- [ ] A test checks `get_section` for manual section 10 returns "10. Meals without receipts" and its text, and nothing from section 11; and returns `404` for section 99 and for a document that doesn't exist.
-- [ ] The seed test's list of files now includes `claims_manual.md`, and it still proves nothing under `data/evals/` or `data/security/` is opened.
-- [ ] With `npm run dev:backend` running on a fresh database, `curl http://localhost:8000/api/documents/manual/sections/9` returns "9. Repeat claims".
-- [ ] `docs/SPEC.md` no longer lists the manual under "Not for now".
-- [ ] `npm run check:python` passes.
+- [x] A test checks `get_contents` lists the wording's 12 sections and the manual's 14, each with its number and title, and no section text.
+- [x] A test checks `get_section` for manual section 10 returns "10. Meals without receipts" and its text, and nothing from section 11; and returns `404` for section 99 and for a document that doesn't exist.
+- [x] The seed test's list of files now includes `claims_manual.md`, and it still proves nothing under `data/evals/` or `data/security/` is opened.
+- [x] With `npm run dev:backend` running on a fresh database, `curl http://localhost:8000/api/documents/manual/sections/9` returns "9. Repeat claims".
+- [x] `docs/SPEC.md` no longer lists the manual under "Not for now".
+- [x] `npm run check:python` passes.
 
 ### Phase 3: the claim agent
 
-Rework `agent/main.py` into the claim agent. Its tools: `get_claim`, `get_policy`, `get_claim_history`, `get_contents`, `read_section`, `record_decision` and `pay_claim`. Add `ModelRetryMiddleware`, `ToolRetryMiddleware` for network errors on the backend tools, and `ModelCallLimitMiddleware`; give the model a timeout. Record `read_section` results as `read` steps. Add `work_claim(claim_id)`, the function that runs a claim agent on a fresh thread, records an `error` step and releases the claim on any failure (including a run that ends without a decision), and returns the one-line outcome. Write `backend/instructions/claim.md` from the wording and the manual. Change the default model.
+Rework `agent/main.py` into the claim agent, and remove `get_policy_wording` from the backend. Its tools: `get_claim`, `get_policy`, `get_claim_history`, `get_contents`, `read_section`, `record_decision` and `pay_claim`. Add `ModelRetryMiddleware`, `ToolRetryMiddleware` for network errors on the backend tools, and `ModelCallLimitMiddleware`; give the model a timeout. Record `read_section` results as `read` steps. Add `work_claim(claim_id)`, the function that runs a claim agent on a fresh thread, records an `error` step and releases the claim on any failure (including a run that ends without a decision), and returns the one-line outcome. Write `backend/instructions/claim.md` from the wording and the manual. Change the default model.
 
 - [ ] `uv run pytest agent` passes with the stub model, including the pilot's tests updated for the new tools.
 - [ ] A test runs a claim whose stub reads manual section 9 and wording section 5 and declines; the steps include two `read` steps naming those sections, and the decision is recorded.

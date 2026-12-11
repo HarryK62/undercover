@@ -2,7 +2,7 @@
 
 The claims pilot is built, from `docs/PLAN.md`. All six phases are done.
 
-The harness (`docs/PLAN_HARNESS.md`) is being built. Done so far: phase 1, the backend's runs, to-do lists and failed attempts.
+The harness (`docs/PLAN_HARNESS.md`) is being built. Done so far: phase 1, the backend's runs, to-do lists and failed attempts; phase 2, the claims manual and the wording served by section (`get_contents`, `get_section`).
 
 ## What's built
 
