@@ -10,6 +10,9 @@ from agent import api, harness, service
 from agent.tests.stubs import calls, decision
 from backend import main
 
+# Before the fixture that stops the service warming up when a test starts it.
+warm_up = service.warm_up
+
 
 def claim(client, claim_id="CLM-1003"):
     return client.get(f"/api/claims/{claim_id}").json()
@@ -199,4 +202,44 @@ def test_the_service_builds_its_graph_once(monkeypatch):
     )
     assert service.graph() == service.graph() == "g"
     assert built == [("model", "saver")]
+    service.graph.cache_clear()
+
+
+def test_the_service_builds_its_graph_as_it_starts(monkeypatch):
+    building, done = threading.Event(), threading.Event()
+
+    def build():
+        building.set()
+        done.wait(5)
+        return "graph"
+
+    monkeypatch.setattr(service, "warm_up", warm_up)
+    monkeypatch.setattr(service, "graph", build)
+    with TestClient(service.app) as client:
+        assert building.wait(5)
+        # The service answers while the graph is still being built.
+        assert client.get("/health").json() == {"status": "ok"}
+        done.set()
+
+
+def test_a_graph_that_fails_to_build_at_start_is_built_by_the_first_resume(
+    api_client, monkeypatch
+):
+    graph, _ = held(InMemorySaver())
+    builds = iter([OSError("Supabase is down"), graph])
+
+    def build(llm, saver):
+        built = next(builds)
+        if isinstance(built, Exception):
+            raise built
+        return built
+
+    service.graph.cache_clear()
+    monkeypatch.setattr(service, "model", lambda: "model")
+    monkeypatch.setattr(service, "checkpointer", lambda: "saver")
+    monkeypatch.setattr(service, "claim_graph", build)
+    warm_up()
+    monkeypatch.setattr(main, "notify_agent", service.carry_on_with)
+    sign_off(api_client)
+    assert claim(api_client)["payment"]["amount"] == 3750.0
     service.graph.cache_clear()

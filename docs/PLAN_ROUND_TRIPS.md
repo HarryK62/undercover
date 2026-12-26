@@ -65,11 +65,11 @@ Build `continue_claim`, `carry_on` on a claim, the payout in the resume value an
 
 Build the service's warm-up and the claim page's faster poll.
 
-- [ ] A vitest test signs off a claim and finds the page reading the claim again after 500 ms, and again 500 ms later, while the claim is in progress with a sign-off and no payment. Once the payment and its step come back, polling stops.
-- [ ] The existing vitest tests pass unchanged, including the claim page polling every 2 seconds while the agent works an unsigned claim (`CLAIM_POLL_MS`).
-- [ ] A test starts the service and finds the graph being built in the background, with `/health` answering before the build finishes.
-- [ ] A test fails the first build, and the next resume builds the graph and pays the claim.
-- [ ] `npm run check` passes.
+- [x] A vitest test signs off a claim and finds the page reading the claim again after 500 ms, and again 500 ms later, while the claim is in progress with a sign-off and no payment. Once the payment and its step come back, polling stops.
+- [x] The existing vitest tests pass unchanged, including the claim page polling every 2 seconds while the agent works an unsigned claim (`CLAIM_POLL_MS`).
+- [x] A test starts the service and finds the graph being built in the background, with `/health` answering before the build finishes.
+- [x] A test fails the first build, and the next resume builds the graph and pays the claim.
+- [x] `npm run check` passes.
 
 ### Phase 4: a live run on Supabase, and the documents
 

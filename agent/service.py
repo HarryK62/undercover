@@ -4,6 +4,8 @@ and it carries on with the claim. `npm run dev` starts it on port 8002.
 
 import logging
 import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from functools import cache
 
 from fastapi import BackgroundTasks, FastAPI
@@ -14,17 +16,37 @@ from agent.harness import ClaimGraph, checkpointer, claim_graph, continue_claim,
 log = logging.getLogger(__name__)
 logging.getLogger("agent").setLevel(logging.INFO)
 
-app = FastAPI(title="UnderCover Agent")
-
-# Claims are carried on one at a time.
+# Claims are carried on one at a time, and none before the graph is built.
 working = threading.Lock()
 
 
 @cache
 def graph() -> ClaimGraph:
-    """Build the claim graph on first use, so the service can start before the
-    backend is up."""
+    """Build the claim graph once. A build that fails is tried again next time."""
     return claim_graph(model(), checkpointer())
+
+
+def warm_up() -> None:
+    """Build the graph, opening the checkpointer's pool, so the first sign-off
+    doesn't wait for it."""
+    with working:
+        try:
+            graph()
+        # Whatever stops it, such as Supabase being down, the first resume builds
+        # the graph again and fails that claim's attempt if it still can't.
+        except Exception:
+            log.warning("The claim graph wasn't built at start", exc_info=True)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # In the background, so the service answers at once, even when Supabase or the
+    # backend is down.
+    threading.Thread(target=warm_up, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="UnderCover Agent", lifespan=lifespan)
 
 
 def carry_on_with(claim_id: str) -> None:

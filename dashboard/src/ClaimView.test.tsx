@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { CLAIM_POLL_MS, ClaimView } from "./ClaimView";
+import { CLAIM_POLL_MS, ClaimView, PAYING_POLL_MS } from "./ClaimView";
 import { claim, claimRoutes, Reply, serve, step } from "./fakeApi";
 
 afterEach(() => {
@@ -211,6 +211,59 @@ it("follows the agent while it works, then stops polling", async () => {
   const before = polls();
   await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS * 3));
   expect(polls()).toBe(before);
+});
+
+it("looks every half second while a signed-off claim waits for its payment", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const signedOff = claim({
+    status: "in_progress",
+    decision: { ...approved, payout: 1250 },
+    sign_off: {
+      handler_id: "HND-01",
+      signed_off_at: "2026-12-09T03:12:00+00:00",
+    },
+  });
+  const routes = claimRoutes(signedOff, [
+    step(1, "reply", "Waiting for sign-off."),
+  ]);
+  const fetchMock = serve(routes);
+  render(<ClaimView claimId="CLM-1001" />);
+  expect(await screen.findByText(/The agent is paying it\./)).toBeDefined();
+  const reads = () =>
+    fetchMock.mock.calls.filter(([url]) => url === "/api/claims/CLM-1001")
+      .length;
+
+  // Switching to the faster poll reads the claim once at once; let that settle.
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  const before = reads();
+  await act(() => vi.advanceTimersByTimeAsync(PAYING_POLL_MS));
+  expect(reads()).toBe(before + 1);
+  await act(() => vi.advanceTimersByTimeAsync(PAYING_POLL_MS));
+  expect(reads()).toBe(before + 2);
+
+  routes["GET /api/claims/CLM-1001"] = {
+    ...signedOff,
+    status: "decided",
+    payment: {
+      amount: 1250,
+      signed_off_by: "HND-01",
+      signed_off_at: "2026-12-09T03:12:00+00:00",
+      paid_at: "2026-12-09T03:12:03+00:00",
+    },
+  };
+  routes["GET /api/claims/CLM-1001/steps"] = [
+    step(1, "reply", "Waiting for sign-off."),
+    step(2, "payment", "Paid $1,250.00, signed off by HND-01"),
+  ];
+  await act(() => vi.advanceTimersByTimeAsync(PAYING_POLL_MS));
+  expect(
+    await screen.findByText(
+      "Paid $1,250.00, signed off by HND-01 at Dec 9, 2026, 3:12 AM UTC",
+    ),
+  ).toBeDefined();
+  const paid = reads();
+  await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS * 3));
+  expect(reads()).toBe(paid);
 });
 
 it("says when a customer has no earlier claims", async () => {

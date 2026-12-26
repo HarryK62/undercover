@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import api, harness
+from agent import api, harness, service
 from backend import main
 from backend.main import app
 
@@ -19,6 +19,12 @@ def told(monkeypatch):
     claims = []
     monkeypatch.setattr(main, "notify_agent", claims.append)
     return claims
+
+
+@pytest.fixture(autouse=True)
+def no_warm_up(monkeypatch):
+    """The service doesn't build a real graph when a test starts it."""
+    monkeypatch.setattr(service, "warm_up", lambda: None)
 
 
 @pytest.fixture
