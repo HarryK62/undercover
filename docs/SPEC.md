@@ -12,8 +12,11 @@ We want an AI agent, the UnderCover Agent, to work the queue the way a handler d
 
 - read the claim, the customer's policy and claim history, and the sections of the policy wording and the claims manual that the claim needs
 - approve, decline or refer the claim
-- work out the payout when it approves
+- work out the payout with our payout rules when it approves
 - explain the decision in two or three sentences, along with the relevant section of the policy
+- pay an approval, once a handler has signed off if the payout needs it
+
+When the agent approves a payout that needs a sign-off, it waits for a handler. As soon as one signs off on the claim's page, the agent pays the claim, without working it again. If the agent is stopped partway through a claim, by a crash or a restart, it carries on from where it stopped the next time it runs, and finishes the run it was on. Either way, a claim is decided once and paid once.
 
 Our goal is to handle claims straight through, as accurately as our handlers do.
 

@@ -5,6 +5,7 @@ state is saved after every step, so a claim stopped partway carries on from wher
 it got to, and an approval over the limit waits for a handler's sign-off.
 """
 
+import contextvars
 import json
 import logging
 import os
@@ -343,7 +344,11 @@ def carry_on(claim_id: str, graph: ClaimGraph) -> None:
         start = ask(f"Please work claim {claim_id}.")
     elif saved.interrupts and claim["sign_off"]:
         start = Command(resume=claim["sign_off"])
-    graph.invoke(start, config, context=ClaimContext(claim_id), durability="sync")
+    # In a fresh context the graph starts its own run even when the queue agent's
+    # tool calls it, as Langfuse gives a trace its session only at the root.
+    contextvars.Context().run(
+        graph.invoke, start, config, context=ClaimContext(claim_id), durability="sync"
+    )
 
 
 def work_claim(claim_id: str, graph: ClaimGraph) -> str:

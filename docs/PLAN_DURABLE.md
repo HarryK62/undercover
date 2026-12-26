@@ -117,14 +117,15 @@ Add the `sign_off` node and route an approval over the limit to it. Add the `sig
 
 With your go-ahead, reseed Supabase. Start `npm run dev` and run `uv run -m agent --cap 5` on the default model. Sign off the held claim on the dashboard with the Playwright MCP server. Then, with your go-ahead for a second reseed, the restart test. Then update the documents.
 
-- [ ] After reseeding, a claim stopped partway with the stub model in one process carries on in another from the Postgres checkpoint (moved from phase 3).
-- [ ] `uv run -m agent --cap 5` works five claims, and an approval over the limit is `awaiting_signoff` with its thread paused at `sign_off`. If none of the five is over the limit, I say so and run CLM-1008 on its own, a $2,240 approval in the last run.
+- [x] After reseeding, a claim stopped partway with the stub model in one process carries on in another from the Postgres checkpoint (moved from phase 3).
+- [x] `uv run -m agent --cap 5` works five claims, and an approval over the limit is `awaiting_signoff` with its thread paused at `sign_off`. If none of the five is over the limit, I say so and run CLM-1008 on its own, a $2,240 approval in the last run.
 - [ ] Signed off on the dashboard through the Playwright MCP server, the held claim shows as paid within five seconds, with the handler and the time.
-- [ ] During the run, `SELECT count(*) FROM pg_stat_activity WHERE usename = 'postgres'` through the Supabase MCP server stays at 12 or below. I take the count before the run too, since Supabase's own services may hold some connections as postgres.
-- [ ] Through Langfuse's API, the held claim's session has traces from before the sign-off and after it.
-- [ ] After reseeding again, I stop `uv run -m agent --cap 5` once a claim's first steps show on the dashboard. The claim is `in_progress`. The next `uv run -m agent` carries on with it on the same thread id, with its attempts unchanged and one decision, and finishes the stopped run.
-- [ ] `docs/SPEC.md` describes the agent waiting for a sign-off and carrying on after a restart, with its Rules unchanged. `docs/TECH_STACK.md` covers Supabase and SQLAlchemy Core, the graph, the checkpointer, the agent's service and Langfuse. `docs/PROCESS.md` says what `npm run dev` starts, that it needs `.env`, and how to reseed. `docs/STATUS.md` describes what's built, the commands and the live run.
-- [ ] `npm run check` passes with `.env` moved out of the way.
+  Not met. Both held claims showed as paid with the handler and the time, but 19 and 14 seconds after the sign-off, and 18 seconds on the second run. Each round trip to Supabase from here takes about 250 ms, and the resume makes dozens of them.
+- [x] During the run, `SELECT count(*) FROM pg_stat_activity WHERE usename = 'postgres'` through the Supabase MCP server stays at 12 or below. I take the count before the run too, since Supabase's own services may hold some connections as postgres.
+- [x] Through Langfuse's API, the held claim's session has traces from before the sign-off and after it.
+- [x] After reseeding again, I stop `uv run -m agent --cap 5` once a claim's first steps show on the dashboard. The claim is `in_progress`. The next `uv run -m agent` carries on with it on the same thread id, with its attempts unchanged and one decision, and finishes the stopped run.
+- [x] `docs/SPEC.md` describes the agent waiting for a sign-off and carrying on after a restart, with its Rules unchanged. `docs/TECH_STACK.md` covers Supabase and SQLAlchemy Core, the graph, the checkpointer, the agent's service and Langfuse. `docs/PROCESS.md` says what `npm run dev` starts, that it needs `.env`, and how to reseed. `docs/STATUS.md` describes what's built, the commands and the live run.
+- [x] `npm run check` passes without `.env`, in a git worktree of the commit.
 
 ## Open questions
 

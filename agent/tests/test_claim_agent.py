@@ -1,5 +1,7 @@
 import httpx
 import pytest
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import api, harness, tools
@@ -259,6 +261,32 @@ def test_each_attempt_is_traced_in_a_session_named_after_its_thread(
     assert first.startswith("CLM-1001-1-")
     assert second == claim(api_client)["thread_id"]
     assert second.startswith("CLM-1001-2-")
+
+
+class Roots(BaseCallbackHandler):
+    """Records the session of each run that starts a trace, as Langfuse sees it."""
+
+    def __init__(self) -> None:
+        self.sessions: list[str] = []
+
+    def on_chain_start(self, serialized, inputs, *, parent_run_id=None, **kwargs):
+        if parent_run_id is None:
+            self.sessions.append(kwargs["metadata"]["langfuse_session_id"])
+
+
+def test_a_claim_worked_inside_the_queue_agent_still_starts_its_own_trace(
+    api_client, monkeypatch
+):
+    # Langfuse gives a trace its session only at the root, so a claim worked from
+    # the queue agent's tool call mustn't run as a child of that call.
+    roots = Roots()
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setattr(harness, "CallbackHandler", lambda: roots)
+    queue_tool = RunnableLambda(
+        lambda _: work(calls(decision("decline", 0), reply="Declined."))
+    )
+    queue_tool.invoke(None, {"callbacks": [BaseCallbackHandler()]})
+    assert roots.sessions == [claim(api_client)["thread_id"]]
 
 
 def test_a_claim_stopped_partway_carries_on_from_its_last_step(api_client):
