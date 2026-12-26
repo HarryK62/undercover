@@ -1,12 +1,33 @@
-"""The UnderCover database: a SQLite file seeded from data/."""
+"""The UnderCover database: Supabase's Postgres when DATABASE_URL is set, otherwise a
+SQLite file. Every query is written once, with SQLAlchemy Core, for both."""
 
 import json
 import os
-import sqlite3
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
+from typing import Any
+
+from sqlalchemy import (
+    Column,
+    Connection,
+    Engine,
+    Float,
+    ForeignKey,
+    Integer,
+    MetaData,
+    Table,
+    Text,
+    create_engine,
+    event,
+    insert,
+    make_url,
+    select,
+    text,
+    update,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -24,62 +45,116 @@ SEED_FILES = (
     "claims_manual.md",
 )
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS claims (
-    claim_id TEXT PRIMARY KEY,
-    position INTEGER NOT NULL,
-    status TEXT NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    body TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS policies (policy_id TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS customers (customer_id TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS plans (plan TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS handlers (handler_id TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS documents (name TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS decisions (
-    claim_id TEXT PRIMARY KEY REFERENCES claims,
-    decision TEXT NOT NULL,
-    payout REAL NOT NULL,
-    reason TEXT NOT NULL,
-    policy_section TEXT NOT NULL,
-    decided_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS payments (
-    claim_id TEXT PRIMARY KEY REFERENCES claims,
-    amount REAL NOT NULL,
-    signed_off_by TEXT REFERENCES handlers,
-    paid_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS steps (
-    step_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    claim_id TEXT NOT NULL REFERENCES claims,
-    kind TEXT NOT NULL,
-    content TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS runs (
-    run_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    cap INTEGER NOT NULL,
-    todos TEXT NOT NULL,
-    summary TEXT,
-    started_at TEXT NOT NULL,
-    finished_at TEXT
-);
-"""
+# Our tables, and the agent's checkpoints, live in a schema of their own on Postgres.
+SCHEMA = "undercover"
+# Supabase's free plan allows 15 connections at once across every process.
+POOL_SIZE = 4
+
+metadata = MetaData()
+
+
+def keyed(name: str, key: str) -> Table:
+    """A table of JSON records under one key."""
+    return Table(
+        name,
+        metadata,
+        Column(key, Text, primary_key=True),
+        Column("body", Text, nullable=False),
+    )
+
+
+claims = Table(
+    "claims",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    Column("position", Integer, nullable=False),
+    Column("customer_id", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("attempts", Integer, nullable=False),
+    Column("body", Text, nullable=False),
+)
+policies = keyed("policies", "policy_id")
+customers = keyed("customers", "customer_id")
+plans = keyed("plans", "plan")
+handlers = keyed("handlers", "handler_id")
+documents = keyed("documents", "name")
+decisions = Table(
+    "decisions",
+    metadata,
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), primary_key=True),
+    Column("decision", Text, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("policy_section", Text, nullable=False),
+    Column("decided_at", Text, nullable=False),
+)
+payments = Table(
+    "payments",
+    metadata,
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), primary_key=True),
+    Column("amount", Float, nullable=False),
+    Column("signed_off_by", Text, ForeignKey("handlers.handler_id")),
+    Column("paid_at", Text, nullable=False),
+)
+steps = Table(
+    "steps",
+    metadata,
+    Column("step_id", Integer, primary_key=True, autoincrement=True),
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("content", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+)
+runs = Table(
+    "runs",
+    metadata,
+    Column("run_id", Integer, primary_key=True, autoincrement=True),
+    Column("cap", Integer, nullable=False),
+    Column("todos", Text, nullable=False),
+    Column("summary", Text),
+    Column("started_at", Text, nullable=False),
+    Column("finished_at", Text),
+)
+
+KEYED = {table.name: table for table in (policies, customers, plans, handlers)}
 
 
 def db_path() -> Path:
-    """Return the database file, from UNDERCOVER_DB or the repo root."""
+    """Return the SQLite file, from UNDERCOVER_DB or the repo root."""
     return Path(os.environ.get("UNDERCOVER_DB", ROOT / "undercover.db"))
 
 
-def connect() -> sqlite3.Connection:
-    """Open a connection that returns rows by column name."""
-    db = sqlite3.connect(db_path(), check_same_thread=False)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys = ON")
-    return db
+def database_url() -> str:
+    """Return the database to use: DATABASE_URL if set, otherwise the SQLite file."""
+    return os.environ.get("DATABASE_URL") or f"sqlite:///{db_path()}"
+
+
+def is_postgres(url: str) -> bool:
+    return url.startswith(("postgres://", "postgresql://"))
+
+
+@cache
+def engine_for(url: str) -> Engine:
+    """Build the engine for a database, once."""
+    if not is_postgres(url):
+        engine = create_engine(url)
+        event.listen(engine, "connect", foreign_keys_on)
+        return engine
+    postgres = make_url(url).set(drivername="postgresql+psycopg")
+    return create_engine(
+        postgres.update_query_dict({"options": f"-c search_path={SCHEMA}"}),
+        pool_size=POOL_SIZE,
+        max_overflow=0,
+        pool_pre_ping=True,
+    )
+
+
+def foreign_keys_on(connection: Any, _: Any) -> None:
+    connection.execute("PRAGMA foreign_keys = ON")
+
+
+def engine() -> Engine:
+    return engine_for(database_url())
 
 
 def now() -> str:
@@ -92,67 +167,93 @@ def read(name: str) -> str:
     return (DATA / name).read_text(encoding="utf-8")
 
 
-def seed(db: sqlite3.Connection) -> None:
+def seed(db: Connection) -> None:
     """Load the seed files into an empty database."""
-    if db.execute("SELECT 1 FROM claims").fetchone():
+    if db.execute(select(claims.c.claim_id).limit(1)).first():
         return
     files = {name: read(name) for name in SEED_FILES}
-    claims = json.loads(files["claims.json"])
-    for claim in claims:
-        claim.pop("status")
-    db.executemany(
-        "INSERT INTO claims (claim_id, position, status, body)"
-        " VALUES (?, ?, 'waiting', ?)",
-        [(c["claim_id"], i, json.dumps(c)) for i, c in enumerate(claims)],
+    rows = json.loads(files["claims.json"])
+    for row in rows:
+        row.pop("status")
+    db.execute(
+        insert(claims),
+        [
+            {
+                "claim_id": c["claim_id"],
+                "position": i,
+                "customer_id": c["customer_id"],
+                "status": "waiting",
+                "attempts": 0,
+                "body": json.dumps(c),
+            }
+            for i, c in enumerate(rows)
+        ],
     )
     for table, file, key in (
-        ("policies", "policies.json", "policy_id"),
-        ("customers", "customers.json", "customer_id"),
-        ("handlers", "handlers.json", "handler_id"),
+        (policies, "policies.json", "policy_id"),
+        (customers, "customers.json", "customer_id"),
+        (handlers, "handlers.json", "handler_id"),
     ):
-        rows = [(r[key], json.dumps(r)) for r in json.loads(files[file])]
-        db.executemany(f"INSERT INTO {table} VALUES (?, ?)", rows)  # noqa: S608
-    plans = json.loads(files["plans.json"])["plans"]
-    db.executemany(
-        "INSERT INTO plans VALUES (?, ?)", [(p["plan"], json.dumps(p)) for p in plans]
-    )
-    db.executemany(
-        "INSERT INTO documents VALUES (?, ?)",
+        records = json.loads(files[file])
+        db.execute(
+            insert(table), [{key: r[key], "body": json.dumps(r)} for r in records]
+        )
+    db.execute(
+        insert(plans),
         [
-            ("company", files["company.json"]),
-            ("plans", files["plans.json"]),
-            ("policy_wording", files["policy_wording.md"]),
-            ("claims_manual", files["claims_manual.md"]),
+            {"plan": p["plan"], "body": json.dumps(p)}
+            for p in json.loads(files["plans.json"])["plans"]
+        ],
+    )
+    db.execute(
+        insert(documents),
+        [
+            {"name": "company", "body": files["company.json"]},
+            {"name": "plans", "body": files["plans.json"]},
+            {"name": "policy_wording", "body": files["policy_wording.md"]},
+            {"name": "claims_manual", "body": files["claims_manual.md"]},
         ],
     )
 
 
 def init() -> None:
     """Create the tables and seed them if the database is new."""
-    with closing(connect()) as db, db:
-        db.executescript(SCHEMA)
+    with session() as db:
+        if is_postgres(database_url()):
+            db.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
+        metadata.create_all(db)
         seed(db)
 
 
+def reset() -> None:
+    """Delete everything, the agent's checkpoints included, and seed again."""
+    with session() as db:
+        if is_postgres(database_url()):
+            db.execute(text(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE"))
+        else:
+            metadata.drop_all(db)
+    init()
+
+
 @contextmanager
-def session() -> Iterator[sqlite3.Connection]:
+def session() -> Iterator[Connection]:
     """Open a connection, committing if the work in it succeeds."""
-    with closing(connect()) as db, db:
+    with engine().begin() as db:
         yield db
 
 
-def get_db() -> Iterator[sqlite3.Connection]:
+def get_db() -> Iterator[Connection]:
     """Yield a connection for one request, committing if it succeeds."""
     with session() as db:
         yield db
 
 
-def document(db: sqlite3.Connection, name: str) -> str:
+def document(db: Connection, name: str) -> str:
     """Return a stored document, such as the company settings."""
-    return db.execute("SELECT body FROM documents WHERE name = ?", (name,)).fetchone()[
-        "body"
-    ]
+    return db.execute(
+        select(documents.c.body).where(documents.c.name == name)
+    ).scalar_one()
 
 
-def set_document(db: sqlite3.Connection, name: str, body: str) -> None:
-    db.execute("UPDATE documents SET body = ? WHERE name = ?", (body, name))
+def set_document(db: Connection, name: str, body: str) -> None:
+    db.execute(update(documents).where(documents.c.name == name).values(body=body))

@@ -1,10 +1,10 @@
 # Status
 
-The claims pilot is built, from `docs/PLAN.md`, and the agent's harness, from `docs/PLAN_HARNESS.md`. All six phases of each are done. Durable state, from `docs/PLAN_DURABLE.md`, is under way: phase 1 of 5 (the payout rules and tracing) is done.
+The claims pilot is built, from `docs/PLAN.md`, and the agent's harness, from `docs/PLAN_HARNESS.md`. All six phases of each are done. Durable state, from `docs/PLAN_DURABLE.md`, is under way: phases 1 and 2 of 5 (the payout rules and tracing, and our records on Supabase) are done.
 
 ## What's built
 
-- `backend/`: FastAPI on SQLite. On startup it creates `undercover.db` at the repo root (or the file in `UNDERCOVER_DB`) and seeds it from a fixed list of files in `data/` if it is empty, including the policy wording and the claims manual. It never reads `data/evals/` or `data/security/`.
+- `backend/`: FastAPI with SQLAlchemy Core, on Supabase's Postgres when `DATABASE_URL` is in its environment (in the `undercover` schema, with at most 4 connections) and otherwise on SQLite. `npm run dev` passes `.env`; the tests never do. On startup it creates the tables (on SQLite, `undercover.db` at the repo root or the file in `UNDERCOVER_DB`) and seeds them from a fixed list of files in `data/` if they are empty, including the policy wording and the claims manual. It never reads `data/evals/` or `data/security/`.
   - Read operations: `list_claims`, `get_claim`, `get_policy`, `get_claim_history` (earlier claims only, no contact details), `get_contents`, `get_section` and `search_documents` (the wording and the manual by numbered section, and the sections and paragraphs that mention a word or phrase), `list_handlers`, `get_instructions` (`queue` or `claim`), `list_steps`, `get_latest_run`.
   - `work_out_payout` applies UnderCover's payout rules (`backend/payout.py`, from `labs/week2day1_payout.py`) to the lines of an approved claim, on the claim's own policy, with the approval limit from `data/company.json`.
   - Write operations: `start_claim` (counts an attempt), `release_claim`, `record_step`, `record_decision`, `pay_claim`, `sign_off`, `start_run`, `update_todos`, `finish_run`.
@@ -22,13 +22,14 @@ The claims pilot is built, from `docs/PLAN.md`, and the agent's harness, from `d
 ## Commands
 
 - `uv sync` and `npm install`: install everything.
-- `npm run dev`: start the backend on port 8000 and the dashboard on http://localhost:5173.
+- `npm run dev`: start the backend on port 8000 and the dashboard on http://localhost:5173. Needs `.env`.
+- `npm run seed`: start the database again from the seed data, on Supabase if `DATABASE_URL` is in `.env`.
 - `uv run -m agent`: work the whole queue. Needs the backend running and `OPENROUTER_API_KEY` in `.env`; set `MODEL_NAME=openrouter/free` to run free. About two minutes a claim.
 - `uv run -m agent --cap 5`: work at most five claims and leave the rest waiting. Use this for trials.
 - `uv run -m agent CLM-1001`: work one claim, without the queue agent.
 - `npm run check`: every check.
 
-To start again from the seed data, stop the backend and delete `undercover.db`. On Windows, check that nothing is still listening on port 8000 first: an old backend left running will recreate an empty database.
+To start again from the seed data, run `npm run seed`. On Windows, stopping `npm run dev` can leave the backend's worker process running; check that nothing is still listening on port 8000.
 
 ## Last run
 

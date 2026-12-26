@@ -1,10 +1,10 @@
 import json
-from contextlib import closing
 from pathlib import Path
 
 import pytest
+from sqlalchemy import QueuePool, func, select, update
 
-from backend import db
+from backend import db, seed
 
 
 def test_list_claims_in_queue_order(client):
@@ -95,8 +95,38 @@ def test_init_is_idempotent(tmp_path, monkeypatch):
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "again.db"))
     db.init()
     db.init()
-    with closing(db.connect()) as database:
-        assert database.execute("SELECT COUNT(*) FROM claims").fetchone()[0] == 25
+    with db.session() as database:
+        assert (
+            database.execute(select(func.count()).select_from(db.claims)).scalar() == 25
+        )
+
+
+def test_reset_seeds_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "reset.db"))
+    db.init()
+    with db.session() as database:
+        database.execute(update(db.claims).values(status="decided"))
+    db.reset()
+    with db.session() as database:
+        statuses = set(database.execute(select(db.claims.c.status)).scalars())
+    assert statuses == {"waiting"}
+
+
+def test_sqlite_without_database_url(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "local.db"))
+    assert db.engine().dialect.name == "sqlite"
+
+
+def test_postgres_with_database_url(monkeypatch):
+    url = "postgresql://postgres.ref:secret@pooler.example.com:5432/postgres"
+    monkeypatch.setenv("DATABASE_URL", url)
+    engine = db.engine()
+    assert (engine.dialect.name, engine.dialect.driver) == ("postgresql", "psycopg")
+    pool = engine.pool
+    assert isinstance(pool, QueuePool)
+    assert (pool.size(), pool._max_overflow) == (4, 0)
+    options = engine.dialect.create_connect_args(engine.url)[1]["options"]
+    assert options == "-c search_path=undercover"
 
 
 def test_every_operation_is_documented(client):
@@ -107,3 +137,12 @@ def test_every_operation_is_documented(client):
             assert operation["description"], path
             for parameter in operation.get("parameters", []):
                 assert parameter["required"], path
+
+
+def test_the_seed_command_prints_what_it_loaded(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "seed.db"))
+    seed.main()
+    seed.main()
+    printed = capsys.readouterr().out.splitlines()
+    assert printed.count("claims: 25") == 2
+    assert "documents: 4" in printed

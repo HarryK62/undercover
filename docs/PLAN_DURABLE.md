@@ -74,12 +74,12 @@ Add `backend/payout.py` and `work_out_payout`, seed the add-ons and the deductib
 
 Rewrite `backend/db.py` and the queries in `backend/main.py` with SQLAlchemy Core, and add the `customer_id` column, the `undercover` schema on Postgres and the pool of 4. Add `backend/seed.py` and `npm run seed`, and run `npm run dev:backend` with `--env-file .env`. The tests stay on SQLite: the test fixtures remove `DATABASE_URL` from the environment, so they can never reach Supabase.
 
-- [ ] Every existing backend and agent test passes unchanged on SQLite.
-- [ ] A test checks the engine is SQLite without `DATABASE_URL`, and that with a Postgres URL it is a `postgresql+psycopg` engine with `search_path=undercover` and a pool of 4 with no overflow (built, not connected).
-- [ ] A test seeds twice and finds 25 claims, not 50.
-- [ ] With your go-ahead, `npm run seed` against Supabase prints what it loaded, and through the Supabase MCP server the `undercover` schema has every table, with 25 claims, and nothing of ours is in `public`.
-- [ ] With `npm run dev` running on Supabase, `curl http://127.0.0.1:8000/api/claims` lists 25 claims, and `GET /api/claims/CLM-1001` matches the SQLite backend's answer.
-- [ ] `npm run check:python` passes with `.env` moved out of the way.
+- [x] Every existing backend and agent test passes unchanged on SQLite, apart from the seed test, which opened the SQLite file itself and now uses `db.session()`.
+- [x] A test checks the engine is SQLite without `DATABASE_URL`, and that with a Postgres URL it is a `postgresql+psycopg` engine with `search_path=undercover` and a pool of 4 with no overflow (built, not connected).
+- [x] A test seeds twice and finds 25 claims, not 50, and `npm run seed`'s `main` starts again from the seed data.
+- [x] With your go-ahead, `npm run seed` against Supabase prints what it loaded, and through the Supabase MCP server the `undercover` schema has every table, with 25 claims, and nothing of ours is in `public`.
+- [x] With `npm run dev` running on Supabase, `curl http://127.0.0.1:8000/api/claims` lists 25 claims, and `GET /api/claims/CLM-1001` matches the SQLite backend's answer.
+- [x] `npm run check:python` passes without `.env`, in a git worktree of the commit (your rules say never to touch `.env`, so I don't move it).
 
 ### Phase 3: the claim agent as a durable graph
 
