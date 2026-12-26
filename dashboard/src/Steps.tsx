@@ -6,6 +6,7 @@ const kindLabels: Record<StepKind, string> = {
   read: "Read",
   reply: "Reply",
   error: "Error",
+  payment: "Paid",
 };
 
 export function Steps({ steps }: Readonly<{ steps: Step[] }>) {

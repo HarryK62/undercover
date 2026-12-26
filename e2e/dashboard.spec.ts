@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { AGENT } from "./agent";
 
 test("the queue shows every claim", async ({ page }) => {
   await page.goto("/");
@@ -21,10 +22,7 @@ test("a claim opens from the queue and back", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("a handler signs off a payout over the limit", async ({
-  page,
-  request,
-}) => {
+test("a handler's sign-off reaches the agent", async ({ page, request }) => {
   const claim = "/api/claims/CLM-1003";
   expect((await request.post(`${claim}/start`)).ok()).toBe(true);
   const decided = await request.post(`${claim}/decision`, {
@@ -46,9 +44,17 @@ test("a handler signs off a payout over the limit", async ({
   await page.getByLabel("Handler").selectOption({ label: "Dana Whitfield" });
   await page.getByRole("button", { name: "Sign off" }).click();
   await expect(
-    page.getByText("Paid $1,500.00, signed off by HND-01"),
+    page.getByText(/^Signed off by HND-01 at .* The agent is paying it\.$/),
   ).toBeVisible();
-  await expect(page.getByText("Decided", { exact: true })).toBeVisible();
+  await expect(page.getByText("In progress", { exact: true })).toBeVisible();
+
+  // The backend tells the agent's service (here its stand-in) to carry on.
+  await expect
+    .poll(async () => {
+      const received = await request.get(`${AGENT}/received`);
+      return (await received.json()) as string[];
+    })
+    .toContain("POST /claims/CLM-1003/resume");
 });
 
 test("the agent's instructions are shown read only", async ({ page }) => {

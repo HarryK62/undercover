@@ -30,6 +30,16 @@ export const decisionLabels: Record<DecisionKind, string> = {
   refer: "Referred",
 };
 
+const times = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+
+export function when(iso: string): string {
+  return `${times.format(new Date(iso))} UTC`;
+}
+
 export function label(code: string): string {
   const words = code.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);

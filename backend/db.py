@@ -96,7 +96,15 @@ payments = Table(
     Column("claim_id", Text, ForeignKey("claims.claim_id"), primary_key=True),
     Column("amount", Float, nullable=False),
     Column("signed_off_by", Text, ForeignKey("handlers.handler_id")),
+    Column("signed_off_at", Text),
     Column("paid_at", Text, nullable=False),
+)
+sign_offs = Table(
+    "sign_offs",
+    metadata,
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), primary_key=True),
+    Column("handler_id", Text, ForeignKey("handlers.handler_id"), nullable=False),
+    Column("signed_off_at", Text, nullable=False),
 )
 steps = Table(
     "steps",
@@ -239,9 +247,11 @@ def reset() -> None:
 
 @contextmanager
 def session() -> Iterator[Connection]:
-    """Open a connection, committing if the work in it succeeds."""
-    with engine().begin() as db:
+    """Open a connection, committing if the work in it succeeds. The work may also
+    commit part way, as a sign-off does before it tells the agent."""
+    with engine().connect() as db:
         yield db
+        db.commit()
 
 
 def get_db() -> Iterator[Connection]:

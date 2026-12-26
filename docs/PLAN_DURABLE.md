@@ -102,16 +102,16 @@ Replace the claim agent's `create_agent` with the graph above, without the `sign
 
 Add the `sign_off` node and route an approval over the limit to it. Add the `sign_offs` table, the new `sign_off`, `needs_sign_off` on the claim, and the sign-off copied onto the payment. Add `agent/service.py` and `npm run dev:agent`, and start it from `npm run dev`. The backend tells the service after each sign-off. On the claim page, show who signed off and when, show the claim in progress after a sign-off, and keep polling until it's paid. The e2e backend points `UNDERCOVER_AGENT` at a stand-in on port 8003, `e2e/agent-stand-in.mjs`, which records the requests it gets, so the e2e tests never reach the service `npm run dev` starts.
 
-- [ ] A test runs a claim over the limit on the stub: the graph stops at `sign_off` with the payout in the interrupt, the claim is `awaiting_signoff` with `needs_sign_off` true and no payment, and the checkpoint's `next` is `sign_off`.
-- [ ] A test signs it off through the backend, with the backend's call to the agent routed to the service in the test: the claim is `in_progress` straight after the sign-off, then `decided` and paid once, with the handler and the sign-off time on the payment. Resuming it a second time pays nothing more.
-- [ ] A test signs off while the service can't be reached: the sign-off stands and the claim is `in_progress`; the next `uv run -m agent` (through `main`) carries on with it and pays it.
-- [ ] A test signs off a claim left for a handler with an unpaid approval: the agent pays it on a new thread without calling the model.
-- [ ] Backend tests: `sign_off` records the handler and time and no longer pays, and the sign-off is committed before the agent is told; `pay_claim` still refuses a payout over the limit with no sign-off with `409`; a handler without the authority is still refused with `403`; a second sign-off is refused with `409`.
-- [ ] A test of the service: `resume_claim` answers `202`, and two claims sent at once are carried on one after the other.
-- [ ] `vitest` tests cover the sign-off shown with the handler and time, a claim in progress after a sign-off, and the `payment` step.
-- [ ] The e2e sign-off test signs off a claim over the limit on the claim page, sees it in progress, and finds that the stand-in on port 8003 received `POST /claims/<claim_id>/resume`.
-- [ ] `npm run dev` starts the backend, the agent's service and the dashboard on Windows, and `curl http://127.0.0.1:8002/health` answers.
-- [ ] `npm run check` passes with `.env` moved out of the way.
+- [x] A test runs a claim over the limit on the stub: the graph stops at `sign_off` with the payout in the interrupt, the claim is `awaiting_signoff` with `needs_sign_off` true and no payment, and the checkpoint's `next` is `sign_off`.
+- [x] A test signs it off through the backend, with the backend's call to the agent routed to the service in the test: the claim is `in_progress` straight after the sign-off, then `decided` and paid once, with the handler and the sign-off time on the payment. Resuming it a second time pays nothing more.
+- [x] A test signs off while the service can't be reached: the sign-off stands and the claim is `in_progress`; the next `uv run -m agent` (through `main`) carries on with it and pays it.
+- [x] A test signs off a claim left for a handler with an unpaid approval: the agent pays it on a new thread without calling the model.
+- [x] Backend tests: `sign_off` records the handler and time and no longer pays, and the sign-off is committed before the agent is told; `pay_claim` still refuses a payout over the limit with no sign-off with `409`; a handler without the authority is still refused with `403`; a second sign-off is refused with `409`.
+- [x] A test of the service: `resume_claim` answers `202`, and two claims sent at once are carried on one after the other.
+- [x] `vitest` tests cover the sign-off shown with the handler and time, a claim in progress after a sign-off, and the `payment` step.
+- [x] The e2e sign-off test signs off a claim over the limit on the claim page, sees it in progress, and finds that the stand-in on port 8003 received `POST /claims/<claim_id>/resume`.
+- [x] `npm run dev` starts the backend, the agent's service and the dashboard on Windows, and `curl http://127.0.0.1:8002/health` answers.
+- [x] `npm run check` passes without `.env`, in a git worktree of the commit.
 
 ### Phase 5: a live run on Supabase, and the documents
 

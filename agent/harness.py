@@ -41,7 +41,7 @@ from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.runtime import Runtime
-from langgraph.types import RetryPolicy
+from langgraph.types import Command, RetryPolicy, interrupt
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
@@ -99,6 +99,7 @@ class ClaimState(TypedDict):
 
     messages: Annotated[list[AnyMessage], add_messages]
     model_calls: int
+    signed_off_by: str
 
 
 def model() -> ChatOpenAI:
@@ -200,7 +201,7 @@ def settle(claim: dict[str, Any]) -> str:
         raise NoDecision(NO_DECISION)
     if decision["decision"] != "approve" or claim["payment"]:
         return END
-    return END if claim["needs_sign_off"] else "pay"
+    return "sign_off" if claim["needs_sign_off"] else "pay"
 
 
 def record_model_steps(claim_id: str, message: AnyMessage) -> None:
@@ -248,12 +249,29 @@ class ClaimNodes:
         return result
 
 
+def sign_off(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
+    """Wait for a handler to sign off a payout over the limit.
+
+    On resume LangGraph runs this node again from the top, so it does nothing
+    but read the claim before it waits."""
+    claim = api.get_claim(runtime.context.claim_id)
+    answer = interrupt(
+        {"claim_id": claim["claim_id"], "payout": claim["decision"]["payout"]}
+    )
+    return {"signed_off_by": answer["handler_id"]}
+
+
 def pay(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
     """Pay the approved payout. The backend treats a second payment as done."""
     claim_id = runtime.context.claim_id
     payout = api.get_claim(claim_id)["decision"]["payout"]
     payment = api.pay_claim(claim_id, payout)["payment"]
-    record(claim_id, "payment", f"Paid {money(payment['amount'])}")
+    paid = f"Paid {money(payment['amount'])}"
+    if payment["signed_off_by"]:
+        paid += (
+            f", signed off by {payment['signed_off_by']} at {payment['signed_off_at']}"
+        )
+    record(claim_id, "payment", paid)
 
 
 def begin(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
@@ -279,11 +297,15 @@ def claim_graph(llm: BaseChatModel, saver: Saver) -> ClaimGraph:
     builder = StateGraph(ClaimState, context_schema=ClaimContext)
     builder.add_node("agent", nodes.agent, retry_policy=retry(model_failed))
     builder.add_node("tools", nodes.tools, retry_policy=retry(httpx.TransportError))
+    builder.add_node("sign_off", sign_off)
     builder.add_node("pay", pay, retry_policy=retry(httpx.TransportError))
 
-    builder.add_conditional_edges(START, begin, ["agent", "pay", END])
-    builder.add_conditional_edges("agent", after_agent, ["tools", "pay", END])
+    builder.add_conditional_edges(START, begin, ["agent", "sign_off", "pay", END])
+    builder.add_conditional_edges(
+        "agent", after_agent, ["tools", "sign_off", "pay", END]
+    )
     builder.add_edge("tools", "agent")
+    builder.add_edge("sign_off", "pay")
     builder.add_edge("pay", END)
     return builder.compile(checkpointer=saver)
 
@@ -306,13 +328,21 @@ def thread(claim_id: str, thread_id: str) -> RunnableConfig:
 
 
 def carry_on(claim_id: str, graph: ClaimGraph) -> None:
-    """Carry on with a claim in progress from its last saved step, or from the
-    start of its thread if nothing was saved."""
+    """Carry on with a claim in progress: past the sign-off if a handler has signed
+    off, otherwise from its last saved step, or from the start of its thread if
+    nothing was saved.
+
+    A claim with no thread, such as one left for a handler and then signed off,
+    runs on a new thread, which goes straight to the payment."""
     claim = api.get_claim(claim_id)
-    thread_id = claim["thread_id"] or f"{claim_id}-{claim['attempts']}-carry-on"
+    thread_id = claim["thread_id"] or f"{claim_id}-{claim['attempts']}-sign-off"
     config = thread(claim_id, thread_id)
-    saved = graph.get_state(config).values
-    start = None if saved else ask(f"Please work claim {claim_id}.")
+    saved = graph.get_state(config)
+    start: Command[Any] | InputAgentState | None = None
+    if not saved.values:
+        start = ask(f"Please work claim {claim_id}.")
+    elif saved.interrupts and claim["sign_off"]:
+        start = Command(resume=claim["sign_off"])
     graph.invoke(start, config, context=ClaimContext(claim_id), durability="sync")
 
 

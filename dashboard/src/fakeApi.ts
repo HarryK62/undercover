@@ -62,7 +62,10 @@ export function claim(overrides: Partial<Claim> = {}): Claim {
     ],
     status: "waiting",
     attempts: 0,
+    thread_id: null,
     decision: null,
+    needs_sign_off: false,
+    sign_off: null,
     payment: null,
     ...overrides,
   };

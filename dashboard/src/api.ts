@@ -1,7 +1,8 @@
 export type Status =
   "waiting" | "in_progress" | "awaiting_signoff" | "decided" | "needs_handler";
 export type DecisionKind = "approve" | "decline" | "refer";
-export type StepKind = "tool_call" | "tool_result" | "read" | "reply" | "error";
+export type StepKind =
+  "tool_call" | "tool_result" | "read" | "reply" | "error" | "payment";
 export type TodoStatus =
   "pending" | "in_progress" | "completed" | "left_for_handler";
 
@@ -40,7 +41,13 @@ export interface Decision {
 export interface Payment {
   amount: number;
   signed_off_by: string | null;
+  signed_off_at: string | null;
   paid_at: string;
+}
+
+export interface SignOff {
+  handler_id: string;
+  signed_off_at: string;
 }
 
 export interface Claim {
@@ -58,7 +65,10 @@ export interface Claim {
   documents: ClaimDocument[];
   status: Status;
   attempts: number;
+  thread_id: string | null;
   decision: Decision | null;
+  needs_sign_off: boolean;
+  sign_off: SignOff | null;
   payment: Payment | null;
 }
 

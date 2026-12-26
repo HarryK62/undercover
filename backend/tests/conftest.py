@@ -3,6 +3,7 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
+from backend import main
 from backend.main import app
 
 
@@ -10,6 +11,15 @@ from backend.main import app
 def no_supabase(monkeypatch):
     """The tests never reach Supabase, whatever is in the environment."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def told(monkeypatch):
+    """The claims the backend told the agent's service about. The tests never
+    reach a real agent."""
+    claims = []
+    monkeypatch.setattr(main, "notify_agent", claims.append)
+    return claims
 
 
 @pytest.fixture

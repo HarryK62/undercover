@@ -1,6 +1,8 @@
 """The UnderCover backend."""
 
 import json
+import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from http import HTTPStatus
@@ -8,7 +10,8 @@ from pathlib import Path
 from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+import httpx
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
 
 from backend import db
@@ -32,6 +35,7 @@ from backend.models import (
     Section,
     SectionHeading,
     SectionMatch,
+    SignOff,
     SignOffIn,
     Status,
     Step,
@@ -41,6 +45,12 @@ from backend.models import (
     TodosIn,
 )
 from backend.payout import Rules, calculate
+
+log = logging.getLogger(__name__)
+
+# Not localhost: on Windows that tries IPv6 first and waits about two seconds.
+DEFAULT_AGENT_URL = "http://127.0.0.1:8002"
+AGENT_TIMEOUT = 5
 
 # A claim that fails this many times is left for a handler.
 MAX_ATTEMPTS = 2
@@ -113,6 +123,11 @@ def payment_of(database: Connection, claim_id: str) -> Payment | None:
     return Payment.model_validate(dict(row)) if row else None
 
 
+def sign_off_of(database: Connection, claim_id: str) -> SignOff | None:
+    row = one(database, db.sign_offs, claim_id)
+    return SignOff.model_validate(dict(row)) if row else None
+
+
 def approval_limit(database: Connection) -> float:
     return json.loads(db.document(database, "company"))["payout_approval_limit"]
 
@@ -124,20 +139,40 @@ def set_status(database: Connection, claim_id: str, status: Status) -> None:
 
 
 def record_payment(
-    database: Connection, claim_id: str, amount: float, handler_id: str | None
+    database: Connection, claim_id: str, amount: float, signed: SignOff | None
 ) -> None:
+    """Pay a claim, recording who signed it off and when, from our own record."""
     database.execute(
         insert(db.payments).values(
-            claim_id=claim_id, amount=amount, signed_off_by=handler_id, paid_at=db.now()
+            claim_id=claim_id,
+            amount=amount,
+            signed_off_by=signed and signed.handler_id,
+            signed_off_at=signed and signed.signed_off_at,
+            paid_at=db.now(),
         )
     )
     set_status(database, claim_id, "decided")
+
+
+def agent_url() -> str:
+    return os.environ.get("UNDERCOVER_AGENT", DEFAULT_AGENT_URL)
+
+
+def notify_agent(claim_id: str) -> None:
+    """Tell the agent's service to carry on with a claim. The backend doesn't wait
+    for the payment, and if the agent can't be reached, the next run picks the
+    claim up."""
+    try:
+        httpx.post(f"{agent_url()}/claims/{claim_id}/resume", timeout=AGENT_TIMEOUT)
+    except httpx.HTTPError as error:
+        log.warning(f"The agent wasn't told about {claim_id}: {error}")
 
 
 def build_claim(database: Connection, claim_id: str) -> Claim:
     row = claim_row(database, claim_id)
     decision = decision_of(database, claim_id)
     payment = payment_of(database, claim_id)
+    signed = sign_off_of(database, claim_id)
     return Claim(
         **json.loads(row["body"]),
         status=row["status"],
@@ -147,7 +182,9 @@ def build_claim(database: Connection, claim_id: str) -> Claim:
         needs_sign_off=decision is not None
         and decision.decision == "approve"
         and payment is None
+        and signed is None
         and decision.payout > approval_limit(database),
+        sign_off=signed,
         payment=payment,
     )
 
@@ -458,19 +495,22 @@ def pay_claim(claim_id: str, payment: PaymentIn, database: Db) -> Claim:
             f"the approved payout {money(decision.payout)}"
         )
     limit = approval_limit(database)
-    if decision.payout > limit:
+    signed = sign_off_of(database, claim_id)
+    if decision.payout > limit and signed is None:
         raise conflict(
             f"A payout over {money(limit)} needs a handler's sign-off. "
             "The claim is waiting for sign-off, "
             "and the payment is made when a handler signs off."
         )
-    record_payment(database, claim_id, decision.payout, None)
+    record_payment(database, claim_id, decision.payout, signed)
     return build_claim(database, claim_id)
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
-def sign_off(claim_id: str, body: SignOffIn, database: Db) -> Claim:
-    """Sign off an approved payout waiting for a handler, which pays it."""
+def sign_off(
+    claim_id: str, body: SignOffIn, database: Db, tasks: BackgroundTasks
+) -> Claim:
+    """Sign off an approved payout waiting for a handler; the agent then pays it."""
     status = claim_row(database, claim_id)["status"]
     handler = load(database, "handlers", "handler_id", body.handler_id)
     if handler is None:
@@ -481,6 +521,7 @@ def sign_off(claim_id: str, body: SignOffIn, database: Db) -> Claim:
         or decision is None
         or decision.decision != "approve"
         or payment_of(database, claim_id)
+        or sign_off_of(database, claim_id)
     ):
         raise conflict(f"Claim {claim_id} is {status}, not waiting for sign-off")
     over_limit = decision.payout > approval_limit(database)
@@ -489,7 +530,17 @@ def sign_off(claim_id: str, body: SignOffIn, database: Db) -> Claim:
             HTTPStatus.FORBIDDEN,
             f"{handler['name']} can't sign off payouts over the limit",
         )
-    record_payment(database, claim_id, decision.payout, body.handler_id)
+    database.execute(
+        insert(db.sign_offs).values(
+            claim_id=claim_id, handler_id=body.handler_id, signed_off_at=db.now()
+        )
+    )
+    # In progress until the agent has paid it.
+    set_status(database, claim_id, "in_progress")
+    # The agent hears of the sign-off only once it is saved. FastAPI runs a
+    # background task before the request's own commit, so commit here.
+    database.commit()
+    tasks.add_task(notify_agent, claim_id)
     return build_claim(database, claim_id)
 
 

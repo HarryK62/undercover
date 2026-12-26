@@ -53,6 +53,7 @@ it("shows the decision, the payment and the agent's steps", async () => {
     payment: {
       amount: 420,
       signed_off_by: null,
+      signed_off_at: null,
       paid_at: "2026-12-09T03:10:52+00:00",
     },
   });
@@ -73,10 +74,12 @@ it("shows the decision, the payment and the agent's steps", async () => {
   expect(screen.getByText("Result")).toBeDefined();
 });
 
-it("signs off a payout over the limit", async () => {
+it("signs off a payout over the limit, then follows the agent paying it", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const waiting = claim({
     status: "awaiting_signoff",
     decision: { ...approved, payout: 1250 },
+    needs_sign_off: true,
   });
   const routes = claimRoutes(waiting, [
     step(1, "reply", "Waiting for sign-off."),
@@ -95,22 +98,61 @@ it("signs off a payout over the limit", async () => {
   fireEvent.change(screen.getByLabelText("Handler"), {
     target: { value: "HND-01" },
   });
+  const signOff = {
+    handler_id: "HND-01",
+    signed_off_at: "2026-12-09T03:12:00+00:00",
+  };
   const signedOff = {
     ...waiting,
-    status: "decided",
-    payment: { amount: 1250, signed_off_by: "HND-01", paid_at: "2026-12-09" },
+    status: "in_progress",
+    needs_sign_off: false,
+    sign_off: signOff,
   };
   routes["POST /api/claims/CLM-1001/sign-off"] = signedOff;
   routes["GET /api/claims/CLM-1001"] = signedOff;
   fireEvent.click(button);
 
   expect(
-    await screen.findByText("Paid $1,250.00, signed off by HND-01"),
+    await screen.findByText(
+      "Signed off by HND-01 at Dec 9, 2026, 3:12 AM UTC. The agent is paying it.",
+    ),
   ).toBeDefined();
-  expect(screen.getByText("Decided")).toBeDefined();
+  expect(screen.getByText("In progress")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
   const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
   expect(post?.[1]?.body).toBe('{"handler_id":"HND-01"}');
+
+  routes["GET /api/claims/CLM-1001"] = {
+    ...signedOff,
+    status: "decided",
+    payment: {
+      amount: 1250,
+      signed_off_by: "HND-01",
+      signed_off_at: signOff.signed_off_at,
+      paid_at: "2026-12-09T03:12:03+00:00",
+    },
+  };
+  routes["GET /api/claims/CLM-1001/steps"] = [
+    step(1, "reply", "Waiting for sign-off."),
+    step(2, "payment", "Paid $1,250.00, signed off by HND-01"),
+  ];
+  await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS));
+  expect(
+    await screen.findByText(
+      "Paid $1,250.00, signed off by HND-01 at Dec 9, 2026, 3:12 AM UTC",
+    ),
+  ).toBeDefined();
+  expect(screen.getByText("Decided")).toBeDefined();
+  expect(screen.getByText("Paid").closest("li")?.className).toBe(
+    "step step-payment",
+  );
+
+  const polls = () =>
+    fetchMock.mock.calls.filter(([url]) => url === "/api/claims/CLM-1001")
+      .length;
+  const before = polls();
+  await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS * 3));
+  expect(polls()).toBe(before);
 });
 
 it("shows why a sign-off was refused", async () => {

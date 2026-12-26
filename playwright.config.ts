@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AGENT, AGENT_PORT } from "./e2e/agent";
 
 // The tests run against their own backend and dashboard, on their own ports,
 // so a running `npm run dev` and its database are never touched.
@@ -19,11 +20,17 @@ export default defineConfig({
   reporter: "list",
   use: { baseURL: "http://localhost:5174" },
   webServer: [
+    // A stand-in for the agent's service, so a sign-off never reaches the real one.
+    {
+      command: `node e2e/agent-stand-in.ts ${String(AGENT_PORT)}`,
+      url: `${AGENT}/health`,
+      reuseExistingServer: false,
+    },
     {
       command: "uv run -m uvicorn backend.main:app --port 8001",
       url: "http://127.0.0.1:8001/api/health",
       reuseExistingServer: false,
-      env: { UNDERCOVER_DB: database },
+      env: { UNDERCOVER_DB: database, UNDERCOVER_AGENT: AGENT },
     },
     {
       command: "npx vite dashboard --port 5174 --strictPort",

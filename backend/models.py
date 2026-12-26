@@ -38,7 +38,13 @@ class Decision(DecisionIn):
 class Payment(BaseModel):
     amount: float
     signed_off_by: str | None
+    signed_off_at: str | None
     paid_at: str
+
+
+class SignOff(BaseModel):
+    handler_id: str
+    signed_off_at: str
 
 
 class ClaimSummary(BaseModel):
@@ -71,6 +77,7 @@ class Claim(BaseModel):
     thread_id: str | None
     decision: Decision | None
     needs_sign_off: bool
+    sign_off: SignOff | None
     payment: Payment | None
 
 

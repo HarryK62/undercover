@@ -1,6 +1,9 @@
 import pytest
 
-from backend import main
+from backend import db, main
+
+# The real one: the tests' fixture replaces main.notify_agent.
+notify_agent = main.notify_agent
 
 
 def decide(client, claim_id, decision, payout):
@@ -62,7 +65,7 @@ def test_approve_under_limit_is_decided_once_paid(client):
     assert (summary["decision"], summary["payout"]) == ("approve", 420.0)
 
 
-def test_approve_over_limit_waits_for_sign_off(client):
+def test_approve_over_limit_waits_for_sign_off(client, told):
     claim_id = started(client)
     claim = decide(client, claim_id, "approve", 1250).json()
     assert claim["status"] == "awaiting_signoff"
@@ -75,12 +78,65 @@ def test_approve_over_limit_waits_for_sign_off(client):
     claim = client.post(
         f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-02"}
     ).json()
-    assert claim["status"] == "decided"
-    assert claim["payment"] == {
+    assert claim["status"] == "in_progress"
+    assert claim["payment"] is None
+    assert claim["needs_sign_off"] is False
+    assert claim["sign_off"]["handler_id"] == "HND-02"
+    assert told == [claim_id]
+
+    paid = pay(client, claim_id, 1250).json()
+    assert paid["status"] == "decided"
+    assert paid["payment"] == {
         "amount": 1250.0,
         "signed_off_by": "HND-02",
-        "paid_at": claim["payment"]["paid_at"],
+        "signed_off_at": claim["sign_off"]["signed_off_at"],
+        "paid_at": paid["payment"]["paid_at"],
     }
+
+
+def test_the_sign_off_is_saved_before_the_agent_is_told(client, told, monkeypatch):
+    claim_id = started(client)
+    decide(client, claim_id, "approve", 1250)
+    seen = []
+
+    def look(claim_id):
+        with db.session() as database:
+            seen.append(main.sign_off_of(database, claim_id))
+
+    monkeypatch.setattr(main, "notify_agent", look)
+    client.post(f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-01"})
+    assert seen[0] is not None
+    assert seen[0].handler_id == "HND-01"
+
+
+def test_a_second_sign_off_is_refused(client):
+    claim_id = started(client)
+    decide(client, claim_id, "approve", 1250)
+    path = f"/api/claims/{claim_id}/sign-off"
+    assert client.post(path, json={"handler_id": "HND-01"}).status_code == 200
+    assert client.post(path, json={"handler_id": "HND-02"}).status_code == 409
+
+
+def test_the_agent_is_told_at_its_address(monkeypatch):
+    sent = []
+    monkeypatch.setattr(main.httpx, "post", lambda url, timeout: sent.append(url))
+    monkeypatch.setenv("UNDERCOVER_AGENT", "http://127.0.0.1:8003")
+    notify_agent("CLM-1001")
+    monkeypatch.delenv("UNDERCOVER_AGENT")
+    notify_agent("CLM-1002")
+    assert sent == [
+        "http://127.0.0.1:8003/claims/CLM-1001/resume",
+        "http://127.0.0.1:8002/claims/CLM-1002/resume",
+    ]
+
+
+def test_a_sign_off_stands_if_the_agent_cant_be_reached(monkeypatch, caplog):
+    def refused(url, timeout):
+        raise main.httpx.ConnectError("refused")
+
+    monkeypatch.setattr(main.httpx, "post", refused)
+    notify_agent("CLM-1001")
+    assert "The agent wasn't told about CLM-1001" in caplog.text
 
 
 def test_payout_at_the_limit_needs_no_sign_off(client):

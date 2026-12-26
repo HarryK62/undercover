@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Claim, ClaimHistory, Policy, Step } from "./api";
-import { decisionLabels, label, money } from "./format";
+import { decisionLabels, label, money, when } from "./format";
 import { SignOff } from "./SignOff";
 import { StatusBadge } from "./StatusBadge";
 import { Steps } from "./Steps";
@@ -16,7 +16,7 @@ function DecisionPanel({
   claim,
   onChange,
 }: Readonly<{ claim: Claim; onChange: () => void }>) {
-  const { decision, payment } = claim;
+  const { decision, payment, sign_off: signOff } = claim;
   if (decision === null) {
     return <p className="muted">No decision yet.</p>;
   }
@@ -33,7 +33,17 @@ function DecisionPanel({
       {payment && (
         <p className="paid">
           Paid {money(payment.amount)}
-          {payment.signed_off_by && `, signed off by ${payment.signed_off_by}`}
+          {payment.signed_off_by &&
+            `, signed off by ${payment.signed_off_by}` +
+              (payment.signed_off_at
+                ? ` at ${when(payment.signed_off_at)}`
+                : "")}
+        </p>
+      )}
+      {signOff && payment === null && (
+        <p className="signed-off">
+          Signed off by {signOff.handler_id} at {when(signOff.signed_off_at)}.
+          The agent is paying it.
         </p>
       )}
       {claim.status === "awaiting_signoff" && (
@@ -180,7 +190,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
   const nowFinished =
     claim !== null &&
     !["waiting", "in_progress"].includes(claim.status) &&
-    ["reply", "error"].includes(steps?.at(-1)?.kind ?? "");
+    ["reply", "error", "payment"].includes(steps?.at(-1)?.kind ?? "");
   if (nowFinished !== finished) setFinished(nowFinished);
 
   if (claim === null) return <Loading error={error} />;

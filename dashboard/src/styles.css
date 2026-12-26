@@ -260,6 +260,10 @@ tfoot td {
   font-weight: 600;
 }
 
+.signed-off {
+  font-weight: 600;
+}
+
 .sign-off {
   margin-top: 1rem;
   padding: 1rem;

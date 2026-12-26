@@ -117,7 +117,7 @@ def test_a_retry_pays_an_earlier_approval(client):
     assert paid["status"] == "decided"
 
 
-def test_a_handler_pays_an_approval_left_for_them(client):
+def test_a_handler_signs_off_an_approval_left_for_them(client):
     start(client)
     decide(client, "CLM-1001", "approve", 300)
     release(client)
@@ -126,8 +126,11 @@ def test_a_handler_pays_an_approval_left_for_them(client):
     claim = client.post(
         "/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-03"}
     ).json()
-    assert claim["status"] == "decided"
-    assert claim["payment"]["signed_off_by"] == "HND-03"
+    assert claim["status"] == "in_progress"
+    assert claim["thread_id"] is None
+    paid = client.post("/api/claims/CLM-1001/payment", json={"amount": 300}).json()
+    assert paid["status"] == "decided"
+    assert paid["payment"]["signed_off_by"] == "HND-03"
 
 
 def test_sign_off_needs_an_unpaid_approval(client):
