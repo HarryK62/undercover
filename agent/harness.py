@@ -37,6 +37,7 @@ from langfuse.langchain import CallbackHandler
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.errors import EmptyInputError
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
@@ -330,28 +331,47 @@ def thread(claim_id: str, thread_id: str) -> RunnableConfig:
     return {**traced(claim_id, thread_id), "configurable": {"thread_id": thread_id}}
 
 
-def carry_on(claim: dict[str, Any], graph: ClaimGraph) -> None:
-    """Carry on with a claim in progress: past the sign-off if a handler has signed
-    off, otherwise from its last saved step, or from the start of its thread if
-    nothing was saved.
-
-    A claim with no thread, such as one left for a handler and then signed off,
-    runs on a new thread, which goes straight to the payment."""
+def run_thread(
+    claim: dict[str, Any],
+    graph: ClaimGraph,
+    start: Command[Any] | InputAgentState | None,
+) -> None:
+    """Run a claim's graph on its thread, once. A claim with no thread, such as one
+    left for a handler and then signed off, runs on a thread of its own."""
     claim_id = claim["claim_id"]
     thread_id = claim["thread_id"] or f"{claim_id}-{claim['attempts']}-sign-off"
-    config = thread(claim_id, thread_id)
-    saved = graph.get_state(config)
-    start: Command[Any] | InputAgentState | None = None
-    if not saved.values:
-        start = ask(f"Please work claim {claim_id}.")
-    elif saved.interrupts and claim["sign_off"]:
-        payout = claim["decision"]["payout"]
-        start = Command(resume={**claim["sign_off"], "payout": payout})
     # In a fresh context the graph starts its own run even when the queue agent's
     # tool calls it, as Langfuse gives a trace its session only at the root.
     contextvars.Context().run(
-        graph.invoke, start, config, context=ClaimContext(claim_id), durability="sync"
+        graph.invoke,
+        start,
+        thread(claim_id, thread_id),
+        context=ClaimContext(claim_id),
+        durability="sync",
     )
+
+
+def carry_on(claim: dict[str, Any], graph: ClaimGraph) -> None:
+    """Carry on with a claim in progress: past the sign-off if a handler has signed
+    off, otherwise from its last saved step.
+
+    The start is chosen from the claim, so the thread's state is loaded once, by
+    the run itself: on Supabase a load is about three round trips. A resume with
+    the sign-off also carries on a thread stopped after the pause, and runs nothing
+    on one that has finished."""
+    start = None
+    # A claim with no thread of its own, one left for a handler and then signed
+    # off, never paused, so it carries on, or starts below.
+    if claim["sign_off"] and claim["thread_id"]:
+        payout = claim["decision"]["payout"]
+        start = Command(resume={**claim["sign_off"], "payout": payout})
+    try:
+        run_thread(claim, graph, start)
+    except EmptyInputError:
+        # Nothing saved: the claim was stopped between `start_claim` and the
+        # graph's first checkpoint, or has no thread yet. LangGraph refuses before
+        # it runs or saves anything, so the thread starts afresh.
+        run_thread(claim, graph, ask(f"Please work claim {claim['claim_id']}."))
 
 
 def work_claim(claim_id: str, graph: ClaimGraph) -> str:
@@ -360,9 +380,11 @@ def work_claim(claim_id: str, graph: ClaimGraph) -> str:
 
     def work() -> None:
         claim = api.get_claim(claim_id)
-        if claim["status"] != "in_progress":
-            claim = api.start_claim(claim_id)
-        carry_on(claim, graph)
+        if claim["status"] == "in_progress":
+            carry_on(claim, graph)
+        else:
+            started = api.start_claim(claim_id)
+            run_thread(started, graph, ask(f"Please work claim {claim_id}."))
 
     return attempt(claim_id, work)
 

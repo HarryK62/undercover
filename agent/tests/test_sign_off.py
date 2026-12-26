@@ -2,6 +2,7 @@ import threading
 import time
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -243,3 +244,93 @@ def test_a_graph_that_fails_to_build_at_start_is_built_by_the_first_resume(
     sign_off(api_client)
     assert claim(api_client)["payment"]["amount"] == 3750.0
     service.graph.cache_clear()
+
+
+class CountingSaver(InMemorySaver):
+    """Counts how often a thread's checkpoint is loaded."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.loads = 0
+
+    def get_tuple(self, config):
+        self.loads += 1
+        return super().get_tuple(config)
+
+
+def test_a_resume_loads_the_checkpoint_once(api_client, monkeypatch):
+    # On Supabase a load is about three round trips.
+    saver = CountingSaver()
+    graph, _ = held(saver)
+    through_the_service(monkeypatch, graph)
+    saver.loads = 0
+    sign_off(api_client)
+    assert claim(api_client)["payment"]["amount"] == 3750.0
+    assert saver.loads == 1
+
+
+def stop_once_paid(monkeypatch):
+    """Stop the agent once, just after the backend has taken the payment."""
+    real_pay = api.pay_claim
+    stopped = []
+
+    def pay_then_stop(claim_id, amount):
+        paid = real_pay(claim_id, amount)
+        if not stopped:
+            stopped.append(claim_id)
+            raise KeyboardInterrupt
+        return paid
+
+    monkeypatch.setattr(api, "pay_claim", pay_then_stop)
+
+
+def test_a_claim_stopped_in_pay_after_its_sign_off_is_paid_once(
+    api_client, monkeypatch
+):
+    graph, _ = held(InMemorySaver())
+    sign_off(api_client)
+    stop_once_paid(monkeypatch)
+    with pytest.raises(KeyboardInterrupt):
+        harness.carry_on(api.get_claim("CLM-1003"), graph)
+    assert harness.continue_claim(api.get_claim("CLM-1003"), graph) == (
+        "CLM-1003: approve $3,750.00 (decided)"
+    )
+    assert len(payments(api_client)) == 1
+
+
+def test_a_claim_started_with_nothing_saved_is_worked_from_the_start(api_client):
+    # As if stopped between start_claim and the graph's first checkpoint.
+    api_client.post("/api/claims/CLM-1001/start")
+    graph = harness.claim_graph(
+        calls(decision("decline", 0), reply="Declined."), InMemorySaver()
+    )
+    assert harness.work_claim("CLM-1001", graph) == "CLM-1001: decline $0.00 (decided)"
+    assert claim(api_client, "CLM-1001")["attempts"] == 1
+
+
+def test_a_claim_left_for_a_handler_with_steps_saved_is_paid_once(
+    api_client, monkeypatch
+):
+    real_pay = api.pay_claim
+
+    def unreachable(*args):
+        raise httpx.ConnectError("The backend can't be reached")
+
+    monkeypatch.setattr(api, "pay_claim", unreachable)
+    saver = InMemorySaver()
+    for _ in range(2):
+        graph = harness.claim_graph(
+            calls(decision("approve", 300), reply="Approved."), saver
+        )
+        harness.work_claim("CLM-1001", graph)
+    monkeypatch.setattr(api, "pay_claim", real_pay)
+    sign_off(api_client, "CLM-1001", "HND-03")
+    never = calls(reply="Never asked.")
+    graph = harness.claim_graph(never, saver)
+    stop_once_paid(monkeypatch)
+    with pytest.raises(KeyboardInterrupt):
+        harness.carry_on(api.get_claim("CLM-1001"), graph)
+    harness.continue_claim(api.get_claim("CLM-1001"), graph)
+    assert claim(api_client, "CLM-1001")["payment"]["signed_off_by"] == "HND-03"
+    assert len(payments(api_client, "CLM-1001")) == 1
+    assert never.seen == []

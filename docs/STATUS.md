@@ -1,6 +1,6 @@
 # Status
 
-The claims pilot is built, from `docs/PLAN.md`, the agent's harness, from `docs/PLAN_HARNESS.md`, durable state, from `docs/PLAN_DURABLE.md`, and fewer round trips to Supabase between a sign-off and its payment, from `docs/PLAN_ROUND_TRIPS.md`. Every phase of each is done. Three criteria are not met, all on how soon a sign-off is paid on Supabase: a sign-off is paid about 7 seconds after the request starts and shows on the claim page 6.7 seconds after the click, against five seconds (durable state), 4 seconds and 6 seconds (round trips). See "Last run".
+The claims pilot is built, from `docs/PLAN.md`, the agent's harness, from `docs/PLAN_HARNESS.md`, durable state, from `docs/PLAN_DURABLE.md`, and fewer round trips to Supabase between a sign-off and its payment, from `docs/PLAN_ROUND_TRIPS.md`. Every phase of each is done. Loading a claim's checkpoint once per resume, from `docs/PLAN_STATE_LOAD.md`, is under way: phase 1 of 2 is done. Three criteria are not met, all on how soon a sign-off is paid on Supabase: a sign-off is paid about 7 seconds after the request starts and shows on the claim page 6.7 seconds after the click, against five seconds (durable state), 4 seconds and 6 seconds (round trips). See "Last run".
 
 ## What's built
 
