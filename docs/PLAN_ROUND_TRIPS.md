@@ -75,12 +75,14 @@ Build the service's warm-up and the claim page's faster poll.
 
 CLM-1011 is still waiting for sign-off on Supabase from the last run, on a thread paused before this change. I sign it off first. Then, with your go-ahead, I reseed, run `uv run -m agent --cap 5` on the default model (cents; the last two runs held CLM-1008 and CLM-1011), and sign off the claims it holds. I time each sign-off with a script in the scratchpad that signs off through the API and reads the claim every 100 ms until it is paid.
 
-- [ ] CLM-1011, paused before this change, is paid once after its sign-off, with the handler and the time.
+- [x] CLM-1011, paused before this change, is paid once after its sign-off, with the handler and the time.
 - [ ] From the start of the sign-off request to the payment showing on `get_claim` takes 4 seconds or less, both for the first sign-off after `npm run dev` starts and for a later one. Today it is 14 to 19 seconds.
+  Not met: 7.0 seconds for CLM-1011, the first sign-off after a start, and 7.0 for CLM-1008, the first after the next start, from 14 to 19. I didn't time a later one with the script; the dashboard sign-off below was the later one. The 4 seconds was wrong by the plan's own numbers, which put 3.5 seconds after the sign-off is saved, about 1.25 seconds into the request. And the plan undercounted the checkpointer: loading a thread's state is about 3 round trips (the checkpoint, then two for the messages, which this LangGraph version stores as deltas), and a resume loads it twice, once in `get_state` and once in the resume itself. The first use of each query on a pooled connection also costs a round trip more, since `prepare_threshold=0` has psycopg prepare every statement first.
 - [ ] Signed off on the dashboard through the Playwright MCP server, the claim shows as paid with the handler and the time within 6 seconds of the click. I report the time I measure; I expect about 5.5 seconds.
-- [ ] `pg_stat_activity` for `postgres` stays at 12 or below during the run.
-- [ ] `docs/STATUS.md` has the new timings in "Last run", `docs/TECH_STACK.md` says reads run in autocommit and a claim is one query, the claim page's faster poll is in the dashboard's description, and the five-second note in `docs/PLAN_DURABLE.md` has the new numbers.
-- [ ] `npm run check` passes without `.env`, in a git worktree of the commit.
+  Not met: 6.7 seconds for CLM-1011 on the second run, timed in the browser from the click; the sign-off itself showed after 2.9 seconds.
+- [x] `pg_stat_activity` for `postgres` stays at 12 or below during the run.
+- [x] `docs/STATUS.md` has the new timings in "Last run", `docs/TECH_STACK.md` says reads run in autocommit and a claim is one query, the claim page's faster poll is in the dashboard's description, and the five-second note in `docs/PLAN_DURABLE.md` has the new numbers.
+- [x] `npm run check` passes without `.env`, in a git worktree of the commit.
 
 ## Open questions
 
