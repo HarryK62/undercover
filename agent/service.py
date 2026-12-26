@@ -9,7 +9,7 @@ from functools import cache
 from fastapi import BackgroundTasks, FastAPI
 
 from agent import api
-from agent.harness import ClaimGraph, checkpointer, claim_graph, model, work_claim
+from agent.harness import ClaimGraph, checkpointer, claim_graph, continue_claim, model
 
 log = logging.getLogger(__name__)
 logging.getLogger("agent").setLevel(logging.INFO)
@@ -30,11 +30,12 @@ def graph() -> ClaimGraph:
 def carry_on_with(claim_id: str) -> None:
     """Carry on with a claim if it is still in progress."""
     with working:
-        status = api.get_claim(claim_id)["status"]
-        if status != "in_progress":
+        claim = api.get_claim(claim_id)
+        if claim["status"] != "in_progress":
+            status = claim["status"]
             log.info(f"{claim_id} is {status}, so there is nothing to carry on with")
             return
-        work_claim(claim_id, graph())
+        continue_claim(claim, graph())
 
 
 @app.get("/health", operation_id="health")

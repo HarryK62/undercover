@@ -48,7 +48,8 @@ def test_a_payout_over_the_limit_pauses_for_a_sign_off(api_client):
     assert waiting["payment"] is None
     state = graph.get_state(harness.thread("CLM-1003", waiting["thread_id"]))
     assert state.next == ("sign_off",)
-    assert state.interrupts[0].value == {"claim_id": "CLM-1003", "payout": 3750.0}
+    # The payout comes with the sign-off, so the pause needn't read the claim.
+    assert state.interrupts[0].value == {"claim_id": "CLM-1003"}
 
 
 def test_a_sign_off_resumes_the_claim_and_pays_it_once(api_client, monkeypatch):
@@ -57,10 +58,10 @@ def test_a_sign_off_resumes_the_claim_and_pays_it_once(api_client, monkeypatch):
     statuses = []
     monkeypatch.setattr(
         service,
-        "work_claim",
-        lambda claim_id, g: (
-            statuses.append(claim(api_client, claim_id)["status"])
-            or harness.work_claim(claim_id, g)
+        "continue_claim",
+        lambda read, g: (
+            statuses.append(claim(api_client, read["claim_id"])["status"])
+            or harness.continue_claim(read, g)
         ),
     )
     signed = sign_off(api_client)
@@ -76,7 +77,7 @@ def test_a_sign_off_resumes_the_claim_and_pays_it_once(api_client, monkeypatch):
     ]
 
     service.carry_on_with("CLM-1003")
-    harness.carry_on("CLM-1003", graph)
+    harness.carry_on(api.get_claim("CLM-1003"), graph)
     assert len(payments(api_client)) == 1
 
 
@@ -124,6 +125,30 @@ def test_a_claim_left_for_a_handler_is_paid_once_signed_off(api_client, monkeypa
     assert never.seen == []
 
 
+def test_a_sign_off_reads_the_claim_once_on_the_way_to_the_payment(
+    api_client, monkeypatch
+):
+    # On Supabase every backend call is a few round trips of about 250 ms each.
+    graph, _ = held(InMemorySaver())
+    through_the_service(monkeypatch, graph)
+    sent = []
+
+    class Recording(TestClient):
+        def request(self, method, url, *args, **kwargs):
+            sent.append(f"{method} {url}")
+            return super().request(method, url, *args, **kwargs)
+
+    monkeypatch.setattr(api, "backend", lambda: Recording(main.app))
+    sign_off(api_client)
+    assert sent == [
+        "GET /api/claims/CLM-1003",
+        "POST /api/claims/CLM-1003/payment",
+        "POST /api/claims/CLM-1003/steps",
+        "GET /api/claims/CLM-1003",
+    ]
+    assert claim(api_client)["payment"]["amount"] == 3750.0
+
+
 def test_the_service_answers_at_once(api_client, monkeypatch):
     carried = []
     monkeypatch.setattr(service, "carry_on_with", carried.append)
@@ -136,7 +161,7 @@ def test_the_service_answers_at_once(api_client, monkeypatch):
 
 def test_the_service_skips_a_claim_not_in_progress(api_client, monkeypatch):
     worked = []
-    monkeypatch.setattr(service, "work_claim", lambda *args: worked.append(args))
+    monkeypatch.setattr(service, "continue_claim", lambda *args: worked.append(args))
     service.carry_on_with("CLM-1001")
     assert worked == []
 
@@ -146,13 +171,13 @@ def test_the_service_carries_on_one_claim_at_a_time(api_client, monkeypatch):
         api_client.post(f"/api/claims/{claim_id}/start")
     events = []
 
-    def slow(claim_id, graph):
-        events.append(f"start {claim_id}")
+    def slow(read, graph):
+        events.append(f"start {read['claim_id']}")
         time.sleep(0.2)
-        events.append(f"end {claim_id}")
+        events.append(f"end {read['claim_id']}")
 
     monkeypatch.setattr(service, "graph", lambda: "graph")
-    monkeypatch.setattr(service, "work_claim", slow)
+    monkeypatch.setattr(service, "continue_claim", slow)
     threads = [
         threading.Thread(target=service.carry_on_with, args=(claim_id,))
         for claim_id in ("CLM-1001", "CLM-1002")

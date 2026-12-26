@@ -55,11 +55,11 @@ Build the joined read, autocommit reads, and the replies of `sign_off` and `pay_
 
 Build `continue_claim`, `carry_on` on a claim, the payout in the resume value and the state, and the service handing on its claim.
 
-- [ ] A test of a sign-off resumed through the service shows these backend calls, in order: `GET` the claim, `POST` the payment, `POST` the payment step, `GET` the claim for the outcome. Today there are five `GET`s before the payment.
-- [ ] A test pauses a held claim with the interrupt value `{"claim_id": ...}` and the thread waiting at `sign_off`. This replaces the assertion in `test_a_payout_over_the_limit_pauses_for_a_sign_off` that the value carries the payout, since the payout now comes with the resume.
-- [ ] A test resumes a thread whose state has no payout, as a thread paused before this change has, and the claim is paid once, with the payout it reads.
-- [ ] Every other agent test passes unchanged, including an approval under the limit paid without a pause, and the CLI paying a sign-off the service missed.
-- [ ] `npm run check` passes.
+- [x] A test of a sign-off resumed through the service shows these backend calls, in order: `GET` the claim, `POST` the payment, `POST` the payment step, `GET` the claim for the outcome. Today there are five `GET`s before the payment.
+- [x] A test pauses a held claim with the interrupt value `{"claim_id": ...}` and the thread waiting at `sign_off`. This replaces the assertion in `test_a_payout_over_the_limit_pauses_for_a_sign_off` that the value carries the payout, since the payout now comes with the resume.
+- [x] An approval under the limit, which reaches `pay` with no payout in the state, is paid once with the payout `pay` reads. (Changed while building: a thread paused before this change is saved exactly as one paused after it, since the old `sign_off` node wrote nothing before it paused, and the payout now comes with the resume either way. Only the interrupt value differs. Phase 4 checks a real one, CLM-1011.)
+- [x] Every other agent test passes, including the CLI paying a sign-off the service missed. (Changed while building: the three service tests that stood in for `work_claim` now stand in for `continue_claim`, which takes the claim the service read, and one test passes `carry_on` the claim rather than its id. Their assertions are unchanged.)
+- [x] `npm run check` passes.
 
 ### Phase 3: no waiting after a sign-off
 

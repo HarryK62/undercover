@@ -101,6 +101,9 @@ class ClaimState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     model_calls: int
     signed_off_by: str
+    # The approved payout, which comes with the sign-off, so the graph doesn't read
+    # the claim again on the way to the payment.
+    payout: float
 
 
 def model() -> ChatOpenAI:
@@ -253,19 +256,18 @@ class ClaimNodes:
 def sign_off(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
     """Wait for a handler to sign off a payout over the limit.
 
-    On resume LangGraph runs this node again from the top, so it does nothing
-    but read the claim before it waits."""
-    claim = api.get_claim(runtime.context.claim_id)
-    answer = interrupt(
-        {"claim_id": claim["claim_id"], "payout": claim["decision"]["payout"]}
-    )
-    return {"signed_off_by": answer["handler_id"]}
+    On resume LangGraph runs this node again from the top, so it does nothing but
+    wait. The sign-off comes with the payout, so neither this node nor `pay` reads
+    the claim again: on Supabase each read is a round trip."""
+    answer = interrupt({"claim_id": runtime.context.claim_id})
+    return {"signed_off_by": answer["handler_id"], "payout": answer["payout"]}
 
 
 def pay(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
     """Pay the approved payout. The backend treats a second payment as done."""
     claim_id = runtime.context.claim_id
-    payout = api.get_claim(claim_id)["decision"]["payout"]
+    # Without a sign-off, as for a payout under the limit, the payout is read.
+    payout = state.get("payout") or api.get_claim(claim_id)["decision"]["payout"]
     payment = api.pay_claim(claim_id, payout)["payment"]
     paid = f"Paid {money(payment['amount'])}"
     if payment["signed_off_by"]:
@@ -328,14 +330,14 @@ def thread(claim_id: str, thread_id: str) -> RunnableConfig:
     return {**traced(claim_id, thread_id), "configurable": {"thread_id": thread_id}}
 
 
-def carry_on(claim_id: str, graph: ClaimGraph) -> None:
+def carry_on(claim: dict[str, Any], graph: ClaimGraph) -> None:
     """Carry on with a claim in progress: past the sign-off if a handler has signed
     off, otherwise from its last saved step, or from the start of its thread if
     nothing was saved.
 
     A claim with no thread, such as one left for a handler and then signed off,
     runs on a new thread, which goes straight to the payment."""
-    claim = api.get_claim(claim_id)
+    claim_id = claim["claim_id"]
     thread_id = claim["thread_id"] or f"{claim_id}-{claim['attempts']}-sign-off"
     config = thread(claim_id, thread_id)
     saved = graph.get_state(config)
@@ -343,7 +345,8 @@ def carry_on(claim_id: str, graph: ClaimGraph) -> None:
     if not saved.values:
         start = ask(f"Please work claim {claim_id}.")
     elif saved.interrupts and claim["sign_off"]:
-        start = Command(resume=claim["sign_off"])
+        payout = claim["decision"]["payout"]
+        start = Command(resume={**claim["sign_off"], "payout": payout})
     # In a fresh context the graph starts its own run even when the queue agent's
     # tool calls it, as Langfuse gives a trace its session only at the root.
     contextvars.Context().run(
@@ -353,16 +356,32 @@ def carry_on(claim_id: str, graph: ClaimGraph) -> None:
 
 def work_claim(claim_id: str, graph: ClaimGraph) -> str:
     """Work one claim and return its outcome in one line: a waiting claim on a new
-    thread, a claim already in progress from where it got to.
+    thread, a claim already in progress from where it got to."""
+
+    def work() -> None:
+        claim = api.get_claim(claim_id)
+        if claim["status"] != "in_progress":
+            claim = api.start_claim(claim_id)
+        carry_on(claim, graph)
+
+    return attempt(claim_id, work)
+
+
+def continue_claim(claim: dict[str, Any], graph: ClaimGraph) -> str:
+    """Carry on with a claim in progress that has just been read, such as one a
+    handler signed off, and return its outcome in one line."""
+    return attempt(claim["claim_id"], partial(carry_on, claim, graph))
+
+
+def attempt(claim_id: str, work: Callable[[], None]) -> str:
+    """Work an attempt at a claim and return its outcome in one line.
 
     Any failure is a failed attempt: the claim goes back in the queue, or is left
     for a handler after its second failure, and the failure is the outcome.
     """
     error = ""
     try:
-        if api.get_claim(claim_id)["status"] != "in_progress":
-            api.start_claim(claim_id)
-        carry_on(claim_id, graph)
+        work()
     # One claim's failure, whatever it is, must never stop the run.
     except Exception as failure:
         error = describe(failure)
