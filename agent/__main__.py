@@ -9,6 +9,7 @@ import logging
 import sys
 
 from dotenv import load_dotenv
+from langfuse import get_client
 
 from agent.harness import claim_agent, model, run_queue, work_claim
 
@@ -32,4 +33,7 @@ if __name__ == "__main__":
     load_dotenv(override=True)
     logging.basicConfig(format="%(message)s", stream=sys.stdout)
     logging.getLogger("agent").setLevel(logging.INFO)
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    finally:
+        get_client().flush()

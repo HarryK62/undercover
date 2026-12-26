@@ -189,3 +189,49 @@ def test_a_missing_key_stops_before_any_claim_is_started(api_client, monkeypatch
     with pytest.raises(KeyError):
         harness.model()
     assert claim(api_client)["status"] == "waiting"
+
+
+def test_an_approval_uses_the_payout_tool(api_client):
+    lines = [
+        {
+            "description": "Hotel night",
+            "amount": 420,
+            "quantity": 1,
+            "kind": "expense",
+            "nights": 0,
+            "hours": 0,
+        }
+    ]
+    payout = {"benefit": "trip_delay", "lines": lines, "paid_by_others": 0}
+    llm = calls(
+        ("calculate_payout", payout),
+        decision("approve", 420),
+        ("pay_claim", {"amount": 420}),
+        reply="Approved $420.00.",
+    )
+    assert work(llm) == "CLM-1001: approve $420.00 (decided)"
+    calculated = steps(api_client)[1]["content"]
+    assert calculated.startswith('calculate_payout: {"calculation": [{"step": "Hotel')
+    assert '"payout": 420.0' in calculated
+
+
+def test_a_claim_is_traced_in_its_own_session(monkeypatch):
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+    assert harness.traced("CLM-1001", "CLM-1001-1") == {}
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    config: dict = dict(harness.traced("CLM-1001", "CLM-1001-1"))
+    assert isinstance(config["callbacks"][0], harness.CallbackHandler)
+    assert config["metadata"] == {
+        "langfuse_session_id": "CLM-1001-1",
+        "langfuse_tags": ["CLM-1001"],
+    }
+
+
+def test_each_attempt_is_traced_in_a_session_named_after_it(api_client, monkeypatch):
+    sessions = []
+    monkeypatch.setattr(
+        harness, "traced", lambda claim_id, session: sessions.append(session) or {}
+    )
+    work(calls(reply="x", failures=timeouts(9)))
+    work(calls(decision("decline", 0), reply="Declined."))
+    assert sessions == ["CLM-1001-1", "CLM-1001-2"]

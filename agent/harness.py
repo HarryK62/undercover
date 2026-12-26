@@ -22,6 +22,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
+from langfuse.langchain import CallbackHandler
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
@@ -155,6 +156,17 @@ def outcome(claim: dict[str, Any]) -> str:
     return f"{claim_id}: {decision['decision']} ${decision['payout']:,.2f} ({status})"
 
 
+def traced(claim_id: str, session: str) -> RunnableConfig:
+    """Trace a claim's work in Langfuse, in one session, when Langfuse is set up."""
+    if not os.getenv("LANGFUSE_PUBLIC_KEY"):
+        return {}
+    return {
+        "callbacks": [CallbackHandler()],
+        "run_name": claim_id,
+        "metadata": {"langfuse_session_id": session, "langfuse_tags": [claim_id]},
+    }
+
+
 def claim_agent(llm: BaseChatModel) -> ClaimAgent:
     """Build the claim agent, which works one claim from a clean start each time."""
     limit: Middleware = ModelCallLimitMiddleware(
@@ -177,9 +189,11 @@ def work_claim(claim_id: str, agent: ClaimAgent) -> str:
     """
     error = ""
     try:
-        api.start_claim(claim_id)
+        attempt = api.start_claim(claim_id)["attempts"]
         agent.invoke(
-            ask(f"Please work claim {claim_id}."), context=ClaimContext(claim_id)
+            ask(f"Please work claim {claim_id}."),
+            traced(claim_id, f"{claim_id}-{attempt}"),
+            context=ClaimContext(claim_id),
         )
     # One claim's failure, whatever it is, must never stop the run.
     except Exception as failure:

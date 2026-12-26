@@ -30,6 +30,7 @@ def test_instructions(client):
     text = client.get("/api/instructions/claim").json()["text"]
     assert text.startswith("You are the UnderCover Agent")
     assert "read_section" in text
+    assert "calculate_payout" in text
     queue = client.get("/api/instructions/queue").json()["text"]
     assert "write_todos" in queue
     assert "work_claim" in queue

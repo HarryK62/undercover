@@ -22,6 +22,8 @@ from backend.models import (
     Handler,
     Payment,
     PaymentIn,
+    Payout,
+    PayoutIn,
     Policy,
     ReleaseIn,
     Run,
@@ -37,6 +39,7 @@ from backend.models import (
     Text,
     TodosIn,
 )
+from backend.payout import Rules, calculate
 
 # A claim that fails this many times is left for a handler.
 MAX_ATTEMPTS = 2
@@ -106,15 +109,8 @@ def payment_of(database: sqlite3.Connection, claim_id: str) -> Payment | None:
     return Payment.model_validate(dict(row)) if row else None
 
 
-def document(database: sqlite3.Connection, name: str) -> str:
-    row = database.execute(
-        "SELECT body FROM documents WHERE name = ?", (name,)
-    ).fetchone()
-    return row["body"]
-
-
 def approval_limit(database: sqlite3.Connection) -> float:
-    return json.loads(document(database, "company"))["payout_approval_limit"]
+    return json.loads(db.document(database, "company"))["payout_approval_limit"]
 
 
 def set_status(database: sqlite3.Connection, claim_id: str, status: Status) -> None:
@@ -170,7 +166,7 @@ def sections(database: sqlite3.Connection, name: str) -> list[Section]:
     """Split a document into its numbered `##` sections."""
     if name not in DOCUMENTS:
         raise not_found(f"Document {name}")
-    parts = document(database, DOCUMENTS[name][0]).split("\n## ")[1:]
+    parts = db.document(database, DOCUMENTS[name][0]).split("\n## ")[1:]
     result = []
     for part in parts:
         title = part.split("\n", 1)[0].strip()
@@ -396,6 +392,18 @@ def record_decision(claim_id: str, decision: DecisionIn, database: Db) -> Claim:
     elif payout > approval_limit(database):
         set_status(database, claim_id, "awaiting_signoff")
     return build_claim(database, claim_id)
+
+
+@app.post("/api/claims/{claim_id}/payout", operation_id="work_out_payout")
+def work_out_payout(claim_id: str, body: PayoutIn, database: Db) -> Payout:
+    """Work out the payout on an approved claim with UnderCover's payout rules."""
+    claim = json.loads(claim_row(database, claim_id)["body"])
+    policy = load(database, "policies", "policy_id", claim["policy_id"])
+    rules = Rules(
+        json.loads(db.document(database, "plans")),
+        json.loads(db.document(database, "company")),
+    )
+    return calculate(policy, body.benefit, body.lines, body.paid_by_others, rules)
 
 
 @app.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")

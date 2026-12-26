@@ -4,7 +4,7 @@ import json
 import os
 import sqlite3
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -120,6 +120,7 @@ def seed(db: sqlite3.Connection) -> None:
         "INSERT INTO documents VALUES (?, ?)",
         [
             ("company", files["company.json"]),
+            ("plans", files["plans.json"]),
             ("policy_wording", files["policy_wording.md"]),
             ("claims_manual", files["claims_manual.md"]),
         ],
@@ -133,7 +134,25 @@ def init() -> None:
         seed(db)
 
 
-def get_db() -> Iterator[sqlite3.Connection]:
-    """Yield a connection for one request, committing if it succeeds."""
+@contextmanager
+def session() -> Iterator[sqlite3.Connection]:
+    """Open a connection, committing if the work in it succeeds."""
     with closing(connect()) as db, db:
         yield db
+
+
+def get_db() -> Iterator[sqlite3.Connection]:
+    """Yield a connection for one request, committing if it succeeds."""
+    with session() as db:
+        yield db
+
+
+def document(db: sqlite3.Connection, name: str) -> str:
+    """Return a stored document, such as the company settings."""
+    return db.execute("SELECT body FROM documents WHERE name = ?", (name,)).fetchone()[
+        "body"
+    ]
+
+
+def set_document(db: sqlite3.Connection, name: str, body: str) -> None:
+    db.execute("UPDATE documents SET body = ? WHERE name = ?", (body, name))
