@@ -46,9 +46,9 @@ No new dependencies, and no backend or dashboard changes.
 
 With your go-ahead (see the open question), I check the new start on Supabase's `PostgresSaver` with the stub model, without a reseed. I run `agent/tests/stubs.py`'s stub on two waiting claims from the scratchpad, as for the earlier restart check. CLM-1024 approved over the limit, signed off through the API and paid once. CLM-1023 stopped after its first steps, then carried on in a second process on the same thread at attempt 1.
 
-- [ ] If the check runs: both claims end as described, each with one decision and at most one payment.
-- [ ] `docs/STATUS.md` and `docs/TECH_STACK.md` say a resume loads the checkpoint once and chooses its start from the claim. Their timings stay as they are.
-- [ ] `npm run check` passes without `.env`, in a git worktree of the commit.
+- [x] If the check runs: both claims end as described, each with one decision and at most one payment. Ran, with your go-ahead: CLM-1024 paid once by the service with one payment step; CLM-1023 carried on at attempt 1 on thread `CLM-1023-1-f33880`, from its last saved step.
+- [x] `docs/STATUS.md` and `docs/TECH_STACK.md` say a resume loads the checkpoint once and chooses its start from the claim. Their timings stay as they are.
+- [x] `npm run check` passes without `.env`, in a git worktree of the commit.
 
 ## Open questions
 
