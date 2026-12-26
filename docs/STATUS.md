@@ -1,6 +1,6 @@
 # Status
 
-The claims pilot is built, from `docs/PLAN.md`, and the agent's harness, from `docs/PLAN_HARNESS.md`. All six phases of each are done. Durable state, from `docs/PLAN_DURABLE.md`, is under way: phases 1 and 2 of 5 (the payout rules and tracing, and our records on Supabase) are done.
+The claims pilot is built, from `docs/PLAN.md`, and the agent's harness, from `docs/PLAN_HARNESS.md`. All six phases of each are done. Durable state, from `docs/PLAN_DURABLE.md`, is under way: phases 1 to 3 of 5 (the payout rules and tracing, our records on Supabase, and the claim agent as a durable LangGraph graph) are done.
 
 ## What's built
 

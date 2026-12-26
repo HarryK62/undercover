@@ -8,7 +8,7 @@ Status = Literal[
     "waiting", "in_progress", "awaiting_signoff", "decided", "needs_handler"
 ]
 DecisionKind = Literal["approve", "decline", "refer"]
-StepKind = Literal["tool_call", "tool_result", "read", "reply", "error"]
+StepKind = Literal["tool_call", "tool_result", "read", "reply", "error", "payment"]
 TodoStatus = Literal["pending", "in_progress", "completed", "left_for_handler"]
 
 
@@ -68,7 +68,9 @@ class Claim(BaseModel):
     documents: list[Document]
     status: Status
     attempts: int
+    thread_id: str | None
     decision: Decision | None
+    needs_sign_off: bool
     payment: Payment | None
 
 

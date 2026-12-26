@@ -71,6 +71,8 @@ claims = Table(
     Column("customer_id", Text, nullable=False),
     Column("status", Text, nullable=False),
     Column("attempts", Integer, nullable=False),
+    # The agent's checkpointer thread for the attempt in hand, if any.
+    Column("thread_id", Text),
     Column("body", Text, nullable=False),
 )
 policies = keyed("policies", "policy_id")

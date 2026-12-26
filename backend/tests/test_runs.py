@@ -89,13 +89,13 @@ def test_release_only_a_claim_in_progress(client):
     assert release(client).status_code == 409
 
 
-def test_a_run_puts_back_claims_left_in_progress(client):
-    start(client)
+def test_a_run_leaves_claims_in_progress_for_the_agent_to_carry_on(client):
+    thread_id = start(client).json()["thread_id"]
     client.post("/api/runs", json={"cap": 0})
     claim = client.get("/api/claims/CLM-1001").json()
-    assert (claim["status"], claim["attempts"]) == ("waiting", 1)
-    steps = client.get("/api/claims/CLM-1001/steps").json()
-    assert steps[-1]["content"] == "Left in progress by an earlier run"
+    assert (claim["status"], claim["attempts"]) == ("in_progress", 1)
+    assert claim["thread_id"] == thread_id
+    assert client.get("/api/claims/CLM-1001/steps").json() == []
 
 
 def test_a_claim_is_never_decided_twice(client):

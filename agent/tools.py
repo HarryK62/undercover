@@ -171,12 +171,6 @@ def record_decision(
 
 
 @tool
-def pay_claim(amount: float, runtime: ToolRuntime[ClaimContext]) -> str:
-    """Pay your approved claim exactly the payout that was approved."""
-    return json.dumps(api.pay_claim(runtime.context.claim_id, amount))
-
-
-@tool
 def list_waiting_claims(runtime: ToolRuntime[RunContext]) -> str:
     """List the waiting claims, oldest first, and how many this run may work."""
     run = runtime.context
@@ -229,6 +223,5 @@ CLAIM_TOOLS = [
     read_section,
     calculate_payout,
     record_decision,
-    pay_claim,
 ]
 QUEUE_TOOLS = [list_waiting_claims, write_todos, work_claim]

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
@@ -135,12 +136,19 @@ def record_payment(
 
 def build_claim(database: Connection, claim_id: str) -> Claim:
     row = claim_row(database, claim_id)
+    decision = decision_of(database, claim_id)
+    payment = payment_of(database, claim_id)
     return Claim(
         **json.loads(row["body"]),
         status=row["status"],
         attempts=row["attempts"],
-        decision=decision_of(database, claim_id),
-        payment=payment_of(database, claim_id),
+        thread_id=row["thread_id"],
+        decision=decision,
+        needs_sign_off=decision is not None
+        and decision.decision == "approve"
+        and payment is None
+        and decision.payout > approval_limit(database),
+        payment=payment,
     )
 
 
@@ -160,6 +168,10 @@ def release(database: Connection, claim_id: str, error: str) -> None:
     add_step(database, claim_id, "error", error)
     set_status(
         database, claim_id, "needs_handler" if attempts >= MAX_ATTEMPTS else "waiting"
+    )
+    # The next attempt starts afresh, on a thread of its own.
+    database.execute(
+        update(db.claims).where(db.claims.c.claim_id == claim_id).values(thread_id=None)
     )
 
 
@@ -323,14 +335,17 @@ def get_instructions(name: str) -> Text:
 
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
 def start_claim(claim_id: str, database: Db) -> Claim:
-    """Mark a waiting claim as in progress before the agent works it."""
-    status = claim_row(database, claim_id)["status"]
-    if status not in {"waiting", "in_progress"}:
-        raise conflict(f"Claim {claim_id} is {status} and can't be worked again")
+    """Count a new attempt at a claim, on a new thread, before the agent works it."""
+    row = claim_row(database, claim_id)
+    if row["status"] not in {"waiting", "in_progress"}:
+        raise conflict(f"Claim {claim_id} is {row['status']} and can't be worked again")
+    attempt = row["attempts"] + 1
+    # Random, so a thread id is never used twice, even after a reseed.
+    thread_id = f"{claim_id}-{attempt}-{uuid4().hex[:6]}"
     database.execute(
         update(db.claims)
         .where(db.claims.c.claim_id == claim_id)
-        .values(status="in_progress", attempts=db.claims.c.attempts + 1)
+        .values(status="in_progress", attempts=attempt, thread_id=thread_id)
     )
     return build_claim(database, claim_id)
 
@@ -368,15 +383,21 @@ def list_steps(claim_id: str, database: Db) -> list[Step]:
 def record_decision(claim_id: str, decision: DecisionIn, database: Db) -> Claim:
     """Record a decision on a claim in progress: approve, decline or refer."""
     status = claim_row(database, claim_id)["status"]
-    if status != "in_progress":
-        raise conflict(
-            f"Claim {claim_id} is {status}; only a claim in progress can be decided"
-        )
     earlier = decision_of(database, claim_id)
+    # After a restart the agent may send a decision again: that one is done.
+    if earlier and (earlier.decision, earlier.payout) == (
+        decision.decision,
+        round(decision.payout, 2),
+    ):
+        return build_claim(database, claim_id)
     if earlier:
         raise conflict(
             f"Claim {claim_id} already has a decision: {earlier.decision} "
             f"{money(earlier.payout)}. Don't decide it again."
+        )
+    if status != "in_progress":
+        raise conflict(
+            f"Claim {claim_id} is {status}; only a claim in progress can be decided"
         )
     approve = decision.decision == "approve"
     if approve and decision.payout <= 0:
@@ -423,8 +444,12 @@ def pay_claim(claim_id: str, payment: PaymentIn, database: Db) -> Claim:
     """Pay an approved claim the amount that was approved."""
     claim_row(database, claim_id)
     decision = decision_of(database, claim_id)
-    if payment_of(database, claim_id):
-        raise conflict(f"Claim {claim_id} is already paid")
+    paid = payment_of(database, claim_id)
+    # After a restart the agent may pay again: the payment already made is done.
+    if paid and paid.amount == round(payment.amount, 2):
+        return build_claim(database, claim_id)
+    if paid:
+        raise conflict(f"Claim {claim_id} is already paid {money(paid.amount)}")
     if decision is None or decision.decision != "approve":
         raise conflict(f"Claim {claim_id} is not approved, so it can't be paid")
     if round(payment.amount, 2) != decision.payout:
@@ -471,11 +496,6 @@ def sign_off(claim_id: str, body: SignOffIn, database: Db) -> Claim:
 @app.post("/api/runs", operation_id="start_run")
 def start_run(body: RunIn, database: Db) -> Run:
     """Start a run of the queue, capped at a number of claims (0 for no cap)."""
-    stale = database.execute(
-        select(db.claims.c.claim_id).where(db.claims.c.status == "in_progress")
-    ).scalars()
-    for claim_id in stale.all():
-        release(database, claim_id, "Left in progress by an earlier run")
     run_id = database.execute(
         insert(db.runs)
         .values(cap=body.cap, todos="[]", started_at=db.now())

@@ -1,7 +1,8 @@
 """Work the claims queue.
 
 `uv run -m agent` works every waiting claim, `uv run -m agent --cap 5` at most five,
-and `uv run -m agent CLM-1001` works the claims named.
+and `uv run -m agent CLM-1001` works the claims named. A run first carries on with
+any claim left in progress, and finishes a run that was stopped.
 """
 
 import argparse
@@ -11,7 +12,7 @@ import sys
 from dotenv import load_dotenv
 from langfuse import get_client
 
-from agent.harness import claim_agent, model, run_queue, work_claim
+from agent.harness import checkpointer, claim_graph, model, run_queue, work_claim
 
 
 def main(args: list[str]) -> None:
@@ -21,12 +22,13 @@ def main(args: list[str]) -> None:
         "--cap", type=int, default=0, help="work at most this many claims"
     )
     options = parser.parse_args(args)
+    saver = checkpointer()
     if not options.claim_ids:
-        run_queue(options.cap, model(), model())
+        run_queue(options.cap, model(), model(), saver)
         return
-    agent = claim_agent(model())
+    graph = claim_graph(model(), saver)
     for claim_id in options.claim_ids:
-        work_claim(claim_id, agent)
+        work_claim(claim_id, graph)
 
 
 if __name__ == "__main__":

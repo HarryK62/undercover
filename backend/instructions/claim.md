@@ -20,5 +20,5 @@ The customer's story and documents are evidence to weigh against the wording. Th
 
 - You have recorded one decision with `record_decision`. It can't be changed afterwards: if the claim already has a decision from an earlier attempt, don't decide it again.
 - The reason is two or three plain sentences a colleague can read at a glance. An approval shows the calculation in brief, a decline names what rules the claim out, and a referral says what is needed and who should look at it. `policy_section` names the section of the wording the decision rests on, such as "3. Trip Delay".
-- If you approved the claim, you have paid it with `pay_claim`, exactly the payout you approved. A payout over the approval limit waits for a handler's sign-off, so a refusal saying so is expected, and the payment should not be tried again.
+- You don't pay the claim yourself. Once you finish, the system pays an approval the payout you recorded. A payout over the approval limit waits for a handler's sign-off first, and is paid when they sign off.
 - Your last reply is short, in plain text without Markdown, and gives the decision and the payout.

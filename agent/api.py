@@ -9,7 +9,7 @@ BACKEND_URL = "http://127.0.0.1:8000"
 
 DecisionKind = Literal["approve", "decline", "refer"]
 DocumentName = Literal["wording", "manual"]
-StepKind = Literal["tool_call", "tool_result", "read", "reply", "error"]
+StepKind = Literal["tool_call", "tool_result", "read", "reply", "error", "payment"]
 InstructionsName = Literal["queue", "claim"]
 
 
@@ -115,6 +115,10 @@ def pay_claim(claim_id: str, amount: float) -> dict[str, Any]:
 
 def start_run(cap: int) -> dict[str, Any]:
     return _call("POST", "/runs", {"cap": cap})
+
+
+def get_latest_run() -> dict[str, Any] | None:
+    return _call("GET", "/runs/latest")
 
 
 def update_todos(run_id: int, todos: list[Todo]) -> dict[str, Any]:

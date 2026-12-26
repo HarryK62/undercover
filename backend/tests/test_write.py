@@ -111,13 +111,22 @@ def test_pay_a_different_amount(client):
     )
 
 
-def test_pay_twice(client):
+def test_a_repeated_payment_is_done_once(client):
+    claim_id = started(client)
+    decide(client, claim_id, "approve", 300)
+    first = pay(client, claim_id, 300).json()
+    again = pay(client, claim_id, 300)
+    assert again.status_code == 200
+    assert again.json()["payment"] == first["payment"]
+
+
+def test_a_paid_claim_refuses_a_different_payment(client):
     claim_id = started(client)
     decide(client, claim_id, "approve", 300)
     pay(client, claim_id, 300)
-    response = pay(client, claim_id, 300)
+    response = pay(client, claim_id, 350)
     assert response.status_code == 409
-    assert "already paid" in response.json()["detail"]
+    assert response.json()["detail"] == "Claim CLM-1001 is already paid $300.00"
 
 
 @pytest.mark.parametrize(
@@ -137,7 +146,37 @@ def test_decide_a_claim_not_in_progress(client):
     decide(client, claim_id, "decline", 0)
     response = decide(client, claim_id, "approve", 100)
     assert response.status_code == 409
-    assert "decided" in response.json()["detail"]
+    assert "already has a decision: decline" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(("decision", "payout"), [("decline", 0), ("approve", 1250)])
+def test_a_repeated_decision_is_done_once(client, decision, payout):
+    claim_id = started(client)
+    first = decide(client, claim_id, decision, payout).json()
+    again = decide(client, claim_id, decision, payout)
+    assert again.status_code == 200
+    assert again.json()["decision"] == first["decision"]
+    assert again.json()["status"] == first["status"]
+
+
+def test_each_attempt_has_a_thread_of_its_own(client):
+    first = client.post("/api/claims/CLM-1001/start").json()["thread_id"]
+    assert first.startswith("CLM-1001-1-")
+    released = client.post(
+        "/api/claims/CLM-1001/release", json={"error": "The model timed out"}
+    ).json()
+    assert released["thread_id"] is None
+    second = client.post("/api/claims/CLM-1001/start").json()["thread_id"]
+    assert second.startswith("CLM-1001-2-")
+    assert client.get("/api/claims/CLM-1002").json()["thread_id"] is None
+
+
+def test_the_backend_says_when_a_claim_needs_sign_off(client):
+    claim_id = started(client)
+    assert client.get(f"/api/claims/{claim_id}").json()["needs_sign_off"] is False
+    assert decide(client, claim_id, "approve", 1250).json()["needs_sign_off"] is True
+    other = started(client, "CLM-1002")
+    assert decide(client, other, "approve", 1000).json()["needs_sign_off"] is False
 
 
 def test_start_a_decided_claim(client):

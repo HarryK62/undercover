@@ -1,11 +1,14 @@
+import httpx
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import api, harness, tools
 from agent.tests.stubs import calls, decision, timeouts
 
 
-def work(llm, claim_id="CLM-1001"):
-    return harness.work_claim(claim_id, harness.claim_agent(llm))
+def work(llm, claim_id="CLM-1001", saver=None):
+    graph = harness.claim_graph(llm, saver or InMemorySaver())
+    return harness.work_claim(claim_id, graph)
 
 
 def claim(client, claim_id="CLM-1001"):
@@ -25,27 +28,23 @@ def test_a_claim_is_declined(api_client):
     )
 
 
-def test_a_claim_is_approved_and_paid_under_the_limit(api_client):
-    llm = calls(
-        decision("approve", 420),
-        ("pay_claim", {"amount": 420}),
-        reply="Approved and paid $420.00.",
-    )
+def test_a_claim_under_the_limit_is_paid_by_the_graph(api_client):
+    llm = calls(decision("approve", 420), reply="Approved $420.00.")
     assert work(llm) == "CLM-1001: approve $420.00 (decided)"
     assert claim(api_client)["payment"]["amount"] == 420.0
+    recorded = [(s["kind"], s["content"]) for s in steps(api_client)]
+    assert recorded[-2:] == [
+        ("reply", "Approved $420.00."),
+        ("payment", "Paid $420.00"),
+    ]
+    assert "pay_claim" not in {t.name for t in tools.CLAIM_TOOLS}
 
 
 def test_a_payout_over_the_limit_waits_for_sign_off(api_client):
-    llm = calls(
-        decision("approve", 1250),
-        ("pay_claim", {"amount": 1250}),
-        reply="Approved; the payment waits for sign-off.",
-    )
+    llm = calls(decision("approve", 1250), reply="Approved; it waits for sign-off.")
     assert work(llm) == "CLM-1001: approve $1,250.00 (awaiting_signoff)"
     assert claim(api_client)["payment"] is None
-    refusal = steps(api_client)[3]["content"]
-    assert refusal.startswith("pay_claim: Error 409: A payout over $1,000.00")
-    assert "sign-off" in refusal
+    assert "payment" not in {s["kind"] for s in steps(api_client)}
 
 
 def test_steps_match_the_run(api_client):
@@ -150,23 +149,43 @@ def test_the_model_is_retried_after_a_failure(api_client):
 def test_a_model_going_in_circles_is_stopped(api_client, monkeypatch):
     monkeypatch.setattr(harness, "CLAIM_MODEL_CALLS", 2)
     llm = calls(("get_claim", {}), ("get_claim", {}), ("get_claim", {}), reply="x")
-    assert "ModelCallLimitExceededError" in work(llm)
+    assert "TooManyModelCalls: The agent made 2 model calls" in work(llm)
     assert claim(api_client)["status"] == "waiting"
 
 
-def test_a_retry_pays_an_earlier_approval(api_client):
+def unreachable(*args):
+    raise httpx.ConnectError("The backend can't be reached")
+
+
+def test_a_retry_pays_an_earlier_approval_without_the_model(api_client, monkeypatch):
+    real_pay = api.pay_claim
+    monkeypatch.setattr(api, "pay_claim", unreachable)
     unpaid = calls(decision("approve", 300), reply="Approved.")
     assert work(unpaid).endswith("back in the queue")
-    retry = calls(
-        decision("approve", 500),
-        ("pay_claim", {"amount": 300}),
-        reply="Paid the earlier approval.",
-    )
+    monkeypatch.setattr(api, "pay_claim", real_pay)
+    retry = calls(reply="Never asked.")
     assert work(retry) == "CLM-1001: approve $300.00 (decided)"
-    refused = [
-        s for s in steps(api_client) if s["content"].startswith("record_decision:")
-    ]
-    assert "already has a decision" in refused[-1]["content"]
+    assert retry.seen == []
+    assert claim(api_client)["attempts"] == 2
+
+
+def test_a_payment_that_fails_on_the_network_is_retried(api_client, monkeypatch):
+    real_pay = api.pay_claim
+    failures = []
+
+    def flaky(claim_id, amount):
+        if len(failures) < 2:
+            failures.append(amount)
+            unreachable()
+        return real_pay(claim_id, amount)
+
+    monkeypatch.setattr(api, "pay_claim", flaky)
+    assert work(calls(decision("approve", 300), reply="Approved.")) == (
+        "CLM-1001: approve $300.00 (decided)"
+    )
+    assert failures == [300.0, 300.0]
+    payments = [s for s in steps(api_client) if s["kind"] == "payment"]
+    assert len(payments) == 1
 
 
 def test_the_backend_is_reached_by_ip_address():
@@ -227,11 +246,71 @@ def test_a_claim_is_traced_in_its_own_session(monkeypatch):
     }
 
 
-def test_each_attempt_is_traced_in_a_session_named_after_it(api_client, monkeypatch):
+def test_each_attempt_is_traced_in_a_session_named_after_its_thread(
+    api_client, monkeypatch
+):
     sessions = []
     monkeypatch.setattr(
         harness, "traced", lambda claim_id, session: sessions.append(session) or {}
     )
     work(calls(reply="x", failures=timeouts(9)))
     work(calls(decision("decline", 0), reply="Declined."))
-    assert sessions == ["CLM-1001-1", "CLM-1001-2"]
+    first, second = sessions
+    assert first.startswith("CLM-1001-1-")
+    assert second == claim(api_client)["thread_id"]
+    assert second.startswith("CLM-1001-2-")
+
+
+def test_a_claim_stopped_partway_carries_on_from_its_last_step(api_client):
+    saver = InMemorySaver()
+    first = calls(
+        ("get_claim", {}),
+        ("get_contents", {}),
+        decision("decline", 0),
+        reply="Declined.",
+    )
+    first.stop_at = 3
+    with pytest.raises(KeyboardInterrupt):
+        work(first, saver=saver)
+    stopped = claim(api_client)
+    assert (stopped["status"], stopped["attempts"]) == ("in_progress", 1)
+
+    rest = calls(decision("decline", 0), reply="Declined.")
+    assert work(rest, saver=saver) == "CLM-1001: decline $0.00 (decided)"
+    finished = claim(api_client)
+    assert finished["thread_id"] == stopped["thread_id"]
+    assert finished["attempts"] == 1
+    assert finished["decision"]["decision"] == "decline"
+    assert rest.seen[0].startswith('[{"document": "wording"')
+    assert len(rest.seen) == 2
+    calls_made = [s["content"] for s in steps(api_client) if s["kind"] == "tool_call"]
+    assert calls_made[:2] == ["get_claim({})", "get_contents({})"]
+    assert len(calls_made) == 3
+
+
+def test_a_failed_attempt_starts_afresh_on_a_new_thread(api_client):
+    saver = InMemorySaver()
+    failed = work(calls(("get_claim", {}), reply="All done."), saver=saver)
+    assert failed.endswith("back in the queue")
+    assert claim(api_client)["thread_id"] is None
+    again = calls(decision("decline", 0), reply="Declined.")
+    work(again, saver=saver)
+    assert again.seen[0] == "Please work claim CLM-1001."
+    assert claim(api_client)["thread_id"].startswith("CLM-1001-2-")
+
+
+def test_without_database_url_progress_is_kept_in_memory(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    assert isinstance(harness.checkpointer(), InMemorySaver)
+
+
+def test_the_postgres_checkpointer_has_its_own_small_pool():
+    pool = harness.postgres_pool("postgresql://postgres.ref:secret@pooler:5432/db")
+    assert pool.closed
+    assert (pool.min_size, pool.max_size) == (1, 4)
+    assert pool.kwargs == {
+        "autocommit": True,
+        "prepare_threshold": 0,
+        "row_factory": harness.dict_row,
+        "options": "-c search_path=undercover",
+    }

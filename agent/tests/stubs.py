@@ -10,17 +10,21 @@ from pydantic import Field
 class StubModel(GenericFakeChatModel):
     """A chat model that gives scripted replies in place of a real model.
 
-    It raises each exception in `failures`, one a call, before it replies.
+    It raises each exception in `failures`, one a call, before it replies. On
+    call number `stop_at` it raises KeyboardInterrupt, as Ctrl-C would.
     """
 
     failures: list[Any] = Field(default_factory=list)
     seen: list[str] = Field(default_factory=list)
+    stop_at: int = 0
 
     def bind_tools(self, tools, **kwargs):
         return self
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         self.seen.append(messages[-1].text)
+        if len(self.seen) == self.stop_at:
+            raise KeyboardInterrupt
         if self.failures:
             raise self.failures.pop(0)
         return super()._generate(messages, stop, run_manager, **kwargs)

@@ -85,17 +85,18 @@ Rewrite `backend/db.py` and the queries in `backend/main.py` with SQLAlchemy Cor
 
 Replace the claim agent's `create_agent` with the graph above, without the `sign_off` node yet: in this phase an approval over the limit ends at `awaiting_signoff`, and the sign-off still pays, so the product keeps working between phases. Remove `pay_claim` from the tools and the instructions. Add the thread id to `start_claim` and `release_claim`, the repeat rules to `record_decision` and `pay_claim`, the Postgres checkpointer for both agents, `carry_on`, and the start of `uv run -m agent` that carries on with claims in progress and finishes a stopped run. `start_run` stops releasing claims.
 
-- [ ] Backend tests: `start_claim` sets a new thread id on each attempt, starting with the claim id and the attempt; `release_claim` clears it; a repeated decision with the same decision and payout returns the claim with the first decision unchanged, and a different one is refused with `409`; a repeated payment returns the claim, and a payment of a different amount is refused; `start_run` leaves a claim in progress as it is.
-- [ ] A test runs a claim under the limit on the stub: it is decided and paid once by the `pay` node, and the steps include a `payment` step.
-- [ ] A test stops a claim partway: the stub raises `KeyboardInterrupt` after the claim's first tool calls. The claim is `in_progress` with one attempt. A new graph on the same checkpointer carries on with a stub scripted only for the rest; the claim ends with the same thread id, one attempt and one decision, and the stub was never asked for the steps already done.
-- [ ] A test has the stub raise an error on every call: the claim goes back to `waiting` with its thread cleared and an `error` step, and its next attempt runs on a new thread with a fresh conversation.
-- [ ] A test approves a claim, makes `pay` fail on the network twice and then succeed, and the retry policy pays it once.
-- [ ] A test has the stub time out once and then answer, and the `agent` node's retry policy carries on (the retry delay set to zero in the test).
-- [ ] A test has a stub that never stops calling tools: the graph stops after 30 model calls and the attempt fails.
-- [ ] A test stops the queue agent partway through a run with a cap of 2, after its first claim; the next `uv run -m agent` (called through `main`) carries on with the run, works one more claim, finishes the run with a summary, and starts no new run.
-- [ ] The existing claim and queue agent tests pass, changed only where `pay_claim` is gone and the payment is the graph's.
-- [ ] A test checks the checkpointer is `PostgresSaver` on a pool of at most 4 with the lab's settings when `DATABASE_URL` is set (built, not connected), and `InMemorySaver` without it.
-- [ ] `npm run check:python` passes with `.env` moved out of the way.
+- [x] Backend tests: `start_claim` sets a new thread id on each attempt, starting with the claim id and the attempt; `release_claim` clears it; a repeated decision with the same decision and payout returns the claim with the first decision unchanged, and a different one is refused with `409`; a repeated payment returns the claim, and a payment of a different amount is refused; `start_run` leaves a claim in progress as it is.
+- [x] A test runs a claim under the limit on the stub: it is decided and paid once by the `pay` node, and the steps include a `payment` step.
+- [x] A test stops a claim partway: the stub raises `KeyboardInterrupt` after the claim's first tool calls. The claim is `in_progress` with one attempt. A new graph on the same checkpointer carries on with a stub scripted only for the rest; the claim ends with the same thread id, one attempt and one decision, and the stub was never asked for the steps already done.
+- [x] A test has the stub raise an error on every call: the claim goes back to `waiting` with its thread cleared and an `error` step, and its next attempt runs on a new thread with a fresh conversation.
+- [x] A test approves a claim, makes `pay` fail on the network twice and then succeed, and the retry policy pays it once.
+- [x] A test has the stub time out once and then answer, and the `agent` node's retry policy carries on (the retry delay set to zero in the test).
+- [x] A test has a stub that never stops calling tools: the graph stops after 30 model calls and the attempt fails.
+- [x] A test stops the queue agent partway through a run with a cap of 2, after its first claim; the next `uv run -m agent` (called through `main`) carries on with the run, works one more claim, finishes the run with a summary, and starts no new run.
+- [x] The existing claim and queue agent tests pass, changed only where `pay_claim` is gone and the payment is the graph's.
+- [x] A test checks the checkpointer is `PostgresSaver` on a pool of at most 4 with the lab's settings when `DATABASE_URL` is set (built, not connected), and `InMemorySaver` without it.
+- [x] `npm run check:python` passes without `.env`, in a git worktree of the commit.
+- [ ] Moved to phase 5, after its first reseed: Supabase was seeded before the new `thread_id` column, and a reseed now would be a fourth. A claim stopped partway with the stub model in one process carries on in another from the Postgres checkpoint.
 
 ### Phase 4: waiting for a sign-off
 
@@ -116,7 +117,8 @@ Add the `sign_off` node and route an approval over the limit to it. Add the `sig
 
 With your go-ahead, reseed Supabase. Start `npm run dev` and run `uv run -m agent --cap 5` on the default model. Sign off the held claim on the dashboard with the Playwright MCP server. Then, with your go-ahead for a second reseed, the restart test. Then update the documents.
 
-- [ ] After reseeding, `uv run -m agent --cap 5` works five claims, and an approval over the limit is `awaiting_signoff` with its thread paused at `sign_off`. If none of the five is over the limit, I say so and run CLM-1008 on its own, a $2,240 approval in the last run.
+- [ ] After reseeding, a claim stopped partway with the stub model in one process carries on in another from the Postgres checkpoint (moved from phase 3).
+- [ ] `uv run -m agent --cap 5` works five claims, and an approval over the limit is `awaiting_signoff` with its thread paused at `sign_off`. If none of the five is over the limit, I say so and run CLM-1008 on its own, a $2,240 approval in the last run.
 - [ ] Signed off on the dashboard through the Playwright MCP server, the held claim shows as paid within five seconds, with the handler and the time.
 - [ ] During the run, `SELECT count(*) FROM pg_stat_activity WHERE usename = 'postgres'` through the Supabase MCP server stays at 12 or below. I take the count before the run too, since Supabase's own services may hold some connections as postgres.
 - [ ] Through Langfuse's API, the held claim's session has traces from before the sign-off and after it.
