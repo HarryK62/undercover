@@ -98,7 +98,9 @@ test("the queue shows the run's to-do list as it is ticked off", async ({
 
 test("a claim lists the sections the agent read", async ({ page, request }) => {
   const recorded = await request.post("/api/claims/CLM-1004/steps", {
-    data: { kind: "read", content: "Claims manual: 9. Repeat claims" },
+    data: {
+      steps: [{ kind: "read", content: "Claims manual: 9. Repeat claims" }],
+    },
   });
   expect(recorded.ok()).toBe(true);
   await page.goto("/#/claims/CLM-1004");

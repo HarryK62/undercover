@@ -281,23 +281,42 @@ def test_sign_off_needs_authority(client, monkeypatch):
 
 
 def test_steps_in_order(client):
-    for kind, content in [
-        ("tool_call", "get_claim"),
-        ("tool_result", "{...}"),
-        ("reply", "Approved."),
-    ]:
-        response = client.post(
-            "/api/claims/CLM-1001/steps", json={"kind": kind, "content": content}
-        )
-        assert response.status_code == 200
-    steps = client.get("/api/claims/CLM-1001/steps").json()
-    assert [s["kind"] for s in steps] == ["tool_call", "tool_result", "reply"]
-    assert steps[0]["step_id"] < steps[1]["step_id"] < steps[2]["step_id"]
+    steps = [
+        {"kind": "tool_call", "content": "get_claim"},
+        {"kind": "tool_result", "content": "{...}"},
+    ]
+    path = "/api/claims/CLM-1001/steps"
+    recorded = client.post(path, json={"steps": steps})
+    assert recorded.status_code == 200
+    client.post(path, json={"steps": [{"kind": "reply", "content": "Approved."}]})
+    listed = client.get(path).json()
+    assert [s["kind"] for s in listed] == ["tool_call", "tool_result", "reply"]
+    assert listed[0]["step_id"] < listed[1]["step_id"] < listed[2]["step_id"]
+    assert recorded.json() == listed[:2]
+    assert client.post(path, json={"steps": []}).status_code == 422
 
 
-def test_steps_for_unknown_claim(client):
+def test_a_model_call_is_recorded_with_its_steps(client):
+    call = {
+        "run_id": None,
+        "input_tokens": 1200,
+        "output_tokens": 80,
+        "cost": 0.0004,
+        "steps": [{"kind": "reply", "content": "Approved."}],
+    }
+    path = "/api/claims/CLM-1001/model-calls"
+    assert client.post(path, json=call).json()[0]["content"] == "Approved."
+    assert client.post(path, json={**call, "steps": []}).json() == []
+    unknown_run = client.post(path, json={**call, "run_id": 99})
+    assert unknown_run.status_code == 404
+    # Nothing of a refused call is kept.
+    assert len(client.get("/api/claims/CLM-1001/steps").json()) == 1
+
+
+def test_records_for_an_unknown_claim(client):
     assert client.get("/api/claims/CLM-0000/steps").status_code == 404
-    response = client.post(
-        "/api/claims/CLM-0000/steps", json={"kind": "reply", "content": "x"}
-    )
-    assert response.status_code == 404
+    step = {"steps": [{"kind": "reply", "content": "x"}]}
+    assert client.post("/api/claims/CLM-0000/steps", json=step).status_code == 404
+    work = {"run_id": None, "started_at": "2026-12-28T09:00:00+00:00", "seconds": 5}
+    assert client.post("/api/claims/CLM-0000/work", json=work).status_code == 404
+    assert client.post("/api/claims/CLM-1001/work", json=work).json() == work

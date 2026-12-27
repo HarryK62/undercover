@@ -65,9 +65,10 @@ class Line(BaseModel):
 
 @dataclass
 class ClaimContext:
-    """The claim a claim agent is working on."""
+    """The claim a claim agent is working on, and the run it's part of, if any."""
 
     claim_id: str
+    run_id: int | None
 
 
 @dataclass

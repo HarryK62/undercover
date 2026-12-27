@@ -3,8 +3,8 @@
 import json
 import logging
 import os
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
 from http import HTTPStatus
 from pathlib import Path
@@ -14,6 +14,7 @@ from uuid import uuid4
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
+from sqlalchemy.exc import IntegrityError
 
 from backend import db
 from backend.models import (
@@ -25,6 +26,7 @@ from backend.models import (
     DecisionIn,
     FinishIn,
     Handler,
+    ModelCallIn,
     Payment,
     PaymentIn,
     Payout,
@@ -41,9 +43,10 @@ from backend.models import (
     Status,
     Step,
     StepIn,
-    StepKind,
+    StepsIn,
     Text,
     TodosIn,
+    WorkPeriod,
 )
 from backend.payout import Rules, calculate
 
@@ -77,6 +80,8 @@ app = FastAPI(title="UnderCover", lifespan=lifespan)
 Db = Annotated[Connection, Depends(db.get_db)]
 # For operations that only read.
 Read = Annotated[Connection, Depends(db.get_read_db)]
+# For operations that write with one statement, which needs no transaction.
+OneWrite = Annotated[Connection, Depends(db.get_read_db)]
 
 
 def not_found(what: str) -> HTTPException:
@@ -254,20 +259,38 @@ def with_status(record: Record, status: Status, **changes: Any) -> Record:
     return replace(record, row={**record.row, "status": status}, **changes)
 
 
-def add_step(database: Connection, claim_id: str, kind: StepKind, content: str) -> Step:
+def add_steps(database: Connection, claim_id: str, steps: list[StepIn]) -> list[Step]:
+    """Record steps on a claim in one statement."""
+    if not steps:
+        return []
     created_at = db.now()
-    step_id = database.execute(
-        insert(db.steps)
-        .values(claim_id=claim_id, kind=kind, content=content, created_at=created_at)
-        .returning(db.steps.c.step_id)
-    ).scalar_one()
-    return Step(kind=kind, content=content, step_id=step_id, created_at=created_at)
+    step_ids = database.execute(
+        insert(db.steps).returning(db.steps.c.step_id, sort_by_parameter_order=True),
+        [
+            {"claim_id": claim_id, "created_at": created_at, **step.model_dump()}
+            for step in steps
+        ],
+    ).scalars()
+    return [
+        Step(**step.model_dump(), step_id=step_id, created_at=created_at)
+        for step, step_id in zip(steps, step_ids, strict=True)
+    ]
+
+
+@contextmanager
+def known(what: str) -> Iterator[None]:
+    """Refuse a write that names a claim or a run we don't have. The database
+    checks it, which saves a round trip to look first."""
+    try:
+        yield
+    except IntegrityError as error:
+        raise not_found(what) from error
 
 
 def release(database: Connection, claim_id: str, error: str) -> None:
     """Record a failed attempt and put the claim back, or leave it for a handler."""
     attempts = claim_row(database, claim_id)["attempts"]
-    add_step(database, claim_id, "error", error)
+    add_steps(database, claim_id, [StepIn(kind="error", content=error)])
     set_status(
         database, claim_id, "needs_handler" if attempts >= MAX_ATTEMPTS else "waiting"
     )
@@ -462,11 +485,35 @@ def release_claim(claim_id: str, body: ReleaseIn, database: Db) -> Claim:
     return build_claim(database, claim_id)
 
 
-@app.post("/api/claims/{claim_id}/steps", operation_id="record_step")
-def record_step(claim_id: str, step: StepIn, database: Db) -> Step:
-    """Record one step the agent took on a claim."""
-    claim_row(database, claim_id)
-    return add_step(database, claim_id, step.kind, step.content)
+@app.post("/api/claims/{claim_id}/steps", operation_id="record_steps")
+def record_steps(claim_id: str, body: StepsIn, database: OneWrite) -> list[Step]:
+    """Record steps the agent took on a claim, in order."""
+    with known(f"Claim {claim_id}"):
+        return add_steps(database, claim_id, body.steps)
+
+
+@app.post("/api/claims/{claim_id}/model-calls", operation_id="record_model_call")
+def record_model_call(claim_id: str, body: ModelCallIn, database: Db) -> list[Step]:
+    """Record a model call's tokens and cost, with the steps it led to."""
+    with known(f"Claim {claim_id} or run {body.run_id}"):
+        database.execute(
+            insert(db.model_calls).values(
+                claim_id=claim_id,
+                created_at=db.now(),
+                **body.model_dump(exclude={"steps"}),
+            )
+        )
+        return add_steps(database, claim_id, body.steps)
+
+
+@app.post("/api/claims/{claim_id}/work", operation_id="record_work")
+def record_work(claim_id: str, period: WorkPeriod, database: OneWrite) -> WorkPeriod:
+    """Record a stretch of the agent's work on a claim, once it has ended."""
+    with known(f"Claim {claim_id} or run {period.run_id}"):
+        database.execute(
+            insert(db.work_periods).values(claim_id=claim_id, **period.model_dump())
+        )
+    return period
 
 
 @app.get("/api/claims/{claim_id}/steps", operation_id="list_steps")

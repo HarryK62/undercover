@@ -28,7 +28,7 @@ def main(args: list[str]) -> None:
         return
     graph = claim_graph(model(), saver)
     for claim_id in options.claim_ids:
-        work_claim(claim_id, graph)
+        work_claim(claim_id, graph, None)
 
 
 if __name__ == "__main__":

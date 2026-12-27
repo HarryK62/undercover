@@ -10,6 +10,7 @@ import json
 import logging
 import os
 from collections.abc import Callable
+from datetime import UTC, datetime
 from functools import partial
 from typing import Annotated, Any, TypedDict
 
@@ -60,7 +61,7 @@ QueueAgent = CompiledStateGraph[Any, RunContext, Any, Any]
 Saver = BaseCheckpointSaver[Any]
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
+DEFAULT_MODEL = "openai/gpt-6-luna"
 MODEL_TIMEOUT = 120
 # Retries for a failed model call, or a backend call that fails on the network,
 # with backoff from this many seconds.
@@ -108,7 +109,7 @@ class ClaimState(TypedDict):
 
 
 def model() -> ChatOpenAI:
-    """Return the model named in MODEL_NAME, or DeepSeek V4.1 Flash by default."""
+    """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
     name = os.getenv("MODEL_NAME")
     return ChatOpenAI(
         model=name or DEFAULT_MODEL,
@@ -158,8 +159,12 @@ def shorten(kind: api.StepKind, text: str) -> str:
     return text if len(text) <= limit else text[:limit] + "…"
 
 
-def record(claim_id: str, kind: api.StepKind, content: str) -> None:
-    api.record_step(claim_id, kind, shorten(kind, content))
+def step(kind: api.StepKind, content: str) -> api.Step:
+    return {"kind": kind, "content": shorten(kind, content)}
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
 
 
 def money(amount: float) -> str:
@@ -209,13 +214,14 @@ def settle(claim: dict[str, Any]) -> str:
     return "sign_off" if claim["needs_sign_off"] else "pay"
 
 
-def record_model_steps(claim_id: str, message: AnyMessage) -> None:
-    """Record the tool calls the model asked for, or its reply."""
-    if isinstance(message, AIMessage) and message.tool_calls:
-        for call in message.tool_calls:
-            record(claim_id, "tool_call", f"{call['name']}({json.dumps(call['args'])})")
-    elif message.text:
-        record(claim_id, "reply", message.text)
+def model_steps(message: AIMessage) -> list[api.Step]:
+    """The tool calls the model asked for, or its reply, as steps."""
+    if message.tool_calls:
+        return [
+            step("tool_call", f"{call['name']}({json.dumps(call['args'])})")
+            for call in message.tool_calls
+        ]
+    return [step("reply", message.text)] if message.text else []
 
 
 class ClaimNodes:
@@ -229,14 +235,20 @@ class ClaimNodes:
     def agent(
         self, state: ClaimState, runtime: Runtime[ClaimContext]
     ) -> dict[str, Any]:
-        """Call the model with the conversation so far, and record what it does."""
+        """Call the model with the conversation so far, and record what it does and
+        costs, in one call to the backend."""
         calls = state.get("model_calls", 0)
         if calls >= CLAIM_MODEL_CALLS:
             raise TooManyModelCalls(f"The agent made {calls} model calls")
         message = self.model_with_tools.invoke(
             [self.system_message, *state["messages"]]
         )
-        record_model_steps(runtime.context.claim_id, message)
+        api.record_model_call(
+            runtime.context.claim_id,
+            runtime.context.run_id,
+            message.response_metadata.get("token_usage", {}),
+            model_steps(message),
+        )
         return {"messages": [message], "model_calls": calls + 1}
 
     def tools(
@@ -245,12 +257,13 @@ class ClaimNodes:
         """Run the tools the model asked for, and record each result. A tool's
         artifact, such as a section it read, is recorded as its step."""
         result = self.tool_node.invoke(state)
-        for message in result["messages"]:
-            kind, content = message.artifact or (
-                "tool_result",
-                f"{message.name}: {message.text}",
-            )
-            record(runtime.context.claim_id, kind, content)
+        steps = [
+            step(*m.artifact)
+            if m.artifact
+            else step("tool_result", f"{m.name}: {m.text}")
+            for m in result["messages"]
+        ]
+        api.record_steps(runtime.context.claim_id, steps)
         return result
 
 
@@ -275,7 +288,7 @@ def pay(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
         paid += (
             f", signed off by {payment['signed_off_by']} at {payment['signed_off_at']}"
         )
-    record(claim_id, "payment", paid)
+    api.record_steps(claim_id, [step("payment", paid)])
 
 
 def begin(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
@@ -334,6 +347,7 @@ def thread(claim_id: str, thread_id: str) -> RunnableConfig:
 def run_thread(
     claim: dict[str, Any],
     graph: ClaimGraph,
+    run_id: int | None,
     start: Command[Any] | InputAgentState | None,
 ) -> None:
     """Run a claim's graph on its thread, once. A claim with no thread, such as one
@@ -346,12 +360,12 @@ def run_thread(
         graph.invoke,
         start,
         thread(claim_id, thread_id),
-        context=ClaimContext(claim_id),
+        context=ClaimContext(claim_id, run_id),
         durability="sync",
     )
 
 
-def carry_on(claim: dict[str, Any], graph: ClaimGraph) -> None:
+def carry_on(claim: dict[str, Any], graph: ClaimGraph, run_id: int | None) -> None:
     """Carry on with a claim in progress: past the sign-off if a handler has signed
     off, otherwise from its last saved step.
 
@@ -366,47 +380,55 @@ def carry_on(claim: dict[str, Any], graph: ClaimGraph) -> None:
         payout = claim["decision"]["payout"]
         start = Command(resume={**claim["sign_off"], "payout": payout})
     try:
-        run_thread(claim, graph, start)
+        run_thread(claim, graph, run_id, start)
     except EmptyInputError:
         # Nothing saved: the claim was stopped between `start_claim` and the
         # graph's first checkpoint, or has no thread yet. LangGraph refuses before
         # it runs or saves anything, so the thread starts afresh.
-        run_thread(claim, graph, ask(f"Please work claim {claim['claim_id']}."))
+        first = ask(f"Please work claim {claim['claim_id']}.")
+        run_thread(claim, graph, run_id, first)
 
 
-def work_claim(claim_id: str, graph: ClaimGraph) -> str:
+def work_claim(claim_id: str, graph: ClaimGraph, run_id: int | None) -> str:
     """Work one claim and return its outcome in one line: a waiting claim on a new
     thread, a claim already in progress from where it got to."""
 
     def work() -> None:
         claim = api.get_claim(claim_id)
         if claim["status"] == "in_progress":
-            carry_on(claim, graph)
+            carry_on(claim, graph, run_id)
         else:
             started = api.start_claim(claim_id)
-            run_thread(started, graph, ask(f"Please work claim {claim_id}."))
+            first = ask(f"Please work claim {claim_id}.")
+            run_thread(started, graph, run_id, first)
 
-    return attempt(claim_id, work)
+    return attempt(claim_id, work, run_id)
 
 
 def continue_claim(claim: dict[str, Any], graph: ClaimGraph) -> str:
     """Carry on with a claim in progress that has just been read, such as one a
     handler signed off, and return its outcome in one line."""
-    return attempt(claim["claim_id"], partial(carry_on, claim, graph))
+    work = partial(carry_on, claim, graph, None)
+    return attempt(claim["claim_id"], work, None)
 
 
-def attempt(claim_id: str, work: Callable[[], None]) -> str:
-    """Work an attempt at a claim and return its outcome in one line.
+def attempt(claim_id: str, work: Callable[[], None], run_id: int | None) -> str:
+    """Work an attempt at a claim, record the time it took, and return its outcome
+    in one line.
 
     Any failure is a failed attempt: the claim goes back in the queue, or is left
     for a handler after its second failure, and the failure is the outcome.
     """
     error = ""
+    started = now()
     try:
         work()
     # One claim's failure, whatever it is, must never stop the run.
     except Exception as failure:
         error = describe(failure)
+    finally:
+        seconds = (now() - started).total_seconds()
+        api.record_work(claim_id, run_id, started.isoformat(), seconds)
     claim = api.get_claim(claim_id)
     if claim["status"] != "in_progress":
         line = (
@@ -431,7 +453,7 @@ def carry_on_all(graph: ClaimGraph) -> list[str]:
     """Carry on with every claim left in progress, such as by a run that was
     stopped, and return their outcomes."""
     claims = [c["claim_id"] for c in api.list_claims() if c["status"] == "in_progress"]
-    return [work_claim(claim_id, graph) for claim_id in claims]
+    return [work_claim(claim_id, graph, None) for claim_id in claims]
 
 
 def tool_refusal(error: Exception, request: ToolCallRequest) -> str | None:
@@ -532,7 +554,7 @@ def run_queue(
         log.info(f"Finishing run {run_id}, which was stopped")
     else:
         run_id = api.start_run(cap)["run_id"]
-    run = RunContext(run_id, cap, partial(work_claim, graph=graph))
+    run = RunContext(run_id, cap, partial(work_claim, graph=graph, run_id=run_id))
     run.worked |= worked_in(agent, run_id)
     # A run that fails is finished; one that is stopped, by Ctrl-C or a killed
     # process, is left for the next run to finish.

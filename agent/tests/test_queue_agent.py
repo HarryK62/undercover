@@ -37,7 +37,7 @@ def run_with(cap, llm, **claim_models):
         models = claim_models.get(claim_id.replace("-", "_"))
         claim_llm = models.pop(0) if models else declines()
         graph = harness.claim_graph(claim_llm, InMemorySaver())
-        return harness.work_claim(claim_id, graph)
+        return harness.work_claim(claim_id, graph, None)
 
     run = RunContext(api.start_run(cap)["run_id"], cap, work_one)
     return run, harness.work_queue(run, harness.queue_agent(llm, InMemorySaver()))
@@ -201,7 +201,7 @@ def test_cli_works_named_claims(monkeypatch):
     monkeypatch.setattr(cli, "checkpointer", lambda: "saver")
     monkeypatch.setattr(cli, "claim_graph", lambda llm, saver: f"graph on {llm}")
     monkeypatch.setattr(
-        cli, "work_claim", lambda claim_id, agent: worked.append((claim_id, agent))
+        cli, "work_claim", lambda claim_id, agent, _: worked.append((claim_id, agent))
     )
     cli.main(["CLM-1005", "CLM-1006"])
     assert worked == [("CLM-1005", "graph on model"), ("CLM-1006", "graph on model")]
@@ -237,7 +237,7 @@ def test_a_run_first_carries_on_with_claims_left_in_progress(api_client, monkeyp
     stopped = calls(("get_claim", {}), decision("decline", 0), reply="Declined.")
     stopped.stop_at = 2
     with pytest.raises(KeyboardInterrupt):
-        harness.work_claim("CLM-1004", harness.claim_graph(stopped, saver))
+        harness.work_claim("CLM-1004", harness.claim_graph(stopped, saver), None)
     assert status(api_client, "CLM-1004") == "in_progress"
     claim_llm = calls(decision("decline", 0), reply="Declined.")
     queue = calls(reply="Nothing else to do.")

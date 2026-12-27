@@ -35,7 +35,7 @@ def held(saver, claim_id="CLM-1003", payout=3750):
     graph = harness.claim_graph(
         calls(decision("approve", payout), reply="Approved; waiting."), saver
     )
-    return graph, harness.work_claim(claim_id, graph)
+    return graph, harness.work_claim(claim_id, graph, None)
 
 
 def through_the_service(monkeypatch, graph):
@@ -81,7 +81,7 @@ def test_a_sign_off_resumes_the_claim_and_pays_it_once(api_client, monkeypatch):
     ]
 
     service.carry_on_with("CLM-1003")
-    harness.carry_on(api.get_claim("CLM-1003"), graph)
+    harness.carry_on(api.get_claim("CLM-1003"), graph, None)
     assert len(payments(api_client)) == 1
 
 
@@ -116,7 +116,7 @@ def test_a_claim_left_for_a_handler_is_paid_once_signed_off(api_client, monkeypa
         graph = harness.claim_graph(
             calls(decision("approve", 300), reply="Approved."), saver
         )
-        harness.work_claim("CLM-1001", graph)
+        harness.work_claim("CLM-1001", graph, None)
     assert claim(api_client, "CLM-1001")["status"] == "needs_handler"
     monkeypatch.setattr(api, "pay_claim", real_pay)
 
@@ -148,6 +148,7 @@ def test_a_sign_off_reads_the_claim_once_on_the_way_to_the_payment(
         "GET /api/claims/CLM-1003",
         "POST /api/claims/CLM-1003/payment",
         "POST /api/claims/CLM-1003/steps",
+        "POST /api/claims/CLM-1003/work",
         "GET /api/claims/CLM-1003",
     ]
     assert claim(api_client)["payment"]["amount"] == 3750.0
@@ -291,7 +292,7 @@ def test_a_claim_stopped_in_pay_after_its_sign_off_is_paid_once(
     sign_off(api_client)
     stop_once_paid(monkeypatch)
     with pytest.raises(KeyboardInterrupt):
-        harness.carry_on(api.get_claim("CLM-1003"), graph)
+        harness.carry_on(api.get_claim("CLM-1003"), graph, None)
     assert harness.continue_claim(api.get_claim("CLM-1003"), graph) == (
         "CLM-1003: approve $3,750.00 (decided)"
     )
@@ -304,7 +305,10 @@ def test_a_claim_started_with_nothing_saved_is_worked_from_the_start(api_client)
     graph = harness.claim_graph(
         calls(decision("decline", 0), reply="Declined."), InMemorySaver()
     )
-    assert harness.work_claim("CLM-1001", graph) == "CLM-1001: decline $0.00 (decided)"
+    assert (
+        harness.work_claim("CLM-1001", graph, None)
+        == "CLM-1001: decline $0.00 (decided)"
+    )
     assert claim(api_client, "CLM-1001")["attempts"] == 1
 
 
@@ -322,14 +326,14 @@ def test_a_claim_left_for_a_handler_with_steps_saved_is_paid_once(
         graph = harness.claim_graph(
             calls(decision("approve", 300), reply="Approved."), saver
         )
-        harness.work_claim("CLM-1001", graph)
+        harness.work_claim("CLM-1001", graph, None)
     monkeypatch.setattr(api, "pay_claim", real_pay)
     sign_off(api_client, "CLM-1001", "HND-03")
     never = calls(reply="Never asked.")
     graph = harness.claim_graph(never, saver)
     stop_once_paid(monkeypatch)
     with pytest.raises(KeyboardInterrupt):
-        harness.carry_on(api.get_claim("CLM-1001"), graph)
+        harness.carry_on(api.get_claim("CLM-1001"), graph, None)
     harness.continue_claim(api.get_claim("CLM-1001"), graph)
     assert claim(api_client, "CLM-1001")["payment"]["signed_off_by"] == "HND-03"
     assert len(payments(api_client, "CLM-1001")) == 1

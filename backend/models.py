@@ -177,6 +177,24 @@ class Step(StepIn):
     created_at: str
 
 
+class StepsIn(BaseModel):
+    steps: list[StepIn] = Field(min_length=1)
+
+
+class ModelCallIn(BaseModel):
+    run_id: int | None
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    cost: float = Field(ge=0)
+    steps: list[StepIn]
+
+
+class WorkPeriod(BaseModel):
+    run_id: int | None
+    started_at: str
+    seconds: float = Field(ge=0)
+
+
 class PaymentIn(BaseModel):
     amount: float = Field(gt=0)
 

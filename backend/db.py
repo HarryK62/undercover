@@ -126,6 +126,29 @@ runs = Table(
     Column("finished_at", Text),
 )
 
+# What each model call used and cost, with the run it was made in, if any.
+model_calls = Table(
+    "model_calls",
+    metadata,
+    Column("call_id", Integer, primary_key=True, autoincrement=True),
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), nullable=False),
+    Column("run_id", Integer, ForeignKey("runs.run_id")),
+    Column("input_tokens", Integer, nullable=False),
+    Column("output_tokens", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+    Column("created_at", Text, nullable=False),
+)
+# Each stretch of the agent's work on a claim. A wait for a sign-off falls between two.
+work_periods = Table(
+    "work_periods",
+    metadata,
+    Column("period_id", Integer, primary_key=True, autoincrement=True),
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), nullable=False),
+    Column("run_id", Integer, ForeignKey("runs.run_id")),
+    Column("started_at", Text, nullable=False),
+    Column("seconds", Float, nullable=False),
+)
+
 KEYED = {table.name: table for table in (policies, customers, plans, handlers)}
 
 
@@ -261,9 +284,9 @@ def get_db() -> Iterator[Connection]:
 
 
 def get_read_db() -> Iterator[Connection]:
-    """Yield a connection for a request that only reads, in autocommit: on Supabase
-    a transaction's `BEGIN` and `COMMIT` would each cost a round trip. The pool
-    puts the connection back as it was."""
+    """Yield a connection in autocommit, for a request that only reads or that
+    writes with one statement: on Supabase a transaction's `BEGIN` and `COMMIT` would
+    each cost a round trip. The pool puts the connection back as it was."""
     with engine().connect() as db:
         yield db.execution_options(isolation_level="AUTOCOMMIT")
 

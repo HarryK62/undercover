@@ -1,16 +1,21 @@
+from datetime import UTC, datetime, timedelta
+
 import httpx
 import pytest
 from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy import select
 
 from agent import api, harness, tools
-from agent.tests.stubs import calls, decision, timeouts
+from agent.tests.stubs import StubModel, calls, decision, timeouts
+from backend import db
 
 
 def work(llm, claim_id="CLM-1001", saver=None):
     graph = harness.claim_graph(llm, saver or InMemorySaver())
-    return harness.work_claim(claim_id, graph)
+    return harness.work_claim(claim_id, graph, None)
 
 
 def claim(client, claim_id="CLM-1001"):
@@ -198,7 +203,7 @@ def test_model_name(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
     default = harness.model()
-    assert default.model_name == "deepseek/deepseek-v4.1-flash"
+    assert default.model_name == "openai/gpt-6-luna"
     assert default.reasoning_effort == "low"
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
     assert harness.model().model_name == "openrouter/free"
@@ -342,3 +347,74 @@ def test_the_postgres_checkpointer_has_its_own_small_pool():
         "row_factory": harness.dict_row,
         "options": "-c search_path=undercover",
     }
+
+
+def recorded(table):
+    with db.session() as database:
+        return [dict(row) for row in database.execute(select(table)).mappings()]
+
+
+def test_each_model_call_is_recorded_with_its_cost(api_client):
+    llm = calls(("get_claim", {}), decision("decline", 0), reply="Declined.", cost=0.02)
+    work(llm)
+    made = recorded(db.model_calls)
+    assert [(c["cost"], c["input_tokens"], c["output_tokens"]) for c in made] == [
+        (0.02, 100, 10)
+    ] * 3
+    assert {(c["claim_id"], c["run_id"]) for c in made} == {("CLM-1001", None)}
+
+
+def test_a_failed_attempt_counts_towards_the_cost(api_client):
+    work(calls(("get_claim", {}), reply="All done.", cost=0.02))
+    assert claim(api_client)["status"] == "waiting"
+    work(calls(decision("decline", 0), reply="Declined.", cost=0.02))
+    assert len(recorded(db.model_calls)) == 4
+    assert len(recorded(db.work_periods)) == 2
+
+
+def test_the_time_on_a_claim_leaves_out_the_wait_for_a_sign_off(
+    api_client, monkeypatch
+):
+    clock = [datetime(2026, 12, 28, 9, tzinfo=UTC)]
+
+    def tick():
+        clock[0] += timedelta(seconds=5)
+        return clock[0]
+
+    monkeypatch.setattr(harness, "now", tick)
+    saver = InMemorySaver()
+    work(calls(decision("approve", 1250), reply="Waiting."), saver=saver)
+    clock[0] += timedelta(hours=1)
+    api_client.post("/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-01"})
+    graph = harness.claim_graph(calls(reply="Never asked."), saver)
+    harness.continue_claim(api.get_claim("CLM-1001"), graph)
+    assert claim(api_client)["payment"]["amount"] == 1250.0
+    assert [p["seconds"] for p in recorded(db.work_periods)] == [5.0, 5.0]
+
+
+def test_a_turn_with_two_tools_sends_one_call_for_each_kind_of_record(
+    api_client, monkeypatch
+):
+    # The claim agents share the backend's few connections, so each write counts.
+    sent = []
+    for name in ("record_model_call", "record_steps"):
+        real = getattr(api, name)
+        monkeypatch.setattr(
+            api,
+            name,
+            lambda *a, _real=real, _name=name: sent.append(_name) or _real(*a),
+        )
+    both = AIMessage(
+        content="",
+        tool_calls=[
+            {"name": "get_claim", "args": {}, "id": "a"},
+            {"name": "get_contents", "args": {}, "id": "b"},
+        ],
+    )
+    rest = calls(decision("decline", 0), reply="Declined.")
+    llm = StubModel(messages=iter([both, *rest.messages]))
+    work(llm)
+    assert sent[:2] == ["record_model_call", "record_steps"]
+    assert sent.count("record_model_call") == 3
+    kinds = [s["kind"] for s in steps(api_client)]
+    assert kinds[:4] == ["tool_call", "tool_call", "tool_result", "tool_result"]

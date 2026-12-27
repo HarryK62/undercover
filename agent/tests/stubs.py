@@ -47,9 +47,14 @@ def script(*turns, reply, failures=()):
     return [*messages, AIMessage(content=reply)], list(failures)
 
 
-def calls(*tool_calls, reply, failures=()):
-    """A stub model that makes each tool call in turn, then replies."""
+def calls(*tool_calls, reply, failures=(), cost=0.0):
+    """A stub model that makes each tool call in turn, then replies. Each of its
+    messages reports its usage as OpenRouter does."""
     messages, failures = script(*tool_calls, reply=reply, failures=failures)
+    for message in messages:
+        message.response_metadata = {
+            "token_usage": {"prompt_tokens": 100, "completion_tokens": 10, "cost": cost}
+        }
     return StubModel(messages=iter(messages), failures=failures)
 
 

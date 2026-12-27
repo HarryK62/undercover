@@ -18,6 +18,11 @@ class Todo(TypedDict):
     status: Literal["pending", "in_progress", "completed", "left_for_handler"]
 
 
+class Step(TypedDict):
+    kind: StepKind
+    content: str
+
+
 class Refused(Exception):
     """The backend refused a request, with its status code and reason."""
 
@@ -81,9 +86,31 @@ def release_claim(claim_id: str, error: str) -> dict[str, Any]:
     return _call("POST", f"/claims/{claim_id}/release", {"error": error})
 
 
-def record_step(claim_id: str, kind: StepKind, content: str) -> dict[str, Any]:
-    body = {"kind": kind, "content": content}
-    return _call("POST", f"/claims/{claim_id}/steps", body)
+def record_steps(claim_id: str, steps: list[Step]) -> list[dict[str, Any]]:
+    return _call("POST", f"/claims/{claim_id}/steps", {"steps": steps})
+
+
+def record_model_call(
+    claim_id: str,
+    run_id: int | None,
+    usage: dict[str, Any],
+    steps: list[Step],
+) -> list[dict[str, Any]]:
+    body = {
+        "run_id": run_id,
+        "input_tokens": usage.get("prompt_tokens", 0),
+        "output_tokens": usage.get("completion_tokens", 0),
+        "cost": usage.get("cost") or 0,
+        "steps": steps,
+    }
+    return _call("POST", f"/claims/{claim_id}/model-calls", body)
+
+
+def record_work(
+    claim_id: str, run_id: int | None, started_at: str, seconds: float
+) -> dict[str, Any]:
+    body = {"run_id": run_id, "started_at": started_at, "seconds": seconds}
+    return _call("POST", f"/claims/{claim_id}/work", body)
 
 
 def record_decision(
