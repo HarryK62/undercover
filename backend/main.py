@@ -19,6 +19,7 @@ from sqlalchemy import Connection, RowMapping, Table, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from backend import (
+    agent_document,
     agent_service,
     configuration,
     db,
@@ -28,6 +29,7 @@ from backend import (
     rounds,
     routes,
     runs,
+    settings,
 )
 from backend.auth import AGENT, AGENT_OR_HANDLER, HANDLER, SignedIn
 from backend.judge import Graded
@@ -309,6 +311,16 @@ def sections(known: Records, name: str) -> list[Section]:
 def health() -> dict[str, str]:
     """Check that the backend is running."""
     return {"status": "ok"}
+
+
+@app.get(
+    "/api/agent/openapi.json",
+    operation_id="get_agent_document",
+    dependencies=AGENT_OR_HANDLER,
+)
+def get_agent_document(request: Request) -> dict[str, Any]:
+    """Get the API document of the claim agent's own operations, for a Gateway."""
+    return agent_document.agent_document(request.app.routes)
 
 
 @app.get("/api/claims", operation_id="list_claims", dependencies=HANDLER)
@@ -595,8 +607,17 @@ def calculate_payout(
 )
 def pay_claim(claim_id: str, payment: PaymentIn, database: Db) -> Claim:
     """Pay an approved claim the amount that was approved."""
+    # Before the claim is read, so an amount over the limit gets the same answer on any
+    # claim. A handler's sign-off pays those.
+    limit = settings.approval_limit(database)
+    if payment.amount > limit:
+        raise HTTPException(
+            HTTPStatus.FORBIDDEN,
+            f"{money(payment.amount)} is over the approval limit of {money(limit)}. "
+            "Only a handler's sign-off can pay it.",
+        )
     record = read_claim(database, claim_id)
-    decision, paid, signed = record.decision, record.payment, record.sign_off
+    decision, paid = record.decision, record.payment
     # After a restart the agent may pay again: the payment already made is done.
     if paid and paid.amount == round(payment.amount, 2):
         return claim_of(record)
@@ -609,13 +630,14 @@ def pay_claim(claim_id: str, payment: PaymentIn, database: Db) -> Claim:
             f"The amount {money(payment.amount)} doesn't match "
             f"the approved payout {money(decision.payout)}"
         )
-    if decision.payout > record.limit and signed is None:
+    # Decided under a lower limit than today's.
+    if decision.payout > record.limit:
         raise conflict(
             f"A payout over {money(record.limit)} needs a handler's sign-off. "
             "The claim is waiting for sign-off, "
             "and the payment is made when a handler signs off."
         )
-    made = record_payment(database, claim_id, decision.payout, signed)
+    made = record_payment(database, claim_id, decision.payout, None)
     return claim_of(with_status(record, "decided", payment=made))
 
 
@@ -623,7 +645,7 @@ def pay_claim(claim_id: str, payment: PaymentIn, database: Db) -> Claim:
 def sign_off(
     claim_id: str, handler: SignedIn, database: Db, tasks: BackgroundTasks
 ) -> Claim:
-    """Sign off an approved payout waiting for a handler; the agent then pays it."""
+    """Sign off an approved payout waiting for a handler, which pays it."""
     record = read_claim(database, claim_id)
     status, decision = record.row["status"], record.decision
     if record.row["evaluation_id"] is not None:
@@ -646,13 +668,12 @@ def sign_off(
         )
     signed = SignOff(handler_id=handler.handler_id, signed_off_at=db.now())
     database.execute(insert(db.sign_offs).values(claim_id=claim_id, **dict(signed)))
-    # In progress until the agent has paid it.
-    set_status(database, claim_id, "in_progress")
+    paid = record_payment(database, claim_id, decision.payout, signed)
     # The agent hears of the sign-off only once it is saved. FastAPI runs a
     # background task before the request's own commit, so commit here.
     database.commit()
     tasks.add_task(agent_service.resume_claim, claim_id)
-    return claim_of(with_status(record, "in_progress", sign_off=signed))
+    return claim_of(with_status(record, "decided", sign_off=signed, payment=paid))
 
 
 @app.post("/api/runs", operation_id="create_run", dependencies=AGENT)

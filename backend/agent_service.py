@@ -22,9 +22,8 @@ def url() -> str:
 
 
 def resume_claim(claim_id: str) -> None:
-    """Tell the service to carry on with a claim. The backend doesn't wait for the
-    payment, and if the service can't be reached, the next dispatch picks the claim
-    up."""
+    """Tell the service that a claim it paused is signed off and paid, so that it can
+    finish its work. If it can't be reached, only that is left undone."""
     try:
         httpx.post(f"{url()}/claims/{claim_id}/resume", timeout=TIMEOUT)
     except httpx.HTTPError as error:

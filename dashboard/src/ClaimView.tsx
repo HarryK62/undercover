@@ -8,13 +8,6 @@ import { Steps } from "./Steps";
 import { useResource } from "./useResource";
 
 export const CLAIM_POLL_MS = 2000;
-// A signed-off claim is paid within seconds, so the page looks more often.
-export const PAYING_POLL_MS = 500;
-
-function pollEvery(finished: boolean, paying: boolean): number | null {
-  if (finished) return null;
-  return paying ? PAYING_POLL_MS : CLAIM_POLL_MS;
-}
 
 /** The sign-off an approval is waiting for, if it is waiting for one. */
 function SignOffPanel({
@@ -50,7 +43,7 @@ function DecisionPanel({
   claim,
   onChange,
 }: Readonly<{ claim: Claim; onChange: () => void }>) {
-  const { decision, payment, sign_off: signOff } = claim;
+  const { decision, payment } = claim;
   if (decision === null) {
     return <p className="muted">No decision yet.</p>;
   }
@@ -72,12 +65,6 @@ function DecisionPanel({
               (payment.signed_off_at
                 ? ` at ${when(payment.signed_off_at)}`
                 : "")}
-        </p>
-      )}
-      {signOff && payment === null && (
-        <p className="signed-off">
-          Signed off by {signOff.handler_id} at {when(signOff.signed_off_at)}.
-          The agent is paying it.
         </p>
       )}
       <SignOffPanel claim={claim} onChange={onChange} />
@@ -203,8 +190,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
   // Once the agent has replied, or the check has flagged the claim, and the claim
   // has left the queue, nothing changes without a handler, so polling stops.
   const [finished, setFinished] = useState(false);
-  const [paying, setPaying] = useState(false);
-  const pollMs = pollEvery(finished, paying);
+  const pollMs = finished ? null : CLAIM_POLL_MS;
   const { data: claim, error, refresh } = useResource<Claim>(claimPath, pollMs);
   const { data: steps, error: stepsError } = useResource<Step[]>(
     `${claimPath}/steps`,
@@ -215,8 +201,6 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
     !["waiting", "in_progress"].includes(claim.status) &&
     ["check", "reply", "error", "payment"].includes(steps?.at(-1)?.kind ?? "");
   if (nowFinished !== finished) setFinished(nowFinished);
-  const nowPaying = claim?.sign_off != null && claim.payment === null;
-  if (nowPaying !== paying) setPaying(nowPaying);
 
   if (claim === null) return <Pending error={error} />;
 

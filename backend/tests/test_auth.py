@@ -53,6 +53,7 @@ ACCESS = {
             "get_claim_history",
             "get_current_configuration",
             "get_configuration",
+            "get_agent_document",
         ),
         EITHER,
     ),

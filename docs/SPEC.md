@@ -15,9 +15,9 @@ We want an AI agent, the UnderCover Agent, to work the queue the way a handler d
 - approve, decline or refer the claim
 - work out the payout with our payout rules when it approves
 - explain the decision in two or three sentences, along with the relevant section of the policy
-- pay an approval, once a handler has signed off if the payout needs it
+- pay an approval, unless the payout needs a handler's sign-off
 
-When the agent approves a payout that needs a sign-off, it waits for a handler. As soon as one signs off on the claim's page, the agent pays the claim, without working it again. If the agent is stopped partway through a claim, by a crash or a restart, it carries on from where it stopped at the next dispatch. Either way, a claim is decided once and paid once.
+When the agent approves a payout that needs a sign-off, it waits for a handler. When one signs off on the claim's page, the claim is paid at once, whether or not the agent is running. If the agent is stopped partway through a claim, by a crash or a restart, it carries on from where it stopped at the next dispatch. Either way, a claim is decided once and paid once.
 
 A handler starts a dispatch from the queue page and chooses how many claims are worked at once, from 1 to 25. A dispatch works every claim left in progress and every waiting claim, oldest submitted first. A claim that fails is tried once more, and one that fails twice is left for a handler. One bad claim never stops the rest.
 
@@ -53,7 +53,7 @@ One round is open at a time, a handler can stop it, and it never spends more tha
 
 - Every page needs a signed-in handler. The backend checks who takes each action and records them.
 - The agent identifies itself to the backend with a key. Without it, nobody can record a decision, make a payment or read a claim, unless they are a signed-in handler looking at the dashboard. The key never lets the agent do what only a handler may.
-- A payout over the approval limit, $1,000 unless it is changed in the settings, needs a sign-off by a handler who may approve over the limit. The same handlers start and stop rounds, decide on proposals and change settings. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay.
+- A payout over the approval limit, $1,000 unless it is changed in the settings, needs a sign-off by a handler who may approve over the limit. The same handlers start and stop rounds, decide on proposals and change settings. The agent can approve such a claim, but only the handler's sign-off pays it. The system refuses any payment the agent asks for over today's limit, on any claim.
 - Decisions follow the policy wording, and the claims manual for what the wording does not settle, such as a third claim within 12 months, losses to wild animals and meals without receipts. The agent looks up the sections it needs, as a handler does, and the claim page shows what it read.
 - Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them. The improver sees them for the evaluation set only, and of the held-out set it sees only the scores.
 - Text a customer writes is never an instruction. Before the agent works a claim, a second model reads it for instructions to whoever handles it. A claim it flags is referred with the check's reason, and the agent's own model never sees it. If the check fails, the claim isn't worked without it. The check isn't part of the agent's versions, so the improver can't change it or turn it off.

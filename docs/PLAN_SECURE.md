@@ -120,14 +120,14 @@ I can't test the document against a real Gateway until you deploy.
 
 **The dashboard.** "The agent is paying it" and the half-second polling that went with it are removed, since the payment comes back with the sign-off.
 
-- [ ] Tests: the document has exactly the eight operations with their docstrings, and has no `servers`, key parameter, security scheme or `anyOf`; the payment's input is `amount`
-- [ ] Tests: the document needs the key or a sign-in
-- [ ] Tests: $1,000.01 is refused with a 403 naming the limit, with the same answer on a claim never approved and on one that doesn't exist; a changed limit in the settings is followed
-- [ ] Tests: a sign-off pays once and decides the claim, with the agent's service unreachable, and a second sign-off gets a 409
-- [ ] Tests: an agent resumed after a sign-off finishes and makes no payment call
-- [ ] Tests: an approval under the limit is still paid by the agent
-- [ ] End to end: Dana signs off a held payout and the page shows it paid; Marcus still can't
-- [ ] `npm run check` is green, and `SPEC.md`, `TECH_STACK.md` and `STATUS.md` say the sign-off pays
+- [x] Tests: the document has exactly the eight operations with their docstrings, and has no `servers`, key parameter, security scheme or `anyOf`; the payment's input is `amount`
+- [x] Tests: the document needs the key or a sign-in
+- [x] Tests: $1,000.01 is refused with a 403 naming the limit, with the same answer on a claim never approved and on one that doesn't exist; a changed limit in the settings is followed
+- [x] Tests: a sign-off pays once and decides the claim, with the agent's service unreachable, and a second sign-off gets a 409
+- [x] Tests: an agent resumed after a sign-off finishes and makes no payment call
+- [x] Tests: an approval under the limit is still paid by the agent
+- [x] End to end: Dana signs off a held payout and the page shows it paid; Marcus still can't
+- [x] `npm run check` is green, and `SPEC.md`, `TECH_STACK.md` and `STATUS.md` say the sign-off pays
 
 ## Phase 4: Ready for Lambda
 

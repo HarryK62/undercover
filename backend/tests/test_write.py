@@ -66,25 +66,32 @@ def test_approve_over_limit_waits_for_sign_off(client, told):
     assert claim["status"] == "awaiting_signoff"
 
     refused = pay(client, claim_id, 1250)
-    assert refused.status_code == 409
+    assert refused.status_code == 403
     assert "sign-off" in refused.json()["detail"]
     assert client.get(f"/api/claims/{claim_id}").json()["payment"] is None
 
     claim = client.post(f"/api/claims/{claim_id}/sign-off", headers=DANA).json()
-    assert claim["status"] == "in_progress"
-    assert claim["payment"] is None
+    assert claim["status"] == "decided"
     assert claim["needs_sign_off"] is False
     assert claim["sign_off"]["handler_id"] == "HND-01"
     assert told == [claim_id]
-
-    paid = pay(client, claim_id, 1250).json()
-    assert paid["status"] == "decided"
-    assert paid["payment"] == {
+    assert claim["payment"] == {
         "amount": 1250.0,
         "signed_off_by": "HND-01",
         "signed_off_at": claim["sign_off"]["signed_off_at"],
-        "paid_at": paid["payment"]["paid_at"],
+        "paid_at": claim["payment"]["paid_at"],
     }
+    assert client.get(f"/api/claims/{claim_id}").json() == claim
+
+
+@pytest.mark.parametrize("claim_id", ["CLM-1001", "CLM-0000"])
+def test_an_amount_over_the_limit_is_refused_before_the_claim_is_read(client, claim_id):
+    refused = pay(client, claim_id, 1000.01)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        403,
+        "$1,000.01 is over the approval limit of $1,000.00. "
+        "Only a handler's sign-off can pay it.",
+    )
 
 
 def test_the_sign_off_is_saved_before_the_agent_is_told(client, told, monkeypatch):
@@ -94,20 +101,23 @@ def test_the_sign_off_is_saved_before_the_agent_is_told(client, told, monkeypatc
 
     def look(claim_id):
         with db.session() as database:
-            seen.append(main.build_claim(database, claim_id).sign_off)
+            seen.append(main.build_claim(database, claim_id))
 
     monkeypatch.setattr(agent_service, "resume_claim", look)
     client.post(f"/api/claims/{claim_id}/sign-off", headers=DANA)
-    assert seen[0] is not None
-    assert seen[0].handler_id == "HND-01"
+    assert seen[0].sign_off.handler_id == "HND-01"
+    assert seen[0].payment.amount == 1250
 
 
 def test_a_second_sign_off_is_refused(client):
     claim_id = started(client)
     decide(client, claim_id, "approve", 1250)
     path = f"/api/claims/{claim_id}/sign-off"
-    assert client.post(path, headers=DANA).status_code == 200
-    assert client.post(path, headers=MARCUS).status_code == 409
+    signed = client.post(path, headers=DANA)
+    assert signed.status_code == 200
+    for again in (DANA, MARCUS):
+        assert client.post(path, headers=again).status_code == 409
+    assert client.get(f"/api/claims/{claim_id}").json() == signed.json()
 
 
 def test_the_agent_is_told_at_its_address(monkeypatch):
@@ -125,13 +135,19 @@ def test_the_agent_is_told_at_its_address(monkeypatch):
     ]
 
 
-def test_a_sign_off_stands_if_the_agent_cant_be_reached(monkeypatch, caplog):
+def test_a_sign_off_pays_if_the_agent_cant_be_reached(client, monkeypatch, caplog):
     def refused(url, timeout):
         raise agent_service.httpx.ConnectError("refused")
 
     monkeypatch.setattr(agent_service.httpx, "post", refused)
-    resume_claim("CLM-1001")
+    monkeypatch.setattr(agent_service, "resume_claim", resume_claim)
+    claim_id = started(client)
+    decide(client, claim_id, "approve", 1250)
+    signed = client.post(f"/api/claims/{claim_id}/sign-off", headers=DANA)
+    assert signed.status_code == 200
     assert "The agent wasn't told about CLM-1001" in caplog.text
+    paid = client.get(f"/api/claims/{claim_id}").json()
+    assert (paid["status"], paid["payment"]["amount"]) == ("decided", 1250)
 
 
 def test_payout_at_the_limit_needs_no_sign_off(client):

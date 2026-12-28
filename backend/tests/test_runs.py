@@ -171,10 +171,8 @@ def test_a_handler_signs_off_an_approval_left_for_them(client):
     release(client)
     start(client)
     assert release(client).json()["status"] == "needs_handler"
-    claim = client.post("/api/claims/CLM-1001/sign-off", headers=PRIYA).json()
-    assert claim["status"] == "in_progress"
-    assert claim["thread_id"] is None
-    paid = client.post("/api/claims/CLM-1001/payment", json={"amount": 300}).json()
+    paid = client.post("/api/claims/CLM-1001/sign-off", headers=PRIYA).json()
+    assert paid["thread_id"] is None
     assert paid["status"] == "decided"
     assert paid["payment"]["signed_off_by"] == "HND-03"
 

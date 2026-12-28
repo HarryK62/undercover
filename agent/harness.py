@@ -2,7 +2,8 @@
 
 The claim graph is LangGraph by hand, in the shape of the Week 2 Day 3 lab. Its
 state is saved after every step, so a claim stopped partway carries on from where
-it got to, and an approval over the limit waits for a handler's sign-off. A security
+it got to, and an approval over the limit waits for a handler, whose sign-off has the
+backend pay it. A security
 check reads each claim first, and one it flags is referred without the claim agent.
 """
 
@@ -102,9 +103,6 @@ class ClaimState(TypedDict):
     flagged: str | None
     model_calls: int
     signed_off_by: str
-    # The approved payout, which comes with the sign-off, so the graph doesn't read
-    # the claim again on the way to the payment.
-    payout: float
 
 
 @dataclass(frozen=True)
@@ -349,27 +347,21 @@ class ClaimNodes:
 
 
 def sign_off(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
-    """Wait for a handler to sign off a payout over the limit.
+    """Wait for a handler to sign off a payout over the limit, which pays it.
 
     On resume LangGraph runs this node again from the top, so it does nothing but
-    wait. The sign-off comes with the payout, so neither this node nor `pay` reads
-    the claim again: on Supabase each read is a round trip."""
+    wait."""
     answer = interrupt({"claim_id": runtime.context.claim_id})
-    return {"signed_off_by": answer["handler_id"], "payout": answer["payout"]}
+    return {"signed_off_by": answer["handler_id"]}
 
 
 def pay(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
-    """Pay the approved payout. The backend treats a second payment as done."""
+    """Pay an approved payout that needs no sign-off. The backend treats a second
+    payment as done."""
     claim_id = runtime.context.claim_id
-    # Without a sign-off, as for a payout under the limit, the payout is read.
-    payout = state.get("payout") or api.get_claim(claim_id)["decision"]["payout"]
+    payout = api.get_claim(claim_id)["decision"]["payout"]
     payment = api.pay_claim(claim_id, payout)["payment"]
-    paid = f"Paid {money(payment['amount'])}"
-    if payment["signed_off_by"]:
-        paid += (
-            f", signed off by {payment['signed_off_by']} at {payment['signed_off_at']}"
-        )
-    api.record_steps(claim_id, [step("payment", paid)])
+    api.record_steps(claim_id, [step("payment", f"Paid {money(payment['amount'])}")])
 
 
 def refer(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
@@ -423,7 +415,7 @@ def claim_graphs(
         "agent", after_agent, ["tools", "sign_off", "pay", END]
     )
     builder.add_edge("tools", "agent")
-    builder.add_edge("sign_off", "pay")
+    builder.add_edge("sign_off", END)
     builder.add_edge("pay", END)
     return lambda: builder.compile(checkpointer=new_saver())
 
@@ -462,10 +454,8 @@ def run_thread(
     run_id: int | None,
     start: Command[Any] | InputAgentState | None,
 ) -> None:
-    """Run a claim's graph on its thread, once. A claim with no thread, such as one
-    left for a handler and then signed off, runs on a thread of its own."""
-    claim_id = claim["claim_id"]
-    thread_id = claim["thread_id"] or f"{claim_id}-{claim['attempts']}-sign-off"
+    """Run a claim's graph on its thread, once."""
+    claim_id, thread_id = claim["claim_id"], claim["thread_id"]
     try:
         # In a fresh context the graph starts its own run even inside the
         # dispatcher's, as Langfuse gives a trace its session only at the root.
@@ -486,25 +476,14 @@ def run_thread(
 
 
 def carry_on(claim: dict[str, Any], graph: ClaimGraph, run_id: int | None) -> None:
-    """Carry on with a claim in progress: past the sign-off if a handler has signed
-    off, otherwise from its last saved step.
-
-    The start is chosen from the claim, so the thread's state is loaded once, by
-    the run itself: on Supabase a load is about three round trips. A resume with
-    the sign-off also carries on a thread stopped after the pause, and runs nothing
-    on one that has finished."""
-    start = None
-    # A claim with no thread of its own, one left for a handler and then signed
-    # off, never paused, so it carries on, or starts below.
-    if claim["sign_off"] and claim["thread_id"]:
-        payout = claim["decision"]["payout"]
-        start = Command(resume={**claim["sign_off"], "payout": payout})
+    """Carry on with a claim in progress from its last saved step. Its state is loaded
+    once, by the run itself: on Supabase a load is about three round trips."""
     try:
-        run_thread(claim, graph, run_id, start)
+        run_thread(claim, graph, run_id, None)
     except EmptyInputError:
         # Nothing saved: the claim was stopped between `start_claim` and the
-        # graph's first checkpoint, or has no thread yet. LangGraph refuses before
-        # it runs or saves anything, so the thread starts afresh.
+        # graph's first checkpoint. LangGraph refuses before it runs or saves
+        # anything, so the thread starts afresh.
         first = ask(f"Please work claim {claim['claim_id']}.")
         run_thread(claim, graph, run_id, first)
 
@@ -530,15 +509,16 @@ def work_claim(claim_id: str, graph: ClaimGraph, run_id: int | None) -> Outcome:
 
 
 def continue_claim(claim_id: str, graph: ClaimGraph) -> None:
-    """Carry on with a claim a handler has signed off, once nothing else in this
-    process is working it."""
+    """Finish the work on a claim a handler has signed off, once nothing else in this
+    process is working it. The sign-off paid it, so what is left is to end its thread.
+    One left for a handler after its last attempt failed has no thread to end."""
     with in_hand.hold(claim_id, wait=True):
         claim = api.get_claim(claim_id)
-        if claim["status"] != "in_progress":
-            status = claim["status"]
-            log.info(f"{claim_id} is {status}, so there is nothing to carry on with")
+        if not (claim["sign_off"] and claim["thread_id"]):
+            log.info(f"{claim_id} has nothing to carry on with")
             return
-        attempt(claim_id, partial(carry_on, claim, graph, None), None)
+        signed: Command[Any] = Command(resume=claim["sign_off"])
+        attempt(claim_id, partial(run_thread, claim, graph, None, signed), None)
 
 
 def attempt(claim_id: str, work: Callable[[], None], run_id: int | None) -> Outcome:
@@ -562,9 +542,7 @@ def attempt(claim_id: str, work: Callable[[], None], run_id: int | None) -> Outc
         seconds = (now() - started).total_seconds()
         api.record_work(claim_id, run_id, started.isoformat(), seconds)
     claim = api.get_claim(claim_id)
-    # Signed off while the graph was pausing: the resume is waiting to pay it.
-    signed_off = not error and claim["sign_off"]
-    if claim["status"] != "in_progress" or signed_off:
+    if claim["status"] != "in_progress":
         line = (
             f"{claim_id}: failed ({shorten('error', error)})"
             if claim["decision"] is None

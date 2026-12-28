@@ -129,43 +129,44 @@ def test_every_read_runs_without_a_transaction(client, sent):
     assert sent.commits == 0
 
 
-def test_a_sign_off_sends_three_statements_in_one_transaction(client, sent):
+def test_a_sign_off_pays_with_four_statements_in_one_transaction(client, sent):
     approve(client, 3750)
     sent.statements.clear()
     sent.commits = 0
     reply = sign_off(client)
     assert reply.status_code == 200
-    assert sent.statements == ["SELECT", "INSERT", "UPDATE"]
+    assert sent.statements == ["SELECT", "INSERT", "INSERT", "UPDATE"]
     assert sent.commits == 1
     claim = reply.json()
-    assert claim["status"] == "in_progress"
+    assert claim["status"] == "decided"
+    assert claim["payment"]["signed_off_by"] == "HND-01"
     assert claim["needs_sign_off"] is False
     assert claim["sign_off"]["handler_id"] == "HND-01"
     assert claim == client.get("/api/claims/CLM-1003").json()
 
 
-def test_a_payment_sends_three_statements_in_one_transaction(client, sent):
-    approve(client, 3750)
-    sign_off(client)
+def test_a_payment_sends_four_statements_in_one_transaction(client, sent):
+    approve(client, 420)
     sent.statements.clear()
     sent.commits = 0
-    reply = client.post("/api/claims/CLM-1003/payment", json={"amount": 3750})
+    reply = client.post("/api/claims/CLM-1003/payment", json={"amount": 420})
     assert reply.status_code == 200
-    assert sent.statements == ["SELECT", "INSERT", "UPDATE"]
+    # The limit is read first, on its own.
+    assert sent.statements == ["SELECT", "SELECT", "INSERT", "UPDATE"]
     assert sent.commits == 1
     claim = reply.json()
     assert claim["status"] == "decided"
-    assert claim["payment"]["signed_off_by"] == "HND-01"
+    assert claim["payment"]["amount"] == 420
     assert claim == client.get("/api/claims/CLM-1003").json()
 
 
-def test_a_repeat_payment_sends_one_statement(client, sent):
+def test_a_repeat_payment_sends_two_statements(client, sent):
     approve(client, 420, "CLM-1001")
     client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
     sent.statements.clear()
     reply = client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
     assert reply.status_code == 200
-    assert sent.statements == ["SELECT"]
+    assert sent.statements == ["SELECT", "SELECT"]
 
 
 def test_what_never_changes_is_read_from_memory(client, sent):

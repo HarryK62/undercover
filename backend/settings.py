@@ -15,6 +15,14 @@ def read(database: Connection) -> Settings:
     return Settings.model_validate({row.name: row.value for row in rows})
 
 
+def approval_limit(database: Connection) -> float:
+    """Today's limit on a payment without a handler's sign-off."""
+    c = db.settings.c
+    return database.execute(
+        select(c.value).where(c.name == "approval_limit")
+    ).scalar_one()
+
+
 def view(database: Connection, known: Records) -> SettingsView:
     c = db.setting_changes
     changes = database.execute(

@@ -23,7 +23,7 @@ test("a claim opens from the queue and back", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("a handler's sign-off reaches the agent", async ({ page, request }) => {
+test("a handler's sign-off pays the claim", async ({ page, request }) => {
   const claim = "/api/claims/CLM-1003";
   expect((await request.post(`${claim}/start`)).ok()).toBe(true);
   const decided = await request.post(`${claim}/decision`, {
@@ -38,7 +38,7 @@ test("a handler's sign-off reaches the agent", async ({ page, request }) => {
   const refused = await request.post(`${claim}/payment`, {
     data: { amount: 1500 },
   });
-  expect(refused.status()).toBe(409);
+  expect(refused.status()).toBe(403);
 
   await page.goto("/#/claims/CLM-1003");
   await expect(page.getByText("Waiting for sign-off")).toBeVisible();
@@ -54,11 +54,11 @@ test("a handler's sign-off reaches the agent", async ({ page, request }) => {
   await page.goto("/#/claims/CLM-1003");
   await page.getByRole("button", { name: "Sign off" }).click();
   await expect(
-    page.getByText(/^Signed off by HND-01 at .* The agent is paying it\.$/),
+    page.getByText(/^Paid \$1,500\.00, signed off by HND-01 at /),
   ).toBeVisible();
-  await expect(page.getByText("In progress", { exact: true })).toBeVisible();
+  await expect(page.getByText("Decided", { exact: true })).toBeVisible();
 
-  // The backend tells the agent's service (here its stand-in) to carry on.
+  // The backend tells the agent's service (here its stand-in) to finish with it.
   await expect
     .poll(async () => {
       const received = await request.get(`${AGENT}/received`);

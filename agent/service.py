@@ -90,7 +90,7 @@ def new_saver() -> Saver:
 def graphs(version: int | None = None) -> Callable[[], ClaimGraph]:
     """Return what compiles a version's graph for each claim run, built once. A build
     that fails is tried again next time. A claim that a handler signed off has only
-    its payment left, which is the same in every version, so it asks for none."""
+    its thread to end, which is the same in every version, so it asks for none."""
     with building:
         if version is None and built:
             return next(iter(built.values()))
@@ -153,7 +153,7 @@ app = FastAPI(title="UnderCover Agent", lifespan=lifespan)
 
 
 def carry_on_with(claim_id: str) -> None:
-    """Carry on with a claim a handler has signed off, beside any dispatch."""
+    """Finish with a claim a handler has signed off, beside any dispatch."""
     continue_claim(claim_id, graphs()())
 
 

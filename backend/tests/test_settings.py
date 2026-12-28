@@ -75,14 +75,17 @@ def test_a_new_limit_applies_to_the_next_decision(client):
     assert (held["status"], held["needs_sign_off"]) == ("awaiting_signoff", True)
     change(client, approval_limit=2000)
     assert client.get(f"/api/claims/{first}").json() == held
-    assert pay(client, first, 1500).status_code == 409
+    # Under the new limit, but it was decided under the old one.
+    still = pay(client, first, 1500)
+    assert (still.status_code, "$1,000.00" in still.text) == (409, True)
 
     second = started(client, "CLM-1002")
     decided = decide(client, second, "approve", 1500).json()
     assert (decided["status"], decided["needs_sign_off"]) == ("in_progress", False)
     assert pay(client, second, 1500).json()["status"] == "decided"
-    # And lowering it doesn't hold a payout already approved.
+    # No payment is over today's limit, even one approved before it was lowered.
     third = started(client, "CLM-1003")
     decide(client, third, "approve", 1500)
     change(client, approval_limit=500)
-    assert pay(client, third, 1500).json()["status"] == "decided"
+    over = pay(client, third, 1500)
+    assert (over.status_code, "$500.00" in over.text) == (403, True)

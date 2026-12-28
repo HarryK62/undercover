@@ -6,7 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { CLAIM_POLL_MS, ClaimView, PAYING_POLL_MS } from "./ClaimView";
+import { CLAIM_POLL_MS, ClaimView } from "./ClaimView";
 import {
   claim,
   claimRoutes,
@@ -82,7 +82,7 @@ it("shows the decision, the payment and the agent's steps", async () => {
   expect(screen.getByText("Result")).toBeDefined();
 });
 
-it("signs off a payout over the limit, then follows the agent paying it", async () => {
+it("signs off a payout over the limit, which pays it", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const waiting = claim({
     status: "awaiting_signoff",
@@ -104,57 +104,47 @@ it("signs off a payout over the limit, then follows the agent paying it", async 
     handler_id: "HND-01",
     signed_off_at: "2026-12-09T03:12:00+00:00",
   };
-  const signedOff = {
+  const paid = {
     ...waiting,
-    status: "in_progress",
+    status: "decided",
     needs_sign_off: false,
     sign_off: signOff,
-  };
-  routes["POST /api/claims/CLM-1001/sign-off"] = signedOff;
-  routes["GET /api/claims/CLM-1001"] = signedOff;
-  fireEvent.click(button);
-
-  expect(
-    await screen.findByText(
-      "Signed off by HND-01 at Dec 9, 2026, 3:12 AM UTC. The agent is paying it.",
-    ),
-  ).toBeDefined();
-  expect(screen.getByText("In progress")).toBeDefined();
-  expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
-  const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
-  expect(post?.[1]?.body).toBe("{}");
-
-  routes["GET /api/claims/CLM-1001"] = {
-    ...signedOff,
-    status: "decided",
     payment: {
       amount: 1250,
       signed_off_by: "HND-01",
       signed_off_at: signOff.signed_off_at,
-      paid_at: "2026-12-09T03:12:03+00:00",
+      paid_at: signOff.signed_off_at,
     },
   };
-  routes["GET /api/claims/CLM-1001/steps"] = [
-    step(1, "reply", "Waiting for sign-off."),
-    step(2, "payment", "Paid $1,250.00, signed off by HND-01"),
-  ];
-  await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS));
+  routes["POST /api/claims/CLM-1001/sign-off"] = paid;
+  routes["GET /api/claims/CLM-1001"] = paid;
+  fireEvent.click(button);
+
   expect(
     await screen.findByText(
       "Paid $1,250.00, signed off by HND-01 at Dec 9, 2026, 3:12 AM UTC",
     ),
   ).toBeDefined();
   expect(screen.getByText("Decided")).toBeDefined();
-  expect(screen.getByText("Paid").closest("li")?.className).toBe(
-    "step step-payment",
-  );
+  expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
+  const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(post?.[1]?.body).toBe("{}");
 
+  // The polling stops once the steps have come too, with one last read.
+  await act(() => vi.advanceTimersByTimeAsync(0));
   const polls = () =>
     fetchMock.mock.calls.filter(([url]) => url === "/api/claims/CLM-1001")
       .length;
   const before = polls();
   await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS * 3));
   expect(polls()).toBe(before);
+});
+
+it("shows a payment the agent made as a step", async () => {
+  serve(claimRoutes(claim(), [step(1, "payment", "Paid $420.00")]));
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
+  const paid = await screen.findByText("Paid $420.00");
+  expect(paid.closest("li")?.className).toBe("step step-payment");
 });
 
 it("shows why a sign-off was refused", async () => {
@@ -239,59 +229,6 @@ it("shows why the security check referred a claim, and stops polling", async () 
   const before = fetchMock.mock.calls.length;
   await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS * 3));
   expect(fetchMock.mock.calls).toHaveLength(before);
-});
-
-it("looks every half second while a signed-off claim waits for its payment", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const signedOff = claim({
-    status: "in_progress",
-    decision: { ...approved, payout: 1250 },
-    sign_off: {
-      handler_id: "HND-01",
-      signed_off_at: "2026-12-09T03:12:00+00:00",
-    },
-  });
-  const routes = claimRoutes(signedOff, [
-    step(1, "reply", "Waiting for sign-off."),
-  ]);
-  const fetchMock = serve(routes);
-  renderAs(dana, <ClaimView claimId="CLM-1001" />);
-  expect(await screen.findByText(/The agent is paying it\./)).toBeDefined();
-  const reads = () =>
-    fetchMock.mock.calls.filter(([url]) => url === "/api/claims/CLM-1001")
-      .length;
-
-  // Switching to the faster poll reads the claim once at once; let that settle.
-  await act(() => vi.advanceTimersByTimeAsync(0));
-  const before = reads();
-  await act(() => vi.advanceTimersByTimeAsync(PAYING_POLL_MS));
-  expect(reads()).toBe(before + 1);
-  await act(() => vi.advanceTimersByTimeAsync(PAYING_POLL_MS));
-  expect(reads()).toBe(before + 2);
-
-  routes["GET /api/claims/CLM-1001"] = {
-    ...signedOff,
-    status: "decided",
-    payment: {
-      amount: 1250,
-      signed_off_by: "HND-01",
-      signed_off_at: "2026-12-09T03:12:00+00:00",
-      paid_at: "2026-12-09T03:12:03+00:00",
-    },
-  };
-  routes["GET /api/claims/CLM-1001/steps"] = [
-    step(1, "reply", "Waiting for sign-off."),
-    step(2, "payment", "Paid $1,250.00, signed off by HND-01"),
-  ];
-  await act(() => vi.advanceTimersByTimeAsync(PAYING_POLL_MS));
-  expect(
-    await screen.findByText(
-      "Paid $1,250.00, signed off by HND-01 at Dec 9, 2026, 3:12 AM UTC",
-    ),
-  ).toBeDefined();
-  const paid = reads();
-  await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS * 3));
-  expect(reads()).toBe(paid);
 });
 
 it("says when a customer has no earlier claims", async () => {
