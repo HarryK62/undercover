@@ -1,6 +1,6 @@
 # Status
 
-The claims pilot is built, from `docs/PLAN.md`, the agent's harness, from `docs/PLAN_HARNESS.md`, durable state, from `docs/PLAN_DURABLE.md`, and fewer round trips to Supabase between a sign-off and its payment, from `docs/PLAN_ROUND_TRIPS.md`. Every phase of each is done. Loading a claim's checkpoint once per resume, from `docs/PLAN_STATE_LOAD.md`, is done too. The swarm, from `docs/PLAN_SWARM.md`, is being built: the dispatcher has replaced the queue agent and is started from the queue page, the Scoreboard runs and scores evaluations, and the live runs below are done. The database speedup, from `docs/PLAN_DB_SPEED.md`, is being built. `docs/PLAN_IMPROVE.md` is planned and not started.
+The claims pilot is built, from `docs/PLAN.md`, the agent's harness, from `docs/PLAN_HARNESS.md`, durable state, from `docs/PLAN_DURABLE.md`, and fewer round trips to Supabase between a sign-off and its payment, from `docs/PLAN_ROUND_TRIPS.md`. Every phase of each is done. Loading a claim's checkpoint once per resume, from `docs/PLAN_STATE_LOAD.md`, is done too. The swarm, from `docs/PLAN_SWARM.md`, is being built: the dispatcher has replaced the queue agent and is started from the queue page, the Scoreboard runs and scores evaluations, and the live runs below are done. The database speedup, from `docs/PLAN_DB_SPEED.md`, is done. `docs/PLAN_IMPROVE.md` is planned and not started.
 
 ## What's built
 
@@ -54,7 +54,23 @@ On 28 December 2026, on Supabase, after one reseed, with GPT-6 Luna at low reaso
 - **Connections:** at most 10 as `postgres`, against a limit of 12.
 - **Langfuse:** each run's claims were found by its tag, each in a session of its own.
 
+### After the database speedup
+
+The same day, after `docs/PLAN_DB_SPEED.md`, with a round trip still at 565 ms and no reseed:
+
+| | Before | After |
+| --- | --- | --- |
+| Evaluation set at N=25, run time | 434 s | 160 s |
+| Average per claim at N=25 | 377 s | 129 s |
+| A dashboard read during that run, median | 18 s | 3 s |
+| Sign-off to payment, nothing else running | 8 s | 6 s |
+
+- **Where a claim's time goes at N=25,** from Langfuse's traces, before and after: the model 14 and 13 s, the backend and tools 329 and 68 s, the checkpointer 15 and 34 s. A claim's own time also has a few seconds outside its trace.
+- **At N=3** the five `tiny` claims of the evaluation set averaged 44 s: 12 s the model, 16 s the backend and tools, 14 s the checkpointer.
+- **Scores:** 92% decision accuracy and 84% accuracy on the evaluation set, with $329 in mistakes. CLM-1023 and CLM-1025 were wrong again. CLM-1004 and CLM-1022 had the wrong payout this time, because the model left out an item it had counted before. CLM-1019 was right this time. The five `tiny` claims were all right.
+- No failed claims, 9 connections as `postgres`, and $0.036 for the two evaluations. CLM-1011 was signed off and paid once.
+
 ### Not met
 
-- **A sign-off is paid in 8 seconds, not five.** CLM-1008 was signed off on the dashboard with nothing else running, and paid once.
-- **Claims are much slower at N=25:** 377 seconds each worked from the start, against 84 at N=3. The run is still quicker than its claims' times added up. The time goes on waiting for the database: a dashboard read took 18 seconds at the median during run 4 and about 1 to 2 with nothing running. A round trip took 560 ms from here that day, and the pool's check of each connection (`pool_pre_ping`) adds a second one to every request: 1,115 ms for a one-query read with it and 558 ms without. Fewer round trips are the next step, as a change of their own.
+- **A sign-off is paid in 6 seconds, not five.** What is left is about 11 round trips, so it depends on the distance to Supabase, in Ireland. At the 250 ms a round trip took on 26 December it should be about 3 seconds.
+- **A claim still takes about three times as long at N=25 as at N=3.** The claims still wait for the database, now for the checkpointer's connections as well as the backend's.

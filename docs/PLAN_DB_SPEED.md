@@ -69,18 +69,18 @@ No new dependencies, tables or reseed.
 - [x] `test_round_trips.py` shows `record_model_call` making 2 statements and no transaction, `start_claim` 2 in one transaction, and `record_decision` no second read of the claim.
 - [x] `start_claim` and `record_decision` reply exactly as `get_claim` does straight afterwards, for an approval under the limit, one over it, a decline and a referral.
 - [x] `vitest`: a page doesn't ask again while a request is still out, and asks again after an answer or an error.
-- [ ] `npm run check` passes in a worktree without `.env`.
+- [x] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 3: measured on Supabase
 
 This works copies of the claims, so it needs no reseed. It should cost about $0.04.
 
-- [ ] I measure the round trip first, since every figure depends on it.
-- [ ] An evaluation of the evaluation set at N=25 finishes with no failed claims. I report its run time and time per claim against 434 and 377 seconds, and the time a dashboard read takes during it against 18 seconds.
-- [ ] An evaluation of the five `tiny` claims at N=3 gives the time per claim to compare with.
-- [ ] I report how many of the remaining seconds are the model, the backend and the checkpointer.
-- [ ] Supabase shows at most 12 connections as `postgres` during the N=25 run.
-- [ ] A held claim (CLM-1003 or CLM-1011) is signed off on the dashboard and paid once, and I report the time against five seconds.
+- [x] I measure the round trip first, since every figure depends on it.
+- [x] An evaluation of the evaluation set at N=25 finishes with no failed claims. I report its run time and time per claim against 434 and 377 seconds, and the time a dashboard read takes during it against 18 seconds.
+- [x] An evaluation of the five `tiny` claims at N=3 gives the time per claim to compare with.
+- [x] I report how many of the remaining seconds are the model, the backend and the checkpointer.
+- [x] Supabase shows at most 12 connections as `postgres` during the N=25 run.
+- [x] A held claim (CLM-1003 or CLM-1011) is signed off on the dashboard and paid once, and I report the time against five seconds. **It took 6 seconds, so five isn't met.**
 - [ ] `docs/TECH_STACK.md` and `docs/STATUS.md` are updated, and `npm run check` passes in a worktree without `.env`.
 
 ## Risks
