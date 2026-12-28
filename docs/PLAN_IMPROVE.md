@@ -230,20 +230,20 @@ Start and stop, where the round has got to, the proposal with its diff and the a
 - [x] `vitest`: each stage shows in words, with the count for evaluations ("2 of 3"); a rejection needs a reason; each action asks for confirmation; a 409 shows what is running; Marcus sees the page with the reason he can't act.
 - [x] `vitest`: the chart shows each version tried with its held-out accuracy and grade, has a text alternative, and shows an empty state with none.
 - [x] End to end: the test plays a proposal in through the API, approves it on the page after the dialog, and the service's stand-in receives the proposal and Dana's id. A rejection sends its reason.
-- [x] In the browser: every stage played in through the API, in light and dark mode, with no movement on the page over three polls.
+- [ ] In the browser: every stage played in through the API, in light and dark mode, with no movement on the page over three polls. **Not fully met:** movement was only watched while a change waited for a handler. The first evaluations, the improver working and the later evaluations were checked in single screenshots.
 - [x] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 6: the look, the live runs and the documents
 
 Bring the Queue, claim and Scoreboard pages up to the standard of the new ones, then the live runs, then the documents.
 
-- [x] Every page has the same header, spacing, tables and buttons at 1280 and 1440 pixels wide. The existing pages' tests pass without a change to what they check.
+- [ ] Every page has the same header, spacing, tables and buttons at 1280 and 1440 pixels wide. The existing pages' tests pass without a change to what they check. **Not fully met:** `e2e/settings.spec.ts` now expects `0.50` where it expected `0.5`, because money settings show two decimals.
 - [x] With your go-ahead, one `npm run seed` on Supabase. The Supabase MCP server shows 25 claims, version 1, recipe 1 and no rounds.
 - [x] Signed in as Dana, two rounds from the Improvement page on the default model. I reject the first proposal with a reason, approve the next one, and approve the rest. Each stage shows as it happens, and afterwards the rounds show the scores before and after, the verdict and the cost.
 - [x] The Configuration page shows the versions and their diffs. Through Langfuse's API, each round's improver traces are in one session.
 - [x] I report how far version 1's two held-out runs differed on each measure, with the whole time per claim as well as the model's, beside the noise and tolerance.
 - [x] A dispatch at N=25 on the current version. Marcus can't sign off a waiting payout or change a setting, on the page or through the API. Dana signs off the same payout and it is paid.
-- [x] Screenshots of every page in light and dark mode, reviewed once by a fresh subagent against `docs/BRAND.md` and point 8 of the brief, and what it finds is fixed.
+- [ ] Screenshots of every page in light and dark mode, reviewed once by a fresh subagent against `docs/BRAND.md` and point 8 of the brief, and what it finds is fixed. **Not fully met:** 13 of the 14 findings are fixed. Model names are still in the code font on Settings and the body font elsewhere.
 - [x] I report what the live checks spent, against the brief's $1.
 - [x] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md`, `docs/STATUS.md` and `data/README.md` describe the product as it now is.
 - [x] `npm run check` passes in a worktree without `.env`, and I report the results.
