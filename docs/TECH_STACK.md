@@ -31,6 +31,6 @@ The backend and the dashboard run as one package, on AWS Lambda behind a Functio
 - **Build:** `npm run build` writes the dashboard to `dashboard/dist`, with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` built in.
 - **Package:** `backend/`, `data/` and `dashboard/dist/`, with the packages of the `server` group in `pyproject.toml`, installed for Linux and Python 3.12. `npm run check:server` checks that the backend needs no others. Leave out `backend/tests/`.
 - **Lambda:** the handler is `backend.main.handler`, made with Mangum with the startup hook off, so nothing creates or seeds the tables there: `npm run seed` on the laptop does. A warm copy keeps the policies, documents and handlers in memory, so deploy again after changing `data/` and reseeding.
-- **Lambda's settings:** raise the timeout from its default of 3 seconds, and pick a region near Supabase's, as every request opens its own connection. From the laptop a first request took 18 seconds and a later one 4.
+- **Lambda's settings:** set the timeout to 30 seconds, as the default is 3, and pick a region near Supabase's, as every request opens its own connection. From the laptop a first request took 18 seconds and a later one 4.
 - **Web server:** uvicorn runs `backend.main:app`.
 - **Environment:** `DATABASE_URL`, `VITE_SUPABASE_URL` and `UNDERCOVER_API_KEY`. On Lambda, `DATABASE_URL` points at Supabase's transaction pooler, on port 6543. Lambda sets `AWS_LAMBDA_FUNCTION_NAME` itself, which has the backend open a connection for each request (`NullPool`) and prepare no statements.
