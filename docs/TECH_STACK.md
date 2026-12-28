@@ -22,6 +22,8 @@
 - `e2e/`: Playwright tests.
 - `data/`: the business data the backend starts from. The agent never sees `data/evals/`, which holds the answer key: it is seeded into `handler_decisions` and `held_out_claims`, which only the scoring, the judge and the improver's view read. The first versions of the instructions and the recipe are in `backend/instructions/`.
 
+Python 3.12 with uv, all in the root `pyproject.toml`. Node 26. `.env` holds `OPENROUTER_API_KEY`, `DATABASE_URL` (Supabase's Postgres), `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for the sign-in, `UNDERCOVER_API_KEY` (at least 32 random characters, shared by the backend and the agent), and the Langfuse keys; the tests never read it.
+
 ## Deployment
 
 The backend and the dashboard run as one package, on AWS Lambda behind a Function URL or on any web server, with the database on Supabase. The agent's service stays on the laptop.
@@ -31,5 +33,3 @@ The backend and the dashboard run as one package, on AWS Lambda behind a Functio
 - **Lambda:** the handler is `backend.main.handler`, made with Mangum with the startup hook off, so nothing creates or seeds the tables there: `npm run seed` on the laptop does. A warm copy keeps the policies, documents and handlers in memory, so deploy again after changing `data/` and reseeding.
 - **Web server:** uvicorn runs `backend.main:app`.
 - **Environment:** `DATABASE_URL`, `VITE_SUPABASE_URL` and `UNDERCOVER_API_KEY`. On Lambda, `DATABASE_URL` points at Supabase's transaction pooler, on port 6543. Lambda sets `AWS_LAMBDA_FUNCTION_NAME` itself, which has the backend open a connection for each request (`NullPool`) and prepare no statements.
-
-Python 3.12 with uv, all in the root `pyproject.toml`. Node 26. `.env` holds `OPENROUTER_API_KEY`, `DATABASE_URL` (Supabase's Postgres), `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for the sign-in, `UNDERCOVER_API_KEY` (at least 32 random characters, shared by the backend and the agent), and the Langfuse keys; the tests never read it.

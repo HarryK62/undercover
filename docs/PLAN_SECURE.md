@@ -167,7 +167,7 @@ Then, with `npm run dev` stopped:
 
 - [ ] The backend, started with `AWS_LAMBDA_FUNCTION_NAME` set and `DATABASE_URL` on port 6543, serves the claims to a signed-in handler
 - [ ] After `npm run build`, the backend on its own with uvicorn serves the dashboard at `http://127.0.0.1:8000`, where Dana signs in and sees the claims, checked with the Playwright MCP server
-- [ ] `npm run check` is green with `.env` moved out of the way, and `.env` is put back
+- [x] `npm run check` is green with `.env` moved out of the way, and `.env` is put back
 - [ ] `STATUS.md` records the results and what they spent
 
 A claim has cost about $0.0012, and this works 31 claims with one small extra call each, so I expect well under $0.10.
