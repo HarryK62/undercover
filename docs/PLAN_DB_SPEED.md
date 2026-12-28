@@ -81,7 +81,7 @@ This works copies of the claims, so it needs no reseed. It should cost about $0.
 - [x] I report how many of the remaining seconds are the model, the backend and the checkpointer.
 - [x] Supabase shows at most 12 connections as `postgres` during the N=25 run.
 - [x] A held claim (CLM-1003 or CLM-1011) is signed off on the dashboard and paid once, and I report the time against five seconds. **It took 6 seconds, so five isn't met.**
-- [ ] `docs/TECH_STACK.md` and `docs/STATUS.md` are updated, and `npm run check` passes in a worktree without `.env`.
+- [x] `docs/TECH_STACK.md` and `docs/STATUS.md` are updated, and `npm run check` passes in a worktree without `.env`.
 
 ## Risks
 
