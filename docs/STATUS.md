@@ -131,7 +131,7 @@ On 29 December 2026, on Supabase, after a reseed, with GPT-6 Luna at low reasoni
 - **Sign-off:** Dana signed off CLM-1011 on the dashboard. It has one sign-off and one payment, of $1,150, and the agent's service then ended its thread without paying.
 - **Keys:** an agent route gave a 401 without the key and with a wrong one.
 - **The built dashboard:** the backend on its own served it at http://127.0.0.1:8000. The sign-in page was checked with Playwright. The sign-in itself was in another browser, and checked from the backend's log, where the claims were read with a 200.
-- **Lambda mode:** the same browser then read the claims, and a claim's page, from the backend with `AWS_LAMBDA_FUNCTION_NAME` set, the startup hook off and port 6543. From the laptop, the first request took 18 s, as it opens connections and reads the policies, documents and handlers, and a later claim took 4 s. AWS stops a Lambda function after 3 s unless its timeout is raised, so set it to 30 s when the function is created, and pick a region near Supabase's, in Ireland. This hasn't been measured on AWS.
+- **Lambda mode:** the same browser then read the claims, and a claim's page, from the backend with `AWS_LAMBDA_FUNCTION_NAME` set, the startup hook off and port 6543. From the laptop, the first request took 18 s, as it opens connections and reads the policies, documents and handlers, and a later claim took 4 s. AWS stops a Lambda function after 3 s unless its timeout is raised, so set it to 30 s when the function is created, in `us-east-1` as the lab requires. This hasn't been measured on AWS.
 
 ### Not met
 
