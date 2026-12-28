@@ -54,7 +54,7 @@ def test_a_reset_saves_the_results_and_starts_again(used, folder, monkeypatch, c
     assert evaluation["scores"] == before[0]["scores"]
     assert len(evaluation["claims"]) == 5
     assert results["settings"]["accuracy_floor"] == 0.7
-    assert len(results["queue"]) == 25
+    assert len(results["queue"]) == 26
     assert results["versions"][0]["instructions"].startswith("You are")
     assert results["recipes"][0]["version"] == 1
     assert evaluations(used) == 0
@@ -67,7 +67,7 @@ def test_a_reset_saves_the_results_and_starts_again(used, folder, monkeypatch, c
     }
     shown = capsys.readouterr().out
     assert "Dispatches and evaluations: 1" in shown
-    assert "25 claims waiting" in shown
+    assert "26 claims waiting" in shown
 
 
 @pytest.mark.parametrize("reply", ["", "yes", "no"])

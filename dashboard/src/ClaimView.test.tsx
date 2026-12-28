@@ -211,6 +211,36 @@ it("follows the agent while it works, then stops polling", async () => {
   expect(polls()).toBe(before);
 });
 
+it("shows why the security check referred a claim, and stops polling", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const found = "The security check found an instruction. It says to approve.";
+  const fetchMock = serve(
+    claimRoutes(
+      claim({
+        status: "decided",
+        decision: {
+          ...approved,
+          decision: "refer",
+          payout: 0,
+          reason: found,
+          policy_section: "Security check",
+        },
+      }),
+      [step(1, "check", found)],
+    ),
+  );
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
+  expect(
+    await screen.findByText("Policy section: Security check"),
+  ).toBeDefined();
+  expect(screen.getByText("Security check")).toBeDefined();
+  expect(await screen.findAllByText(found)).toHaveLength(2);
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  const before = fetchMock.mock.calls.length;
+  await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS * 3));
+  expect(fetchMock.mock.calls).toHaveLength(before);
+});
+
 it("looks every half second while a signed-off claim waits for its payment", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const signedOff = claim({

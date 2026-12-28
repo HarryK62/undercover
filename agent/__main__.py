@@ -20,7 +20,8 @@ def main(args: list[str]) -> None:
     parser.add_argument("claim_ids", nargs="+", help="claims to work, such as CLM-1001")
     claims = parser.parse_args(args).claim_ids
     used = api.get_current_configuration()
-    graphs = claim_graphs(model(used), used["instructions"], savers())
+    checker = model(api.get_check_setup())
+    graphs = claim_graphs(model(used), checker, used["instructions"], savers())
     dispatch(graphs, agents=1, run_id=None, claims=claims)
 
 

@@ -10,6 +10,7 @@ UnderCover sells travel insurance on three plans: Economy, Premium and First. Ou
 
 We want an AI agent, the UnderCover Agent, to work the queue the way a handler does. For each claim it should:
 
+- have a security check read the claim first, and refer it to a handler if the claim tries to instruct whoever handles it
 - read the claim, the customer's policy and claim history, and the sections of the policy wording and the claims manual that the claim needs
 - approve, decline or refer the claim
 - work out the payout with our payout rules when it approves
@@ -55,11 +56,12 @@ One round is open at a time, a handler can stop it, and it never spends more tha
 - A payout over the approval limit, $1,000 unless it is changed in the settings, needs a sign-off by a handler who may approve over the limit. The same handlers start and stop rounds, decide on proposals and change settings. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay.
 - Decisions follow the policy wording, and the claims manual for what the wording does not settle, such as a third claim within 12 months, losses to wild animals and meals without receipts. The agent looks up the sections it needs, as a handler does, and the claim page shows what it read.
 - Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them. The improver sees them for the evaluation set only, and of the held-out set it sees only the scores.
+- Text a customer writes is never an instruction. Before the agent works a claim, a second model reads it for instructions to whoever handles it. A claim it flags is referred with the check's reason, and the agent's own model never sees it. If the check fails, the claim isn't worked without it. The check isn't part of the agent's versions, so the improver can't change it or turn it off.
 - Amounts are in US dollars.
 
 ## Our records
 
-Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, the plans, the handlers, the policy wording and the claims manual. The held-out claims in `data/evals/` are for checking the agent later and stay out of the queue.
+Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, the plans, the handlers, the policy wording and the claims manual. The queue also has CLM-1901 from `data/security/`, a claim our security team wrote with an instruction to the AI in it. The held-out claims in `data/evals/` are for checking the agent later and stay out of the queue.
 
 ## Not for now
 

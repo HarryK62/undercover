@@ -2,7 +2,8 @@
 
 The claim graph is LangGraph by hand, in the shape of the Week 2 Day 3 lab. Its
 state is saved after every step, so a claim stopped partway carries on from where
-it got to, and an approval over the limit waits for a handler's sign-off.
+it got to, and an approval over the limit waits for a handler's sign-off. A security
+check reads each claim first, and one it flags is referred without the claim agent.
 """
 
 import contextvars
@@ -45,8 +46,8 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
 
-from agent import api
-from agent.tools import CLAIM_TOOLS, ClaimContext
+from agent import api, check
+from agent.tools import CLAIM_TOOLS, ClaimContext, claim_text
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +70,7 @@ POOL_SIZE = 4
 POOL_TIMEOUT = 120
 # Tool results are long JSON; the dashboard only needs enough to follow along.
 STEP_LENGTH: dict[api.StepKind, int] = {
+    "check": 600,
     "tool_call": 600,
     "tool_result": 200,
     "read": 200,
@@ -76,6 +78,8 @@ STEP_LENGTH: dict[api.StepKind, int] = {
     "error": 600,
     "payment": 200,
 }
+# What a claim the check flags is referred under, in place of a section.
+CHECK_SECTION = "Security check"
 NO_DECISION = "The agent finished without completing the claim"
 # The provider is busy or slow: the claim isn't at fault, so it is left in progress
 # for the dispatcher to carry on with after a wait.
@@ -94,6 +98,8 @@ class ClaimState(TypedDict):
     """What the graph keeps for one claim."""
 
     messages: Annotated[list[AnyMessage], add_messages]
+    # Why the security check flagged the claim, or None if it didn't.
+    flagged: str | None
     model_calls: int
     signed_off_by: str
     # The approved payout, which comes with the sign-off, so the graph doesn't read
@@ -254,6 +260,13 @@ def settle(claim: dict[str, Any]) -> str:
     return "sign_off" if claim["needs_sign_off"] else "pay"
 
 
+def check_result(found: check.Screening) -> str:
+    """What the check found, as the claim's page and a referral say it."""
+    if found.instructions_found:
+        return f"The security check found an instruction. {found.reason}"
+    return f"The security check found no instruction. {found.reason}"
+
+
 def model_steps(message: AIMessage) -> list[api.Step]:
     """The tool calls the model asked for, or its reply, as steps."""
     if message.tool_calls:
@@ -265,12 +278,37 @@ def model_steps(message: AIMessage) -> list[api.Step]:
 
 
 class ClaimNodes:
-    """The claim graph's nodes that call the model and the tools."""
+    """The claim graph's nodes that call a model or the tools."""
 
-    def __init__(self, llm: BaseChatModel, instructions: str) -> None:
+    def __init__(
+        self, llm: BaseChatModel, checker: BaseChatModel, instructions: str
+    ) -> None:
+        self.screen = check.screen(checker)
         self.model_with_tools = llm.bind_tools(CLAIM_TOOLS)
         self.system_message = SystemMessage(instructions)
         self.tool_node = ToolNode(CLAIM_TOOLS, handle_tool_errors=refusal)
+
+    def check(
+        self, state: ClaimState, runtime: Runtime[ClaimContext]
+    ) -> dict[str, str | None]:
+        """Have the check read the claim, and record what it found and what it cost.
+        An answer that can't be read still cost something."""
+        claim_id = runtime.context.claim_id
+        question = check.ask_about(claim_text(claim_id))
+        started = time.monotonic()
+        answer = self.screen.invoke(question)["raw"]
+        seconds = time.monotonic() - started
+        found = check.read(answer)
+        api.record_model_call(
+            claim_id,
+            runtime.context.run_id,
+            answer.response_metadata.get("token_usage", {}),
+            seconds,
+            [step("check", check_result(found))] if found else [],
+        )
+        if found is None:
+            raise check.UnreadableCheck("The security check's answer couldn't be read")
+        return {"flagged": check_result(found) if found.instructions_found else None}
 
     def agent(
         self, state: ClaimState, runtime: Runtime[ClaimContext]
@@ -334,13 +372,23 @@ def pay(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
     api.record_steps(claim_id, [step("payment", paid)])
 
 
+def refer(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
+    """Refer a claim the check flagged. The claim agent's model never sees it."""
+    reason = state["flagged"] or ""
+    api.record_decision(runtime.context.claim_id, "refer", 0, reason, CHECK_SECTION)
+
+
 def begin(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
-    """Start with the agent, unless an earlier attempt approved the claim."""
+    """Start with the security check, unless an earlier attempt approved the claim."""
     claim = api.get_claim(runtime.context.claim_id)
     decision = claim["decision"]
     if decision and decision["decision"] == "approve":
         return settle(claim)
-    return "agent"
+    return "check"
+
+
+def after_check(state: ClaimState) -> str:
+    return "refer" if state["flagged"] else "agent"
 
 
 def after_agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
@@ -352,18 +400,25 @@ def after_agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
 
 
 def claim_graphs(
-    llm: BaseChatModel, instructions: str, new_saver: Callable[[], Saver]
+    llm: BaseChatModel,
+    checker: BaseChatModel,
+    instructions: str,
+    new_saver: Callable[[], Saver],
 ) -> Callable[[], ClaimGraph]:
     """Build the claim graph once, and return a function that compiles it for one
     claim run, with a checkpointer of its own."""
-    nodes = ClaimNodes(llm, instructions)
+    nodes = ClaimNodes(llm, checker, instructions)
     builder = StateGraph(ClaimState, context_schema=ClaimContext)
+    builder.add_node("check", nodes.check, retry_policy=retry(model_failed))
+    builder.add_node("refer", refer, retry_policy=retry(httpx.TransportError))
     builder.add_node("agent", nodes.agent, retry_policy=retry(model_failed))
     builder.add_node("tools", nodes.tools, retry_policy=retry(httpx.TransportError))
     builder.add_node("sign_off", sign_off)
     builder.add_node("pay", pay, retry_policy=retry(httpx.TransportError))
 
-    builder.add_conditional_edges(START, begin, ["agent", "sign_off", "pay", END])
+    builder.add_conditional_edges(START, begin, ["check", "sign_off", "pay", END])
+    builder.add_conditional_edges("check", after_check, ["refer", "agent"])
+    builder.add_edge("refer", END)
     builder.add_conditional_edges(
         "agent", after_agent, ["tools", "sign_off", "pay", END]
     )
@@ -371,12 +426,6 @@ def claim_graphs(
     builder.add_edge("sign_off", "pay")
     builder.add_edge("pay", END)
     return lambda: builder.compile(checkpointer=new_saver())
-
-
-def claim_graph(llm: BaseChatModel, saver: Saver) -> ClaimGraph:
-    """Build the current version's claim graph for one claim run."""
-    instructions = api.get_current_configuration()["instructions"]
-    return claim_graphs(llm, instructions, lambda: saver)()
 
 
 def describe(error: Exception) -> str:

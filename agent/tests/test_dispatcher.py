@@ -9,7 +9,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent import __main__ as cli
 from agent import api, dispatcher, harness
 from agent.dispatcher import dispatch
-from agent.tests.stubs import calls, decision, timeouts
+from agent.tests.stubs import calls, checker, claim_graph, decision, timeouts
 
 
 def no_graph() -> Any:
@@ -29,7 +29,7 @@ def swarm(monkeypatch, saver=None, **models):
     def work(claim_id, _, run_id):
         queue = models.get(claim_id.replace("-", "_"))
         llm = queue.pop(0) if queue else declines()
-        return real_work(claim_id, harness.claim_graph(llm, saver), run_id)
+        return real_work(claim_id, claim_graph(llm, saver), run_id)
 
     monkeypatch.setattr(dispatcher, "work_claim", work)
     return no_graph
@@ -62,7 +62,7 @@ def test_a_dispatch_works_every_claim_oldest_first(api_client, monkeypatch):
         claim(api_client, claim_id)["submitted_on"]
         for claim_id in api.list_run_claims(run_id)
     ]
-    assert len(submitted) == 25
+    assert len(submitted) == 26
     assert submitted == sorted(submitted)
 
 
@@ -211,7 +211,10 @@ def test_cli_works_the_claims_named(api_client, monkeypatch):
     claim_llm = calls(
         decision("decline", 0), "Declined.", decision("decline", 0), reply="Declined."
     )
-    monkeypatch.setattr(cli, "model", lambda used: claim_llm)
+    check = api.get_check_setup()
+    monkeypatch.setattr(
+        cli, "model", lambda used: checker() if used == check else claim_llm
+    )
     cli.main(["CLM-1005", "CLM-1006"])
     worked = statuses(api_client)
     assert [k for k, v in worked.items() if v == "decided"] == ["CLM-1005", "CLM-1006"]

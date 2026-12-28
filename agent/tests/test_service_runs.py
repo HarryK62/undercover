@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import api, harness, service
-from agent.tests.stubs import StubModel, calls, decision
+from agent.tests.stubs import StubModel, calls, checker, claim_graph, decision
 from backend import agent_service
 from backend.tests import tokens
 from backend.tests.test_configuration import add_version
@@ -96,7 +96,7 @@ def test_a_sign_off_is_paid_during_a_dispatch(
 ):
     saver = InMemorySaver()
     llm = calls(decision("approve", 3750), reply="Waiting.")
-    graph = harness.claim_graph(llm, saver)
+    graph = claim_graph(llm, saver)
     harness.work_claim("CLM-1003", graph, None)
     monkeypatch.setattr(service, "graphs", lambda version=None: lambda: graph)
     monkeypatch.setattr(agent_service, "resume_claim", service.carry_on_with)
@@ -182,6 +182,8 @@ def test_a_run_uses_the_version_it_recorded(api_client, agent, monkeypatch):
             return super()._generate(messages, *args, **kwargs)
 
     def model(used):
+        if used == api.get_check_setup():
+            return checker()
         message = AIMessage(content="No decision.")
         return Listening(messages=itertools.repeat(message))
 

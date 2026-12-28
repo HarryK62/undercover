@@ -68,13 +68,18 @@ class ClaimContext:
     run_id: int | None
 
 
-@tool
-def get_claim(runtime: ToolRuntime[ClaimContext]) -> str:
-    """Get your claim in full: story, items, documents and any decision recorded."""
-    claim = api.get_claim(runtime.context.claim_id)
+def claim_text(claim_id: str) -> str:
+    """A claim as the claim agent reads it, which is also what the check reads."""
+    claim = api.get_claim(claim_id)
     # The model works a copy as it would the claim, so it isn't told which it has.
     del claim["evaluation_id"]
     return json.dumps(claim)
+
+
+@tool
+def get_claim(runtime: ToolRuntime[ClaimContext]) -> str:
+    """Get your claim in full: story, items, documents and any decision recorded."""
+    return claim_text(runtime.context.claim_id)
 
 
 @tool

@@ -15,7 +15,9 @@ KEY = "UNDERCOVER_API_KEY"
 
 DecisionKind = Literal["approve", "decline", "refer"]
 DocumentName = Literal["wording", "manual"]
-StepKind = Literal["tool_call", "tool_result", "read", "reply", "error", "payment"]
+StepKind = Literal[
+    "check", "tool_call", "tool_result", "read", "reply", "error", "payment"
+]
 
 
 class Step(TypedDict):
@@ -90,6 +92,10 @@ def read_section(document: DocumentName, number: str) -> dict[str, Any]:
 
 def get_current_configuration() -> dict[str, Any]:
     return call("GET", "/configuration/current")
+
+
+def get_check_setup() -> dict[str, Any]:
+    return call("GET", "/configuration/check")
 
 
 def get_configuration(version: int) -> dict[str, Any]:

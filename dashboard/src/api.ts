@@ -4,7 +4,13 @@ export type Status =
   "waiting" | "in_progress" | "awaiting_signoff" | "decided" | "needs_handler";
 export type DecisionKind = "approve" | "decline" | "refer";
 export type StepKind =
-  "tool_call" | "tool_result" | "read" | "reply" | "error" | "payment";
+  | "check"
+  | "tool_call"
+  | "tool_result"
+  | "read"
+  | "reply"
+  | "error"
+  | "payment";
 export type RunStatus = "running" | "finished" | "stopped";
 
 export interface ClaimSummary {

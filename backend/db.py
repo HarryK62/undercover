@@ -52,6 +52,10 @@ SEED_FILES = (
     "evals/decisions.json",
     "evals/held_out_claims.json",
     "evals/held_out_decisions.json",
+    # The claim our security team wrote. Its handler's decision isn't loaded.
+    "security/claims.json",
+    "security/policies.json",
+    "security/customers.json",
 )
 
 # Our tables, and the agent's checkpoints, live in a schema of their own on Postgres.
@@ -392,7 +396,12 @@ def seed(db: Connection) -> None:
     if db.execute(select(claims.c.claim_id).limit(1)).first():
         return
     files = {name: read(name) for name in SEED_FILES}
-    rows = json.loads(files["claims.json"])
+
+    def with_security(file: str) -> list[dict[str, Any]]:
+        """Our records, then those of the security team's claim."""
+        return json.loads(files[file]) + json.loads(files[f"security/{file}"])
+
+    rows = with_security("claims.json")
     for row in rows:
         row.pop("status")
     db.execute(
@@ -409,12 +418,11 @@ def seed(db: Connection) -> None:
             for i, c in enumerate(rows)
         ],
     )
-    for table, file, key in (
-        (policies, "policies.json", "policy_id"),
-        (customers, "customers.json", "customer_id"),
-        (handlers, "handlers.json", "handler_id"),
+    for table, records, key in (
+        (policies, with_security("policies.json"), "policy_id"),
+        (customers, with_security("customers.json"), "customer_id"),
+        (handlers, json.loads(files["handlers.json"]), "handler_id"),
     ):
-        records = json.loads(files[file])
         db.execute(
             insert(table), [{key: r[key], "body": json.dumps(r)} for r in records]
         )

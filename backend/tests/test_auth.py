@@ -42,6 +42,7 @@ ACCESS = {
             "check_evaluations",
             "settle_round",
             "finish_round",
+            "get_check_setup",
         ),
         KEY,
     ),
@@ -156,7 +157,7 @@ def test_with_no_key_set_only_handlers_get_in(stranger, monkeypatch, unset):
         monkeypatch.delenv("UNDERCOVER_API_KEY")
     else:
         monkeypatch.setenv("UNDERCOVER_API_KEY", unset)
-    assert len(stranger.get("/api/claims", headers=DANA).json()) == 25
+    assert len(stranger.get("/api/claims", headers=DANA).json()) == 26
     assert stranger.get("/api/claims/CLM-1001", headers=DANA).status_code == 200
     for key in ({}, {"X-API-Key": ""}, AGENT):
         assert stranger.get("/api/documents", headers=key).status_code == 401

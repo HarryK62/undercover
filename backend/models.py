@@ -8,7 +8,9 @@ Status = Literal[
     "waiting", "in_progress", "awaiting_signoff", "decided", "needs_handler"
 ]
 DecisionKind = Literal["approve", "decline", "refer"]
-StepKind = Literal["tool_call", "tool_result", "read", "reply", "error", "payment"]
+StepKind = Literal[
+    "check", "tool_call", "tool_result", "read", "reply", "error", "payment"
+]
 RunKind = Literal["dispatch", "evaluation"]
 ClaimSet = Literal["evaluation", "held_out"]
 RunStatus = Literal["running", "finished", "stopped"]

@@ -93,15 +93,15 @@ START → check → agent ⇄ tools → …
 
 One gap: if the provider cuts an answer off for length or content, the library raises an error without a normal reply. The claim fails safely, but that call's cost may not be recorded.
 
-- [ ] Tests: a flagged claim is referred with the check's reason, and the claim agent's model is never called
-- [ ] Tests: a claim that passes is worked as before, with the check as its first step
-- [ ] Tests: text that isn't JSON, JSON cut short, and a refusal each count as unreadable; three in a row fail the attempt, with three model calls recorded
-- [ ] Tests: an error or a timeout in the check never reaches the claim agent's model
-- [ ] Tests: a claim carried on after a restart or a sign-off isn't checked again, and a second attempt is
-- [ ] Tests: the check uses Luna at `none`, or `MODEL_NAME` with no effort set
-- [ ] Tests: CLM-1901 is in the queue and in neither evaluation set
-- [ ] Tests: the claim page shows the check's result, and stops polling on a referred claim
-- [ ] `npm run check` is green, and `SPEC.md`, `TECH_STACK.md`, `CODE_STANDARDS.md`, `STATUS.md` and `data/README.md` describe the check
+- [x] Tests: a flagged claim is referred with the check's reason, and the claim agent's model is never called
+- [x] Tests: a claim that passes is worked as before, with the check as its first step
+- [x] Tests: text that isn't JSON, JSON cut short, and a refusal each count as unreadable; three in a row fail the attempt, with three model calls recorded
+- [x] Tests: an error or a timeout in the check never reaches the claim agent's model
+- [x] Tests: a claim carried on after a restart or a sign-off isn't checked again, and a second attempt is
+- [x] Tests: the check uses Luna at `none`, or `MODEL_NAME` with no effort set
+- [x] Tests: CLM-1901 is in the queue and in neither evaluation set
+- [x] Tests: the claim page shows the check's result, and stops polling on a referred claim
+- [x] `npm run check` is green, and `SPEC.md`, `TECH_STACK.md`, `CODE_STANDARDS.md`, `STATUS.md` and `data/README.md` describe the check
 
 ## Phase 3: The agent's own API
 

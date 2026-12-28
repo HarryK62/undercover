@@ -12,7 +12,7 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import api, harness, improver, improver_api, service
-from agent.tests.stubs import StubModel, calls
+from agent.tests.stubs import StubModel, calls, claim_graph
 from agent.tests.test_service_runs import wait_for
 from backend import agent_service
 from backend.tests.evaluations import work
@@ -306,7 +306,7 @@ def test_a_round_stopped_as_it_works_starts_no_more_claims(desk, monkeypatch):
             return super()._generate(messages, *args, **kwargs)
 
     llm = Stopping(messages=itertools.repeat(AIMessage("I'll decide it.")))
-    graph = harness.claim_graph(llm, InMemorySaver())
+    graph = claim_graph(llm, InMemorySaver())
     monkeypatch.setattr(service, "graphs", lambda version=None: lambda: graph)
     monkeypatch.setattr(service, "dispatch", harness_dispatch)
     desk.start()

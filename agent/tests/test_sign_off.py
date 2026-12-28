@@ -7,7 +7,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import api, harness, service
 from agent.dispatcher import dispatch
-from agent.tests.stubs import calls, decision
+from agent.tests.stubs import calls, checker, claim_graph, decision
 from backend import agent_service, main
 from backend.tests.tokens import signed_in
 
@@ -32,7 +32,7 @@ def payments(client, claim_id="CLM-1003"):
 
 def held(saver, claim_id="CLM-1003", payout=3750):
     """Work a claim the stub approves over the limit, so it waits for sign-off."""
-    graph = harness.claim_graph(
+    graph = claim_graph(
         calls(decision("approve", payout), reply="Approved; waiting."), saver
     )
     return graph, harness.work_claim(claim_id, graph, None).line
@@ -95,7 +95,7 @@ def test_a_sign_off_while_the_agent_is_away_is_paid_by_the_next_dispatch(
     assert claim(api_client)["status"] == "in_progress"
 
     never = calls(reply="Never asked.")
-    graphs = harness.claim_graphs(never, "Instructions.", lambda: saver)
+    graphs = harness.claim_graphs(never, checker(), "Instructions.", lambda: saver)
     assert dispatch(graphs, agents=1, run_id=None, claims=["CLM-1003"])
     paid = claim(api_client)
     assert (paid["status"], paid["payment"]["signed_off_by"]) == ("decided", "HND-01")
@@ -112,15 +112,13 @@ def test_a_claim_left_for_a_handler_is_paid_once_signed_off(api_client, monkeypa
     monkeypatch.setattr(api, "pay_claim", unreachable)
     saver = InMemorySaver()
     for _ in range(2):
-        graph = harness.claim_graph(
-            calls(decision("approve", 300), reply="Approved."), saver
-        )
+        graph = claim_graph(calls(decision("approve", 300), reply="Approved."), saver)
         harness.work_claim("CLM-1001", graph, None)
     assert claim(api_client, "CLM-1001")["status"] == "needs_handler"
     monkeypatch.setattr(api, "pay_claim", real_pay)
 
     never = calls(reply="Never asked.")
-    through_the_service(monkeypatch, harness.claim_graph(never, saver))
+    through_the_service(monkeypatch, claim_graph(never, saver))
     sign_off(api_client, "CLM-1001", "HND-03")
     paid = claim(api_client, "CLM-1001")
     assert paid["status"] == "decided"
@@ -165,7 +163,7 @@ def test_the_service_answers_at_once(api_client, monkeypatch):
 
 def test_the_service_skips_a_claim_not_in_progress(api_client, monkeypatch):
     never = calls(reply="Never asked.")
-    graph = harness.claim_graph(never, InMemorySaver())
+    graph = claim_graph(never, InMemorySaver())
     monkeypatch.setattr(service, "graphs", lambda: lambda: graph)
     service.carry_on_with("CLM-1001")
     assert claim(api_client, "CLM-1001")["status"] == "waiting"
@@ -218,22 +216,23 @@ def test_the_service_builds_each_versions_graph_once(monkeypatch, nothing_built)
     }
     built = []
 
-    def build(llm, instructions, savers):
-        built.append((llm, instructions, savers))
+    def build(llm, check, instructions, savers):
+        built.append((llm, check, instructions, savers))
         return lambda: instructions
 
     monkeypatch.setattr(api, "get_current_configuration", lambda: versions[1])
     monkeypatch.setattr(api, "get_configuration", versions.get)
+    monkeypatch.setattr(api, "get_check_setup", lambda: {"model": "the check's"})
     monkeypatch.setattr(service, "claim_graphs", build)
     assert service.graphs() is service.graphs(1) is service.graphs()
     assert service.graphs(2) is service.graphs(2)
     assert service.graphs(2)() == "Version 2."
-    assert [made[:2] for made in built] == [
-        ("model-1", "Version 1."),
-        ("model-2", "Version 2."),
+    assert [made[:3] for made in built] == [
+        ("model-1", "the check's", "Version 1."),
+        ("model-2", "the check's", "Version 2."),
     ]
     # One pool of connections for them all.
-    assert built[0][2] is built[1][2]
+    assert built[0][3] is built[1][3]
 
 
 def test_the_service_builds_its_graph_as_it_starts(api_client, monkeypatch):
@@ -259,7 +258,7 @@ def test_a_graph_that_fails_to_build_at_start_is_built_by_the_first_resume(
     graph, _ = held(InMemorySaver())
     builds = iter([OSError("Supabase is down"), graph])
 
-    def build(llm, instructions, savers):
+    def build(llm, check, instructions, savers):
         built = next(builds)
         if isinstance(built, Exception):
             raise built
@@ -328,7 +327,7 @@ def test_a_claim_stopped_in_pay_after_its_sign_off_is_paid_once(
 def test_a_claim_started_with_nothing_saved_is_worked_from_the_start(api_client):
     # As if stopped between start_claim and the graph's first checkpoint.
     api_client.post("/api/claims/CLM-1001/start")
-    graph = harness.claim_graph(
+    graph = claim_graph(
         calls(decision("decline", 0), reply="Declined."), InMemorySaver()
     )
     line = harness.work_claim("CLM-1001", graph, None).line
@@ -347,14 +346,12 @@ def test_a_claim_left_for_a_handler_with_steps_saved_is_paid_once(
     monkeypatch.setattr(api, "pay_claim", unreachable)
     saver = InMemorySaver()
     for _ in range(2):
-        graph = harness.claim_graph(
-            calls(decision("approve", 300), reply="Approved."), saver
-        )
+        graph = claim_graph(calls(decision("approve", 300), reply="Approved."), saver)
         harness.work_claim("CLM-1001", graph, None)
     monkeypatch.setattr(api, "pay_claim", real_pay)
     sign_off(api_client, "CLM-1001", "HND-03")
     never = calls(reply="Never asked.")
-    graph = harness.claim_graph(never, saver)
+    graph = claim_graph(never, saver)
     read = api.get_claim("CLM-1001")
     stop_once_paid(monkeypatch)
     with pytest.raises(KeyboardInterrupt):

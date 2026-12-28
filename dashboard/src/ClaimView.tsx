@@ -200,8 +200,8 @@ function ClaimDetails({ claim }: Readonly<{ claim: Claim }>) {
 
 export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
   const claimPath = `/api/claims/${claimId}`;
-  // Once the agent has replied and the claim has left the queue, nothing
-  // changes without a handler, so polling stops.
+  // Once the agent has replied, or the check has flagged the claim, and the claim
+  // has left the queue, nothing changes without a handler, so polling stops.
   const [finished, setFinished] = useState(false);
   const [paying, setPaying] = useState(false);
   const pollMs = pollEvery(finished, paying);
@@ -213,7 +213,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
   const nowFinished =
     claim !== null &&
     !["waiting", "in_progress"].includes(claim.status) &&
-    ["reply", "error", "payment"].includes(steps?.at(-1)?.kind ?? "");
+    ["check", "reply", "error", "payment"].includes(steps?.at(-1)?.kind ?? "");
   if (nowFinished !== finished) setFinished(nowFinished);
   const nowPaying = claim?.sign_off != null && claim.payment === null;
   if (nowPaying !== paying) setPaying(nowPaying);

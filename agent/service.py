@@ -101,7 +101,12 @@ def graphs(version: int | None = None) -> Callable[[], ClaimGraph]:
             if version
             else api.get_current_configuration()
         )
-        made = claim_graphs(model(used), used["instructions"], shared_savers())
+        made = claim_graphs(
+            model(used),
+            model(api.get_check_setup()),
+            used["instructions"],
+            shared_savers(),
+        )
         built[used["version"]] = made
         return made
 

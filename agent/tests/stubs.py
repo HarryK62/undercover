@@ -1,10 +1,16 @@
 """Stub models and scripts for the agent's tests. Tests never call a model."""
 
+import itertools
+import json
 from typing import Any
 
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
+from langchain_core.runnables import RunnableLambda
 from pydantic import Field
+
+from agent import api
+from agent.harness import claim_graphs
 
 
 class StubModel(GenericFakeChatModel):
@@ -20,6 +26,12 @@ class StubModel(GenericFakeChatModel):
 
     def bind_tools(self, tools, **kwargs):
         return self
+
+    def with_structured_output(self, schema, **kwargs):
+        def answer(messages: Any) -> dict[str, Any]:
+            return {"raw": self.invoke(messages)}
+
+        return RunnableLambda(answer)
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         self.seen.append(messages[-1].text)
@@ -56,6 +68,31 @@ def calls(*tool_calls, reply, failures=(), cost=0.0):
             "token_usage": {"prompt_tokens": 100, "completion_tokens": 10, "cost": cost}
         }
     return StubModel(messages=iter(messages), failures=failures)
+
+
+def answered(text, cost=0.0):
+    """A model's message, with its usage as OpenRouter reports it."""
+    usage = {"prompt_tokens": 100, "completion_tokens": 10, "cost": cost}
+    return AIMessage(content=text, response_metadata={"token_usage": usage})
+
+
+def screening(reason=None, cost=0.0):
+    """The security check's answer: why it flags a claim, or that it's fine."""
+    found = {"reason": reason or "Fine.", "instructions_found": reason is not None}
+    return answered(json.dumps(found), cost)
+
+
+def checker(*answers, failures=()):
+    """A stub for the security check's model. It passes every claim unless it is given
+    answers."""
+    messages = iter(answers) if answers else itertools.repeat(screening())
+    return StubModel(messages=messages, failures=list(failures))
+
+
+def claim_graph(llm, saver, check=None):
+    """The current version's claim graph for one claim run, on stub models."""
+    instructions = api.get_current_configuration()["instructions"]
+    return claim_graphs(llm, check or checker(), instructions, lambda: saver)()
 
 
 def decision(kind, payout):

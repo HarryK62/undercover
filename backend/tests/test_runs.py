@@ -54,7 +54,7 @@ def test_a_dispatch_takes_the_claims_waiting_and_in_progress(client):
     decide(client, "CLM-1003", "decline", 0)
     run = dispatch(client).json()
     claims = client.get(f"/api/runs/{run['run_id']}/claims").json()
-    assert len(claims) == 24
+    assert len(claims) == 25
     assert "CLM-1002" in claims
     assert "CLM-1003" not in claims
     shown = latest(client)
@@ -79,7 +79,7 @@ def test_the_summary_is_built_from_the_records(client):
     assert shown["status"] == "finished"
     assert shown["finished_at"] >= shown["started_at"]
     summary = shown["summary"]
-    assert len(summary.pop("waiting")) == 19
+    assert len(summary.pop("waiting")) == 20
     assert summary == {
         "approved": 2,
         "declined": 1,

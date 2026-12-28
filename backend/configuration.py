@@ -56,6 +56,15 @@ def improver_setup() -> Setup:
     return Setup(model="openai/gpt-6-luna", reasoning_effort="medium")
 
 
+def check_setup() -> Setup:
+    """What the security check runs on. It is no part of a version, so the improver
+    can't change it."""
+    name = model_from_environment()
+    if name:
+        return Setup(model=name, reasoning_effort="default")
+    return Setup(model="openai/gpt-6-luna", reasoning_effort="none")
+
+
 def as_used(row: RowMapping) -> Configuration:
     """A version with the model it is run on."""
     name = model_from_environment()

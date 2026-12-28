@@ -4,7 +4,7 @@ settings."""
 from fastapi import APIRouter
 
 from backend import configuration, db, runs, settings
-from backend.auth import AGENT_OR_HANDLER, HANDLER, Senior
+from backend.auth import AGENT, AGENT_OR_HANDLER, HANDLER, Senior
 from backend.models import (
     Averages,
     Configuration,
@@ -12,6 +12,7 @@ from backend.models import (
     RecipeDiff,
     Settings,
     SettingsView,
+    Setup,
     Version,
     VersionDiff,
 )
@@ -29,6 +30,12 @@ router = APIRouter(prefix="/api")
 def get_current_configuration(database: Read) -> Configuration:
     """Get the version of the claim agent that dispatches and evaluations use."""
     return configuration.current(database)
+
+
+@router.get("/configuration/check", operation_id="get_check_setup", dependencies=AGENT)
+def get_check_setup() -> Setup:
+    """Get the model the security check runs on."""
+    return configuration.check_setup()
 
 
 @router.get(

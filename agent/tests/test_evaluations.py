@@ -7,7 +7,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import api, harness, service, tools
 from agent.dispatcher import dispatch
-from agent.tests.stubs import calls, decision
+from agent.tests.stubs import calls, claim_graph, decision
 from agent.tests.test_service_runs import wait_for
 
 
@@ -27,7 +27,7 @@ def ended(client):
 def answers(saver, *models):
     """Give each claim run the next stub model in turn."""
     queue = list(models)
-    return lambda: harness.claim_graph(queue.pop(0), saver)
+    return lambda: claim_graph(queue.pop(0), saver)
 
 
 def saved(saver):
@@ -70,14 +70,14 @@ def test_an_evaluation_from_start_to_scoreboard(api_client, monkeypatch):
     # A dispatch afterwards works the queue and no copies.
     run_id = api.create_run("dispatch", None, False, 3)["run_id"]
     queue = api.list_run_claims(run_id)
-    assert len(queue) == 25
+    assert len(queue) == 26
     assert not any(claim.startswith("EV") for claim in queue)
 
 
 def test_a_claim_in_the_queue_keeps_its_saved_progress(api_client):
     saver = InMemorySaver()
     llm = calls(decision("approve", 3750), reply="Waiting.")
-    harness.work_claim("CLM-1003", harness.claim_graph(llm, saver), None)
+    harness.work_claim("CLM-1003", claim_graph(llm, saver), None)
     assert saved(saver)
 
 
@@ -121,7 +121,7 @@ def test_the_agent_isnt_told_it_has_a_copy(api_client):
     saver = InMemorySaver()
     llm = calls(("get_claim", {}), decision("decline", 0), reply="Declined.")
     api.create_run("evaluation", "evaluation", True, 1)
-    harness.work_claim("EV1-CLM-1015", harness.claim_graph(llm, saver), 1)
+    harness.work_claim("EV1-CLM-1015", claim_graph(llm, saver), 1)
     assert "EV1-CLM-1015" in llm.seen[1]
     assert "evaluation" not in llm.seen[1]
 

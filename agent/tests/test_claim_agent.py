@@ -12,13 +12,13 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
 
 from agent import api, harness, tools
-from agent.tests.stubs import StubModel, calls, decision, timeouts
+from agent.tests.stubs import StubModel, calls, claim_graph, decision, timeouts
 from backend import db
 from backend.tests.tokens import DANA
 
 
 def work(llm, claim_id="CLM-1001", saver=None):
-    graph = harness.claim_graph(llm, saver or InMemorySaver())
+    graph = claim_graph(llm, saver or InMemorySaver())
     return harness.work_claim(claim_id, graph, None).line
 
 
@@ -27,7 +27,9 @@ def claim(client, claim_id="CLM-1001"):
 
 
 def steps(client, claim_id="CLM-1001"):
-    return client.get(f"/api/claims/{claim_id}/steps").json()
+    """What the claim agent did, after the security check."""
+    every = client.get(f"/api/claims/{claim_id}/steps").json()
+    return [s for s in every if s["kind"] != "check"]
 
 
 def test_a_claim_is_declined(api_client):
@@ -390,7 +392,8 @@ def recorded(table):
 def test_each_model_call_is_recorded_with_its_cost(api_client):
     llm = calls(("get_claim", {}), decision("decline", 0), reply="Declined.", cost=0.02)
     work(llm)
-    made = recorded(db.model_calls)
+    checked, *made = recorded(db.model_calls)
+    assert checked["cost"] == 0
     assert [(c["cost"], c["input_tokens"], c["output_tokens"]) for c in made] == [
         (0.02, 100, 10)
     ] * 3
@@ -401,7 +404,8 @@ def test_a_failed_attempt_counts_towards_the_cost(api_client):
     work(calls(("get_claim", {}), reply="All done.", cost=0.02))
     assert claim(api_client)["status"] == "waiting"
     work(calls(decision("decline", 0), reply="Declined.", cost=0.02))
-    assert len(recorded(db.model_calls)) == 4
+    # Two for each attempt, and its check.
+    assert len(recorded(db.model_calls)) == 6
     assert len(recorded(db.work_periods)) == 2
 
 
@@ -419,7 +423,7 @@ def test_the_time_on_a_claim_leaves_out_the_wait_for_a_sign_off(
     work(calls(decision("approve", 1250), reply="Waiting."), saver=saver)
     clock[0] += timedelta(hours=1)
     api_client.post("/api/claims/CLM-1001/sign-off", headers=DANA)
-    graph = harness.claim_graph(calls(reply="Never asked."), saver)
+    graph = claim_graph(calls(reply="Never asked."), saver)
     harness.continue_claim("CLM-1001", graph)
     assert claim(api_client)["payment"]["amount"] == 1250.0
     assert [p["seconds"] for p in recorded(db.work_periods)] == [5.0, 5.0]
@@ -447,7 +451,8 @@ def test_a_turn_with_two_tools_sends_one_call_for_each_kind_of_record(
     rest = calls(decision("decline", 0), reply="Declined.")
     llm = StubModel(messages=iter([both, *rest.messages]))
     work(llm)
-    assert sent[:2] == ["record_model_call", "record_steps"]
-    assert sent.count("record_model_call") == 3
+    # The first is the check's.
+    assert sent[1:3] == ["record_model_call", "record_steps"]
+    assert sent.count("record_model_call") == 4
     kinds = [s["kind"] for s in steps(api_client)]
     assert kinds[:4] == ["tool_call", "tool_call", "tool_result", "tool_result"]

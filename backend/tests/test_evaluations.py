@@ -51,7 +51,7 @@ def test_an_evaluation_works_copies_and_leaves_the_queue(
     finish(client, run_id)
     next_run = dispatch(client).json()["run_id"]
     queue = client.get(f"/api/runs/{next_run}/claims").json()
-    assert len(queue) == 25
+    assert len(queue) == 26
     assert set(queue).isdisjoint(copies)
 
 
