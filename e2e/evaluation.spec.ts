@@ -66,7 +66,7 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
       data: {
         decision,
         payout,
-        reason: "The reason.",
+        reason: claim === "CLM-1007" ? "The judge fails." : "The reason.",
         policy_section: "5. Baggage and Personal Effects",
       },
     });
@@ -83,6 +83,8 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
   for (const measure of ["60%", "40%", "$2,090.00", "$0.0030", "12.0 s"]) {
     await expect(row).toContainText(measure);
   }
+  // Two graded 1.85, two never decided and one the judge failed on.
+  await expect(row).toContainText("0.93");
 
   await row.getByRole("link", { name }).click();
   const wrong = page.getByRole("row").filter({ hasText: "CLM-1015" });
@@ -90,6 +92,12 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
   await expect(
     page.getByRole("row").filter({ hasText: "CLM-1021" }),
   ).toContainText("Miss: payout $40.00 out");
+  await expect(wrong).toContainText("C 1.85");
+  await expect(wrong).toContainText("Same grounds: yes");
+  await expect(wrong).toContainText("Same section: no");
+  await expect(
+    page.getByRole("row").filter({ hasText: "CLM-1007" }),
+  ).toContainText("Not graded");
 
   await wrong.getByRole("link").click();
   await expect(page.getByText("nobody signs it off")).toBeVisible();

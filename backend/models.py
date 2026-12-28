@@ -317,6 +317,19 @@ class Dispatch(Run):
     cost: float
 
 
+Letter = Literal["F", "C", "B", "A"]
+
+
+class Grade(BaseModel):
+    """How well the agent explained a decision, against the handler's reason: a score
+    from 0 for F to 3 for A, and how likely it gave the same grounds and section."""
+
+    score: float
+    letter: Letter
+    same_grounds: float
+    same_section: float
+
+
 class Scores(BaseModel):
     """An evaluation's measures, from our team's labs."""
 
@@ -324,6 +337,9 @@ class Scores(BaseModel):
     accuracy: float
     cost_of_mistakes: float
     straight_through: float
+    # The average of the claims the judge graded, or None if it graded none.
+    grade: float | None
+    graded: int
     cost_per_claim: float
     # From start to finish, which on Supabase is mostly waiting for the database.
     seconds_per_claim: float
@@ -333,6 +349,8 @@ class Scores(BaseModel):
 
 class EvaluationSummary(Run):
     claim_count: int
+    # Apart from the claim agent's cost.
+    judge_cost: float
     # None until the evaluation has ended.
     scores: Scores | None
 
@@ -352,6 +370,8 @@ class EvaluationClaim(BaseModel):
     # None while the agent may still decide the claim.
     right: bool | None
     mistake_cost: float | None
+    # None until the evaluation has finished, and for a claim not graded.
+    grade: Grade | None
     cost: float
     seconds: float
 
@@ -432,7 +452,7 @@ class AllowedModel(BaseModel):
 
 
 Share = Annotated[float, Field(ge=0, le=1)]
-Grade = Annotated[float, Field(ge=0, le=3)]
+Points = Annotated[float, Field(ge=0, le=3)]
 Growth = Annotated[float, Field(ge=0, le=10)]
 
 
@@ -442,13 +462,13 @@ class Settings(BaseModel):
 
     approval_limit: float = Field(gt=0, le=1_000_000)
     accuracy_floor: Share
-    grade_floor: Grade
+    grade_floor: Points
     accuracy_noise: Share
-    grade_noise: Grade
+    grade_noise: Points
     cost_noise: Share
     time_noise: Share
     accuracy_tolerance: Share
-    grade_tolerance: Grade
+    grade_tolerance: Points
     cost_tolerance: Growth
     time_tolerance: Growth
     round_limit: float = Field(gt=0, le=100)

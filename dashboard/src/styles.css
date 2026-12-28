@@ -626,3 +626,7 @@ fieldset {
 legend {
   margin-bottom: 0.5rem;
 }
+
+.grade {
+  white-space: nowrap;
+}

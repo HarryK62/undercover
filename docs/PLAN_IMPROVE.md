@@ -191,19 +191,19 @@ The tables and seeding for versions, recipes and settings; `data/improvement.jso
 - [x] With `MODEL_NAME` set, a test finds it the only model allowed, at `default` and a price of 0.
 - [x] End to end: change the spending limit through the confirmation dialog and see it after a reload; switch the theme, reload, and it stays.
 - [x] In the browser: the Configuration and Settings pages in light and dark mode, and Settings as Marcus, read only with the reason.
-- [ ] `npm run check` passes in a worktree without `.env`.
+- [x] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 3: the judge
 
 `backend/judge.py`, the handlers' reasons and references seeded from `data/evals/`, grading as part of `finish_run`, the average grade on the Scoreboard, and each claim's grade and two checks on an evaluation's page.
 
-- [ ] Tests: probabilities of 0.4 for C, 0.35 for B and 0.25 for A give the letter C with a score of 1.85, which rounding would call B.
-- [ ] Tests: an undecided claim gets F and 0 and the judge isn't called; a claim whose call fails shows as not graded, and the average of 3, 1 and one not graded is 2.
-- [ ] A test with 25 claims and a judge that never answers finishes within 20 seconds with every claim not graded. The deadline is shortened in the test and asserted as a constant.
-- [ ] A test finds the judge called with `server_url` from the environment, a 10 second timeout and `retries=None`, and no database connection or turn held during the calls.
-- [ ] Tests: the judge's cost is recorded apart from the claim agent's; with `MODEL_NAME` set the judge isn't called; `get_claim` on a copy holds no reason, reference or grade.
-- [ ] The judge's own check from the lab, once, live, for a fraction of a cent: the handler's reason on CLM-1001 gets a B or an A, and another claim's reason gets an F.
-- [ ] End to end: an evaluation played through the API with the judge's stand-in shows its average grade, a letter, both checks and a claim not graded.
+- [x] Tests: probabilities of 0.4 for C, 0.35 for B and 0.25 for A give the letter C with a score of 1.85, which rounding would call B.
+- [x] Tests: an undecided claim gets F and 0 and the judge isn't called; a claim whose call fails shows as not graded, and the average of 3, 1 and one not graded is 2.
+- [x] A test with 25 claims and a judge that never answers finishes within 20 seconds with every claim not graded. The deadline is shortened in the test and asserted as a constant.
+- [x] A test finds the judge called with `server_url` from the environment, a 10 second timeout and `retries=None`, and no database connection or turn held during the calls.
+- [x] Tests: the judge's cost is recorded apart from the claim agent's; with `MODEL_NAME` set the judge isn't called; `get_claim` on a copy holds no reason, reference or grade.
+- [x] The judge's own check from the lab, once, live, for a fraction of a cent: the handler's reason on CLM-1001 gets a B or an A, and another claim's reason gets an F.
+- [x] End to end: an evaluation played through the API with the judge's stand-in shows its average grade, a letter, both checks and a claim not graded.
 - [ ] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 4: the improver

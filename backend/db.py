@@ -107,6 +107,8 @@ handler_decisions = Table(
     Column("decision", Text, nullable=False),
     Column("payout", Float, nullable=False),
     Column("tiny", Boolean, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("reference", Text, nullable=False),
 )
 decisions = Table(
     "decisions",
@@ -202,6 +204,19 @@ runs = Table(
     Column("status", Text, nullable=False),
     Column("started_at", Text, nullable=False),
     Column("finished_at", Text),
+    # What the judge cost, apart from the claim agent.
+    Column("judge_cost", Float, nullable=False, default=0),
+)
+# The judge's grade for each claim of an evaluation, unless it couldn't grade it. The
+# checks are probabilities.
+grades = Table(
+    "grades",
+    metadata,
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), primary_key=True),
+    Column("score", Float, nullable=False),
+    Column("letter", Text, nullable=False),
+    Column("same_grounds", Float, nullable=False),
+    Column("same_section", Float, nullable=False),
 )
 # The claims a run works, in the order it works them.
 run_claims = Table(
@@ -384,6 +399,8 @@ def seed_answers(db: Connection, files: dict[str, str]) -> None:
                     "decision": answer["decision"],
                     "payout": answer["payout"],
                     "tiny": answer["tiny"],
+                    "reason": answer["reason"],
+                    "reference": answer["reference"],
                 }
                 for answer in json.loads(files[file])
             ],

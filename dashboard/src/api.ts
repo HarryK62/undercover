@@ -157,11 +157,22 @@ export interface Dispatch extends Run {
 
 export type ClaimSet = "evaluation" | "held_out";
 
+export interface Grade {
+  score: number;
+  letter: "F" | "C" | "B" | "A";
+  /** How likely the agent gave the handler's grounds, and named their section. */
+  same_grounds: number;
+  same_section: number;
+}
+
 export interface Scores {
   decision_accuracy: number;
   accuracy: number;
   cost_of_mistakes: number;
   straight_through: number;
+  /** The average of the claims the judge graded, or null if it graded none. */
+  grade: number | null;
+  graded: number;
   cost_per_claim: number;
   seconds_per_claim: number;
   model_seconds_per_claim: number;
@@ -171,6 +182,7 @@ export interface EvaluationSummary extends Run {
   claim_set: ClaimSet;
   tiny: boolean;
   claim_count: number;
+  judge_cost: number;
   scores: Scores | null;
 }
 
@@ -186,6 +198,7 @@ export interface EvaluationClaim {
   handler_payout: number;
   right: boolean | null;
   mistake_cost: number | null;
+  grade: Grade | null;
   cost: number;
   seconds: number;
 }

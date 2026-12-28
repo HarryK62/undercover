@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
 
 from backend import configuration, db, scoring
+from backend.judge import Explanation, Graded
 from backend.models import (
     Dispatch,
     DispatchClaim,
@@ -137,6 +138,45 @@ def end(database: Connection, status: str, run_id: int | None = None) -> int:
     ).rowcount
 
 
+def to_grade(database: Connection, run_id: int) -> list[Explanation]:
+    """An evaluation's claims for the judge, or none for a dispatch."""
+    c, d, h = db.claims, db.decisions, db.handler_decisions
+    rows = database.execute(
+        select(
+            c.c.claim_id,
+            d.c.decision,
+            d.c.reason,
+            d.c.policy_section.label("section"),
+            h.c.decision.label("handler_decision"),
+            h.c.reason.label("handler_reason"),
+            h.c.reference,
+        )
+        .select_from(
+            c.join(h, h.c.claim_id == c.c.copy_of).outerjoin(
+                d, d.c.claim_id == c.c.claim_id
+            )
+        )
+        .where(c.c.evaluation_id == run_id)
+    )
+    return [Explanation(**row) for row in rows.mappings()]
+
+
+def finish(database: Connection, run_id: int, status: str, graded: Graded) -> int:
+    """Mark a run as ended, with its grades. Return 0 if it wasn't running."""
+    ended = end(database, status, run_id)
+    if ended and graded.grades:
+        database.execute(
+            insert(db.grades),
+            [{"claim_id": c, **dict(grade)} for c, grade in graded.grades.items()],
+        )
+        database.execute(
+            update(db.runs)
+            .where(db.runs.c.run_id == run_id)
+            .values(judge_cost=graded.cost)
+        )
+    return ended
+
+
 def summarize(claims: list[DispatchClaim]) -> DispatchSummary:
     """Sum up where a dispatch's claims stand, from our records."""
 
@@ -228,7 +268,7 @@ def evaluation_rows(
     """Read evaluations' claims beside the handlers' decisions, in one query, and
     group them by evaluation, newest first."""
     r, m, c, d = db.runs, db.run_claims, db.claims, db.decisions
-    h = db.handler_decisions
+    h, g = db.handler_decisions, db.grades
     costs, times = (
         totals(db.model_calls, cost="cost", model_seconds="seconds"),
         totals(db.work_periods, seconds="seconds"),
@@ -240,6 +280,7 @@ def evaluation_rows(
             d.c.payout,
             h.c.decision.label("handler_decision"),
             h.c.payout.label("handler_payout"),
+            g.c.score,
             func.coalesce(costs.c.cost, 0).label("cost"),
             func.coalesce(costs.c.model_seconds, 0).label("model_seconds"),
             func.coalesce(times.c.seconds, 0).label("seconds"),
@@ -250,6 +291,7 @@ def evaluation_rows(
             .join(c, c.c.claim_id == m.c.claim_id)
             .join(h, h.c.claim_id == c.c.copy_of)
             .outerjoin(d, d.c.claim_id == m.c.claim_id)
+            .outerjoin(g, g.c.claim_id == m.c.claim_id)
             .outerjoin(costs, for_claim(costs))
             .outerjoin(times, for_claim(times))
         )
@@ -269,6 +311,7 @@ def scored(row: RowMapping) -> scoring.Scored:
         cost=row["cost"],
         seconds=row["seconds"],
         model_seconds=row["model_seconds"],
+        grade=row["score"],
     )
 
 
@@ -299,13 +342,18 @@ def evaluation_claim(row: RowMapping) -> EvaluationClaim:
             "mistake_cost": scoring.mistake_cost(claim.agent, claim.handler)
             if settled
             else None,
+            "grade": None if row["score"] is None else dict(row),
         }
     )
 
 
 def evaluation(database: Connection, run_id: int) -> Evaluation | None:
     c = db.claims.c
-    more = (c.claim_id, c.copy_of, c.status, c.body, db.decisions.c.reason)
+    g = db.grades.c
+    more = (
+        *(c.claim_id, c.copy_of, c.status, c.body, db.decisions.c.reason),
+        *(g.letter, g.same_grounds, g.same_section),
+    )
     rows = evaluation_rows(database, db.runs.c.run_id == run_id, *more).get(run_id)
     if rows is None:
         return None

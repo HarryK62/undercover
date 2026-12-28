@@ -31,9 +31,21 @@ def test_a_claims_score(agent, handler, right, cost):
 def test_a_whole_evaluation_matches_one_worked_out_by_hand():
     declined = Answer("decline", 0)
     claims = [
-        Scored(Answer("decline", 0), APPROVED, cost=0.001, seconds=10, model_seconds=1),
         Scored(
-            Answer("approve", 2240), declined, cost=0.002, seconds=20, model_seconds=2
+            Answer("decline", 0),
+            APPROVED,
+            cost=0.001,
+            seconds=10,
+            model_seconds=1,
+            grade=3,
+        ),
+        Scored(
+            Answer("approve", 2240),
+            declined,
+            cost=0.002,
+            seconds=20,
+            model_seconds=2,
+            grade=1,
         ),
         Scored(Answer("refer", 0), APPROVED, cost=0.003, seconds=30, model_seconds=3),
         Scored(
@@ -61,3 +73,7 @@ def test_a_whole_evaluation_matches_one_worked_out_by_hand():
     assert scores.cost_per_claim == pytest.approx(0.0035)
     assert scores.seconds_per_claim == 30
     assert scores.model_seconds_per_claim == 3
+    # The claims not graded are left out.
+    assert (scores.grade, scores.graded) == (2, 2)
+    # The claims not graded are left out.
+    assert (scores.grade, scores.graded) == (2, 2)

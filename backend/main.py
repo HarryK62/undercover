@@ -14,12 +14,13 @@ from http import HTTPStatus
 from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from sqlalchemy import Connection, RowMapping, Table, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from backend import agent_service, db, records, routes, runs
+from backend import agent_service, db, judge, records, routes, runs
 from backend.auth import SignedIn
+from backend.judge import Graded
 from backend.models import (
     Claim,
     ClaimHistory,
@@ -56,7 +57,7 @@ from backend.models import (
 )
 from backend.payout import Rules, calculate
 from backend.records import Known, Records
-from backend.requests import Autocommit, Db, Read, conflict, not_found
+from backend.requests import Autocommit, Db, Read, conflict, in_turn, not_found
 
 # A claim that fails this many times is left for a handler.
 MAX_ATTEMPTS = 2
@@ -613,9 +614,17 @@ def list_run_claims(run_id: int, database: Read) -> list[str]:
 
 
 @app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
-def finish_run(run_id: int, body: FinishIn, database: Autocommit) -> Stopped:
-    """Mark a running run as finished, or as stopped partway."""
-    ended = runs.end(database, body.status, run_id)
+async def finish_run(run_id: int, body: FinishIn, request: Request) -> Stopped:
+    """Mark a running run as finished, once the judge has graded it, or as stopped."""
+    graded = Graded({})
+    # One cut short has claims the agent never reached, so it isn't graded.
+    if body.status == "finished":
+        claims = await in_turn(request, lambda db: runs.to_grade(db, run_id))
+        if claims:
+            graded = await judge.grade(claims)
+    ended = await in_turn(
+        request, lambda db: runs.finish(db, run_id, body.status, graded)
+    )
     if not ended:
         raise conflict(f"Run {run_id} isn't running")
     return Stopped(stopped=ended)

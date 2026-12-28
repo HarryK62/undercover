@@ -3,6 +3,7 @@ import {
   claimsAtOnce,
   decisionLabels,
   duration,
+  gradeText,
   modelCost,
   modelName,
   money,
@@ -19,8 +20,9 @@ import { useResource } from "./useResource";
 
 function Measures({
   scores,
-  time,
-}: Readonly<{ scores: Scores; time: string }>) {
+  evaluation,
+}: Readonly<{ scores: Scores; evaluation: Evaluation }>) {
+  const time = runTime(evaluation);
   return (
     <dl className="panel" aria-label="Measures">
       <dt>Decision accuracy</dt>
@@ -31,6 +33,18 @@ function Measures({
       <dd className="mono">{money(scores.cost_of_mistakes)}</dd>
       <dt>Straight-through rate</dt>
       <dd className="mono">{percent(scores.straight_through)}</dd>
+      <dt>Judge&apos;s average grade, 0 to 3</dt>
+      <dd className="mono">
+        {gradeText(scores.grade)}
+        {scores.graded > 0 && scores.graded < evaluation.claim_count && (
+          <span className="muted">
+            {" "}
+            ({scores.graded} of {evaluation.claim_count} claims graded)
+          </span>
+        )}
+      </dd>
+      <dt>Judge&apos;s cost</dt>
+      <dd className="mono">{modelCost(evaluation.judge_cost)}</dd>
       <dt>Model cost per claim</dt>
       <dd className="mono">{modelCost(scores.cost_per_claim)}</dd>
       <dt>Time per claim</dt>
@@ -68,7 +82,33 @@ function result(claim: EvaluationClaim): string {
     : `Miss: wrong decision, costs ${cost}`;
 }
 
-function ClaimRow({ claim }: Readonly<{ claim: EvaluationClaim }>) {
+/** The judge's grade, and whether the agent gave the handler's grounds and section. */
+function GradeCell({
+  claim,
+  finished,
+}: Readonly<{ claim: EvaluationClaim; finished: boolean }>) {
+  const { grade } = claim;
+  if (grade === null) {
+    return <span className="muted">{finished && "Not graded"}</span>;
+  }
+  const yes = (likely: number) => (likely >= 0.5 ? "yes" : "no");
+  return (
+    <>
+      <strong>{grade.letter}</strong>{" "}
+      <span className="mono">{grade.score.toFixed(2)}</span>
+      <div className="muted small">
+        Same grounds: {yes(grade.same_grounds)}
+        <br />
+        Same section: {yes(grade.same_section)}
+      </div>
+    </>
+  );
+}
+
+function ClaimRow({
+  claim,
+  finished,
+}: Readonly<{ claim: EvaluationClaim; finished: boolean }>) {
   return (
     <tr className={claim.right === false ? "miss" : undefined}>
       <td>
@@ -95,6 +135,9 @@ function ClaimRow({ claim }: Readonly<{ claim: EvaluationClaim }>) {
         <div className="muted small">{claim.reason}</div>
       </td>
       <td className="result">{result(claim)}</td>
+      <td className="grade">
+        <GradeCell claim={claim} finished={finished} />
+      </td>
       <td className="amount">{modelCost(claim.cost)}</td>
       <td className="amount">{duration(claim.seconds)}</td>
     </tr>
@@ -121,7 +164,7 @@ export function EvaluationView({ runId }: Readonly<{ runId: string }>) {
         {claimsAtOnce(evaluation.agents)}, version {evaluation.version},{" "}
         {modelName(evaluation)}. Started {when(evaluation.started_at)}.
       </PageHeader>
-      {scores && <Measures scores={scores} time={runTime(evaluation)} />}
+      {scores && <Measures scores={scores} evaluation={evaluation} />}
       <div className="panel">
         <h2>
           {misses === 1 ? "1 miss" : `${String(misses)} misses`} in{" "}
@@ -134,13 +177,18 @@ export function EvaluationView({ runId }: Readonly<{ runId: string }>) {
               <th>Handler</th>
               <th>Agent</th>
               <th>Result</th>
+              <th>Explanation</th>
               <th className="amount">Model cost</th>
               <th className="amount">Time</th>
             </tr>
           </thead>
           <tbody>
             {claims.map((c) => (
-              <ClaimRow key={c.claim_id} claim={c} />
+              <ClaimRow
+                key={c.claim_id}
+                claim={c}
+                finished={evaluation.status === "finished"}
+              />
             ))}
           </tbody>
         </table>

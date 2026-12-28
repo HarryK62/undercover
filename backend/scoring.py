@@ -27,6 +27,7 @@ class Scored:
     cost: float
     seconds: float
     model_seconds: float
+    grade: float | None = None
 
 
 def answer(decision: DecisionKind | None, payout: float | None) -> Answer:
@@ -56,11 +57,14 @@ def mistake_cost(agent: Answer, handler: Answer) -> float:
 
 def score(claims: list[Scored]) -> Scores:
     """The measures for a whole evaluation."""
+    grades = [c.grade for c in claims if c.grade is not None]
     return Scores(
         decision_accuracy=fmean(c.agent.decision == c.handler.decision for c in claims),
         accuracy=fmean(is_right(c.agent, c.handler) for c in claims),
         cost_of_mistakes=sum(mistake_cost(c.agent, c.handler) for c in claims),
         straight_through=fmean(c.agent.decision != "refer" for c in claims),
+        grade=fmean(grades) if grades else None,
+        graded=len(grades),
         cost_per_claim=fmean(c.cost for c in claims),
         seconds_per_claim=fmean(c.seconds for c in claims),
         model_seconds_per_claim=fmean(c.model_seconds for c in claims),

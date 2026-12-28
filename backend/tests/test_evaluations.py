@@ -127,6 +127,9 @@ def test_the_scoreboard_scores_an_evaluation_once_it_ends(client):
         "accuracy": 0.2,
         "cost_of_mistakes": 3591,
         "straight_through": 0.8,
+        # The four decided claims get a B from the stand-in, and the other an F.
+        "grade": 1.6,
+        "graded": 5,
         "cost_per_claim": 0.002,
         "seconds_per_claim": 4,
         "model_seconds_per_claim": 1,

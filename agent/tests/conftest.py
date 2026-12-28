@@ -1,11 +1,13 @@
 import pytest
 from fastapi.testclient import TestClient
 from jwt import PyJWKClient
+from openrouter.decisions import Decisions
 
 from agent import api, dispatcher, harness, service
 from backend import agent_service
 from backend.main import app
 from backend.tests import tokens
+from backend.tests.jev import Judge
 
 
 @pytest.fixture(autouse=True)
@@ -19,6 +21,15 @@ def supabase_auth(monkeypatch):
     """The project's public keys are the tests' own, and nothing is fetched."""
     monkeypatch.setenv("VITE_SUPABASE_URL", tokens.SUPABASE)
     monkeypatch.setattr(PyJWKClient, "fetch_data", lambda self: tokens.JWKS)
+
+
+@pytest.fixture(autouse=True)
+def judge(monkeypatch):
+    """The judge gives every claim a B, unless a test says otherwise."""
+    stub = Judge()
+    monkeypatch.delenv("MODEL_NAME", raising=False)
+    monkeypatch.setattr(Decisions, "create_async", stub.create_async)
+    return stub
 
 
 @pytest.fixture(autouse=True)

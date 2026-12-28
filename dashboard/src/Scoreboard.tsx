@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ClaimSet, EvaluationSummary } from "./api";
 import {
   duration,
+  gradeText,
   modelCost,
   modelName,
   money,
@@ -81,6 +82,7 @@ function Row({ evaluation }: Readonly<{ evaluation: EvaluationSummary }>) {
       <td className="amount">{scores && percent(scores.accuracy)}</td>
       <td className="amount">{scores && money(scores.cost_of_mistakes)}</td>
       <td className="amount">{scores && percent(scores.straight_through)}</td>
+      <td className="amount">{scores && gradeText(scores.grade)}</td>
       <td className="amount">{scores && modelCost(scores.cost_per_claim)}</td>
       <td className="amount">
         {scores && duration(scores.seconds_per_claim)}
@@ -133,6 +135,7 @@ export function Scoreboard() {
                 <th className="amount">Accuracy</th>
                 <th className="amount">Cost of mistakes</th>
                 <th className="amount">Straight through</th>
+                <th className="amount">Grade, 0 to 3</th>
                 <th className="amount">Model cost per claim</th>
                 <th className="amount">Time per claim</th>
                 <th className="amount">Run time</th>

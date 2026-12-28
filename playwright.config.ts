@@ -5,6 +5,10 @@ import { join } from "node:path";
 import { AGENT, AGENT_PORT } from "./e2e/agent";
 import { AUTH, AUTH_PORT, PASSWORD } from "./e2e/auth";
 
+// Where the stand-in for the judge listens.
+const JUDGE_PORT = 8005;
+const JUDGE = `http://127.0.0.1:${String(JUDGE_PORT)}`;
+
 // The tests run against their own backend and dashboard, on their own ports,
 // so a running `npm run dev` and its database are never touched.
 const database = join(tmpdir(), "undercover-e2e.db");
@@ -33,6 +37,11 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: `node e2e/judge-stand-in.ts ${String(JUDGE_PORT)}`,
+      url: JUDGE,
+      reuseExistingServer: false,
+    },
+    {
       command: "uv run -m uvicorn backend.main:app --port 8001",
       url: "http://127.0.0.1:8001/api/health",
       reuseExistingServer: false,
@@ -40,6 +49,8 @@ export default defineConfig({
         UNDERCOVER_DB: database,
         UNDERCOVER_AGENT: AGENT,
         VITE_SUPABASE_URL: AUTH,
+        OPENROUTER_ORIGIN: JUDGE,
+        OPENROUTER_API_KEY: "a-key",
       },
     },
     {

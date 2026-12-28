@@ -113,3 +113,8 @@ export function runTime(run: Run): string {
     ? duration(secondsBetween(run.started_at, run.finished_at))
     : "";
 }
+
+/** The judge's average grade, out of 3. */
+export function gradeText(grade: number | null): string {
+  return grade === null ? "Not graded" : grade.toFixed(2);
+}

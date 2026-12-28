@@ -34,19 +34,20 @@ it("lists the evaluations with every measure", async () => {
   expect(rows).toHaveLength(3);
   expect(cells(rows[0]).slice(2)).toEqual([
     "Running",
-    ...Array.from({ length: 7 }, () => ""),
+    ...Array.from({ length: 8 }, () => ""),
   ]);
   expect(cells(rows[0])[1]).toContain("Evaluation set, tiny");
   // A stopped run's end isn't known, so neither is its time.
   expect(cells(rows[1])[1]).toContain("Held-out set");
   expect(cells(rows[1])[2]).toBe("Stopped");
-  expect(cells(rows[1])[9]).toBe("");
+  expect(cells(rows[1])[10]).toBe("");
   expect(cells(rows[2]).slice(2)).toEqual([
     "Finished",
     "84%",
     "76%",
     "$3,591.00",
     "80%",
+    "1.92",
     "$0.0031",
     "21.5 smodel 13.4 s",
     "1 min 5 s",
@@ -119,6 +120,7 @@ it("marks an evaluation's misses in words", async () => {
           reason: null,
           right: false,
           mistake_cost: 50,
+          grade: null,
         }),
       ],
     }),
@@ -141,13 +143,25 @@ it("marks an evaluation's misses in words", async () => {
   expect(cells(rows[1])[2]).toBe("Approved $380.00Covered.");
   expect(cells(rows[3])[2]).toBe("Left for a handler, counted as referred");
   expect(screen.getByText("3 misses in 4 claims")).toBeDefined();
+  expect(cells(rows[0])[4]).toBe("B 2.10Same grounds: yesSame section: no");
+  expect(cells(rows[3])[4]).toBe("Not graded");
   expect(
     screen.getByRole("link", { name: "CLM-1002" }).getAttribute("href"),
   ).toBe("#/claims/EV3-CLM-1002");
   const measures = screen.getByLabelText("Measures");
-  for (const value of ["84%", "76%", "$3,591.00", "80%", "1 min 5 s"]) {
+  for (const value of [
+    "84%",
+    "76%",
+    "$3,591.00",
+    "80%",
+    "$0.0011",
+    "1 min 5 s",
+  ]) {
     expect(within(measures).getByText(value)).toBeDefined();
   }
+  expect(
+    within(measures).getByText("(24 of 25 claims graded)", { exact: false }),
+  ).toBeDefined();
 });
 
 it("scores nothing while a claim may still be decided", async () => {

@@ -1,10 +1,11 @@
 """What the operations share: a connection for each request, and how they refuse."""
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from http import HTTPStatus
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import Connection
 
 from backend import db
@@ -42,6 +43,18 @@ Read = Annotated[Connection, Depends(get_autocommit_db)]
 # For operations that write without a transaction: with one statement, or with two
 # that needn't be saved together.
 Autocommit = Annotated[Connection, Depends(get_autocommit_db)]
+
+
+async def in_turn[T](request: Request, work: Callable[[Connection], T]) -> T:
+    """Do one piece of an async operation's work on the database, in its turn and in a
+    transaction, so that it holds neither while it waits for something else."""
+
+    def in_session() -> T:
+        with db.session() as database:
+            return work(database)
+
+    async with request.app.state.turns:
+        return await run_in_threadpool(in_session)
 
 
 def not_found(what: str) -> HTTPException:
