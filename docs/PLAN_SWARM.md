@@ -142,7 +142,7 @@ The handlers' decisions and the held-out claims seeded, the copies, `backend/sco
 - [x] Through Langfuse's API, the claims of the N=25 dispatch are found by its tag, each in a session of its own.
 - [x] I report what the runs spent and the cost per claim, which `docs/PLAN_IMPROVE.md` needs for its $0.50 limit.
 - [x] `docs/SPEC.md` (its Rules unchanged), `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md` and `docs/STATUS.md` describe the product as it now is.
-- [ ] `npm run check` passes in a worktree without `.env`, and I report the results.
+- [x] `npm run check` passes in a worktree without `.env`, and I report the results.
 
 ## Risks
 
