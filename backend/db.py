@@ -342,20 +342,6 @@ def session() -> Iterator[Connection]:
         db.commit()
 
 
-def get_db() -> Iterator[Connection]:
-    """Yield a connection for one request, committing if it succeeds."""
-    with session() as db:
-        yield db
-
-
-def get_read_db() -> Iterator[Connection]:
-    """Yield a connection in autocommit, for a request that only reads or that
-    writes with one statement: on Supabase a transaction's `BEGIN` and `COMMIT` would
-    each cost a round trip. The pool puts the connection back as it was."""
-    with engine().connect() as db:
-        yield db.execution_options(isolation_level="AUTOCOMMIT")
-
-
 def document(db: Connection, name: str) -> str:
     """Return a stored document, such as the company settings."""
     return db.execute(

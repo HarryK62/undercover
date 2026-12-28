@@ -16,7 +16,9 @@ We want an AI agent, the UnderCover Agent, to work the queue the way a handler d
 - explain the decision in two or three sentences, along with the relevant section of the policy
 - pay an approval, once a handler has signed off if the payout needs it
 
-When the agent approves a payout that needs a sign-off, it waits for a handler. As soon as one signs off on the claim's page, the agent pays the claim, without working it again. If the agent is stopped partway through a claim, by a crash or a restart, it carries on from where it stopped the next time it runs, and finishes the run it was on. Either way, a claim is decided once and paid once.
+When the agent approves a payout that needs a sign-off, it waits for a handler. As soon as one signs off on the claim's page, the agent pays the claim, without working it again. If the agent is stopped partway through a claim, by a crash or a restart, it carries on from where it stopped at the next dispatch. Either way, a claim is decided once and paid once.
+
+A handler starts a dispatch from the queue page and chooses how many claims are worked at once, from 1 to 25. A dispatch works every claim left in progress and every waiting claim, oldest submitted first. A claim that fails is tried once more, and one that fails twice is left for a handler. One bad claim never stops the rest.
 
 Our goal is to handle claims straight through, as accurately as our handlers do.
 
@@ -26,6 +28,8 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 - Each claim in full, with the agent's decision and its reasons.
 - What the agent is doing on a claim while it works, step by step.
 - The agent's instructions, read only.
+- The latest dispatch: where each of its claims stands, what it cost and how long it took, and when it ends a summary of what was approved, declined and referred, and what still needs a handler.
+- The Scoreboard: how often the agent agrees with our handlers on our two labelled sets of claims, what its mistakes would cost, and its cost and time per claim. An evaluation works copies of the claims, so it never changes the queue.
 
 ## Rules
 

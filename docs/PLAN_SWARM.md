@@ -61,6 +61,8 @@ SIDENOTE: For consistency with the course, please read `labs/week2day4.ipynb` an
 | `PUT /api/runs/{run_id}/todos` | `update_todos` | removed |
 | `POST /dispatches`, `POST /evaluations` (agent's service) | `start_dispatch`, `start_evaluation` | new: 202, or 409 while a run is going |
 
+`GET /api/instructions` (`get_instructions`) no longer takes a name, as there is one agent with instructions.
+
 No new dependencies.
 
 ## The code standards
@@ -127,19 +129,19 @@ The handlers' decisions and the held-out claims seeded, the copies, `backend/sco
 - [x] A test stops an evaluation partway and finds it shown as stopped.
 - [x] `vitest` and end to end: starting an evaluation reaches the stand-in with the set and N. One played through the API shows on the Scoreboard with every measure and opens to its claims, with the misses marked in words as well as color. A copy's page has no sign-off form.
 - [x] In the browser: the Queue, Scoreboard and evaluation pages in light and dark mode.
-- [ ] `npm run check` passes in a worktree without `.env`.
+- [x] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 5: the live runs and the documents
 
-- [ ] With your go-ahead, one `npm run seed` on Supabase. The Supabase MCP server shows 25 claims waiting, 25 held-out claims, 50 handlers' decisions and no runs.
-- [ ] A dispatch at N=3, stopped partway by killing every process listening on port 8002. After `npm run dev` starts again the run shows as stopped, and a dispatch at N=25 carries on the claims in progress as the same attempts and works the rest. Their start times show them running together.
-- [ ] I report the run's time against the sum of its claims' times, and time per claim at N=3 and N=25 for claims worked from the start, with where the time goes if N=25 is slower.
-- [ ] No claim fails for want of a connection, and `pg_stat_activity` shows at most 12 connections as postgres during the dispatch.
-- [ ] A held claim is signed off on the dashboard, and I report how long it takes to be paid, against five seconds.
-- [ ] An evaluation of the evaluation set at N=25 and one of the held-out set's `tiny` claims at N=5 show every measure, with the queue's counts the same before and after.
-- [ ] Through Langfuse's API, the claims of the N=25 dispatch are found by its tag, each in a session of its own.
-- [ ] I report what the runs spent and the cost per claim, which `docs/PLAN_IMPROVE.md` needs for its $0.50 limit.
-- [ ] `docs/SPEC.md` (its Rules unchanged), `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md` and `docs/STATUS.md` describe the product as it now is.
+- [x] With your go-ahead, one `npm run seed` on Supabase. The Supabase MCP server shows 25 claims waiting, 25 held-out claims, 50 handlers' decisions and no runs.
+- [x] A dispatch at N=3, stopped partway by killing every process listening on port 8002. After `npm run dev` starts again the run shows as stopped, and a dispatch at N=25 carries on the claims in progress as the same attempts and works the rest. Their start times show them running together.
+- [x] I report the run's time against the sum of its claims' times, and time per claim at N=3 and N=25 for claims worked from the start, with where the time goes if N=25 is slower.
+- [x] (After a fix: the first N=25 dispatch left the backend stuck, with its threads all waiting for a connection. It was stopped, and the next one finished.) No claim fails for want of a connection, and `pg_stat_activity` shows at most 12 connections as postgres during the dispatch.
+- [x] A held claim is signed off on the dashboard, and I report how long it takes to be paid, against five seconds. **It took 8 seconds, so the five-second target isn't met.**
+- [x] An evaluation of the evaluation set at N=25 and one of the held-out set's `tiny` claims at N=5 show every measure, with the queue's counts the same before and after.
+- [x] Through Langfuse's API, the claims of the N=25 dispatch are found by its tag, each in a session of its own.
+- [x] I report what the runs spent and the cost per claim, which `docs/PLAN_IMPROVE.md` needs for its $0.50 limit.
+- [x] `docs/SPEC.md` (its Rules unchanged), `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md` and `docs/STATUS.md` describe the product as it now is.
 - [ ] `npm run check` passes in a worktree without `.env`, and I report the results.
 
 ## Risks

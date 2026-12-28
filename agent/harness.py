@@ -65,6 +65,8 @@ CLAIM_MODEL_CALLS = 30
 # many connections from each process.
 SCHEMA = "undercover"
 POOL_SIZE = 4
+# How long a claim waits for a connection, with 25 claims sharing them.
+POOL_TIMEOUT = 120
 # Tool results are long JSON; the dashboard only needs enough to follow along.
 STEP_LENGTH: dict[api.StepKind, int] = {
     "tool_call": 600,
@@ -164,6 +166,7 @@ def postgres_pool(url: str) -> ConnectionPool:
         url,
         min_size=1,
         max_size=POOL_SIZE,
+        timeout=POOL_TIMEOUT,
         open=False,
         kwargs={
             "autocommit": True,

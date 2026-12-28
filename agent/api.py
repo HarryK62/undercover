@@ -6,6 +6,8 @@ import httpx
 
 # Not localhost: on Windows that tries IPv6 first and waits about two seconds a request.
 BACKEND_URL = "http://127.0.0.1:8000"
+# With 25 claims at once, a request may wait a while for its turn on the database.
+TIMEOUT = 120
 
 DecisionKind = Literal["approve", "decline", "refer"]
 DocumentName = Literal["wording", "manual"]
@@ -23,7 +25,7 @@ class Refused(Exception):
 
 def backend() -> httpx.Client:
     """Return a client for the UnderCover backend."""
-    return httpx.Client(base_url=BACKEND_URL, timeout=30)
+    return httpx.Client(base_url=BACKEND_URL, timeout=TIMEOUT)
 
 
 def _call(
