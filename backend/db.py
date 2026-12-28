@@ -3,6 +3,7 @@ SQLite file. Every query is written once, with SQLAlchemy Core, for both."""
 
 import json
 import os
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -28,6 +29,7 @@ from sqlalchemy import (
     select,
     text,
 )
+from sqlalchemy.exc import DisconnectionError
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -51,6 +53,9 @@ SEED_FILES = (
 SCHEMA = "undercover"
 # Supabase's free plan allows 15 connections at once across every process.
 POOL_SIZE = 4
+# Supabase's pooler closes idle connections, so one idle this long is pinged before
+# it is used. A ping is a round trip, so one used more recently is taken as good.
+PING_AFTER = 30
 
 metadata = MetaData()
 
@@ -202,12 +207,33 @@ def engine_for(url: str) -> Engine:
         event.listen(engine, "connect", foreign_keys_on)
         return engine
     postgres = make_url(url).set(drivername="postgresql+psycopg")
-    return create_engine(
+    engine = create_engine(
         postgres.update_query_dict({"options": f"-c search_path={SCHEMA}"}),
         pool_size=POOL_SIZE,
         max_overflow=0,
-        pool_pre_ping=True,
     )
+    ping_idle_connections(engine)
+    return engine
+
+
+def ping_idle_connections(engine: Engine) -> None:
+    """Ping a connection taken from the pool if it has been idle for a while. If it is
+    dead, the pool opens another in its place."""
+
+    def used(_: Any, record: Any) -> None:
+        record.info["used_at"] = time.monotonic()
+
+    def check(connection: Any, record: Any, _: Any) -> None:
+        if time.monotonic() - record.info["used_at"] < PING_AFTER:
+            return
+        try:
+            engine.dialect.do_ping(connection)
+        except engine.dialect.loaded_dbapi.Error as error:
+            raise DisconnectionError from error
+
+    event.listen(engine, "connect", used)
+    event.listen(engine, "checkin", used)
+    event.listen(engine, "checkout", check)
 
 
 def foreign_keys_on(connection: Any, _: Any) -> None:

@@ -7,7 +7,8 @@ export interface Resource<T> {
   refresh: () => void;
 }
 
-/** Fetch a path from the API, and again every `pollMs` unless it is null. */
+/** Fetch a path from the API, and again `pollMs` after each answer unless it is
+ * null, so requests never pile up when the answers are slow. */
 export function useResource<T>(
   path: string,
   pollMs: number | null,
@@ -18,26 +19,33 @@ export function useResource<T>(
 
   useEffect(() => {
     let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const again = () => {
+      if (live && pollMs !== null) timer = setTimeout(load, pollMs);
+    };
     const load = () => {
-      get<T>(path).then(
-        (value) => {
-          if (live) {
-            setData(value);
-            setError(null);
-          }
-        },
-        (reason: unknown) => {
-          if (live) {
-            setError(reason instanceof Error ? reason.message : String(reason));
-          }
-        },
-      );
+      void get<T>(path)
+        .then(
+          (value) => {
+            if (live) {
+              setData(value);
+              setError(null);
+            }
+          },
+          (reason: unknown) => {
+            if (live) {
+              setError(
+                reason instanceof Error ? reason.message : String(reason),
+              );
+            }
+          },
+        )
+        .then(again);
     };
     load();
-    const timer = pollMs === null ? undefined : setInterval(load, pollMs);
     return () => {
       live = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [path, pollMs, version]);
 

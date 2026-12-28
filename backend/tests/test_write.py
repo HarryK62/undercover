@@ -95,7 +95,7 @@ def test_the_sign_off_is_saved_before_the_agent_is_told(client, told, monkeypatc
 
     def look(claim_id):
         with db.session() as database:
-            seen.append(main.sign_off_of(database, claim_id))
+            seen.append(main.build_claim(database, claim_id).sign_off)
 
     monkeypatch.setattr(agent_service, "resume_claim", look)
     client.post(f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-01"})

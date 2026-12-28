@@ -123,8 +123,9 @@ Known = Annotated[Records, Depends(known_records)]
 Db = Annotated[Connection, Depends(get_db)]
 # For operations that only read.
 Read = Annotated[Connection, Depends(get_autocommit_db)]
-# For operations that write with one statement, which needs no transaction.
-OneWrite = Annotated[Connection, Depends(get_autocommit_db)]
+# For operations that write without a transaction: with one statement, or with two
+# that needn't be saved together.
+Autocommit = Annotated[Connection, Depends(get_autocommit_db)]
 
 
 def not_found(what: str) -> HTTPException:
@@ -153,16 +154,6 @@ def claim_row(database: Connection, claim_id: str) -> RowMapping:
     if not row:
         raise not_found(f"Claim {claim_id}")
     return row
-
-
-def decision_of(database: Connection, claim_id: str) -> Decision | None:
-    row = one(database, db.decisions, claim_id)
-    return Decision.model_validate(dict(row)) if row else None
-
-
-def sign_off_of(database: Connection, claim_id: str) -> SignOff | None:
-    row = one(database, db.sign_offs, claim_id)
-    return SignOff.model_validate(dict(row)) if row else None
 
 
 def set_status(database: Connection, claim_id: str, status: Status) -> None:
@@ -464,18 +455,18 @@ def get_instructions() -> Text:
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
 def start_claim(claim_id: str, database: Db) -> Claim:
     """Count a new attempt at a claim, on a new thread, before the agent works it."""
-    row = claim_row(database, claim_id)
-    if row["status"] not in {"waiting", "in_progress"}:
-        raise conflict(f"Claim {claim_id} is {row['status']} and can't be worked again")
-    attempt = row["attempts"] + 1
+    record = read_claim(database, claim_id)
+    status = record.row["status"]
+    if status not in {"waiting", "in_progress"}:
+        raise conflict(f"Claim {claim_id} is {status} and can't be worked again")
+    attempt = record.row["attempts"] + 1
     # Random, so a thread id is never used twice, even after a reseed.
     thread_id = f"{claim_id}-{attempt}-{uuid4().hex[:6]}"
+    started = {"status": "in_progress", "attempts": attempt, "thread_id": thread_id}
     database.execute(
-        update(db.claims)
-        .where(db.claims.c.claim_id == claim_id)
-        .values(status="in_progress", attempts=attempt, thread_id=thread_id)
+        update(db.claims).where(db.claims.c.claim_id == claim_id).values(**started)
     )
-    return build_claim(database, claim_id)
+    return claim_of(replace(record, row={**record.row, **started}))
 
 
 @app.post("/api/claims/{claim_id}/release", operation_id="release_claim")
@@ -489,15 +480,18 @@ def release_claim(claim_id: str, body: ReleaseIn, database: Db) -> Claim:
 
 
 @app.post("/api/claims/{claim_id}/steps", operation_id="record_steps")
-def record_steps(claim_id: str, body: StepsIn, database: OneWrite) -> list[Step]:
+def record_steps(claim_id: str, body: StepsIn, database: Autocommit) -> list[Step]:
     """Record steps the agent took on a claim, in order."""
     with known(f"Claim {claim_id}"):
         return add_steps(database, claim_id, body.steps)
 
 
 @app.post("/api/claims/{claim_id}/model-calls", operation_id="record_model_call")
-def record_model_call(claim_id: str, body: ModelCallIn, database: Db) -> list[Step]:
+def record_model_call(
+    claim_id: str, body: ModelCallIn, database: Autocommit
+) -> list[Step]:
     """Record a model call's tokens and cost, with the steps it led to."""
+    # A crash between the two would only lose steps from the claim's page.
     with known(f"Claim {claim_id} or run {body.run_id}"):
         database.execute(
             insert(db.model_calls).values(
@@ -510,7 +504,7 @@ def record_model_call(claim_id: str, body: ModelCallIn, database: Db) -> list[St
 
 
 @app.post("/api/claims/{claim_id}/work", operation_id="record_work")
-def record_work(claim_id: str, period: WorkPeriod, database: OneWrite) -> WorkPeriod:
+def record_work(claim_id: str, period: WorkPeriod, database: Autocommit) -> WorkPeriod:
     """Record a stretch of the agent's work on a claim, once it has ended."""
     with known(f"Claim {claim_id} or run {period.run_id}"):
         database.execute(
@@ -532,18 +526,16 @@ def list_steps(claim_id: str, database: Read) -> list[Step]:
 
 
 @app.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
-def record_decision(
-    claim_id: str, decision: DecisionIn, database: Db, known: Known
-) -> Claim:
+def record_decision(claim_id: str, decision: DecisionIn, database: Db) -> Claim:
     """Record a decision on a claim in progress: approve, decline or refer."""
-    status = claim_row(database, claim_id)["status"]
-    earlier = decision_of(database, claim_id)
+    record = read_claim(database, claim_id)
+    status, earlier = record.row["status"], record.decision
     # After a restart the agent may send a decision again: that one is done.
     if earlier and (earlier.decision, earlier.payout) == (
         decision.decision,
         round(decision.payout, 2),
     ):
-        return build_claim(database, claim_id)
+        return claim_of(record)
     if earlier:
         raise conflict(
             f"Claim {claim_id} already has a decision: {earlier.decision} "
@@ -563,22 +555,18 @@ def record_decision(
             HTTPStatus.UNPROCESSABLE_ENTITY,
             f"A {decision.decision} has a payout of zero",
         )
-    payout = round(decision.payout, 2)
-    database.execute(
-        insert(db.decisions).values(
-            claim_id=claim_id,
-            decision=decision.decision,
-            payout=payout,
-            reason=decision.reason,
-            policy_section=decision.policy_section,
-            decided_at=db.now(),
-        )
+    made = Decision(
+        **{**decision.model_dump(), "payout": round(decision.payout, 2)},
+        decided_at=db.now(),
     )
+    database.execute(insert(db.decisions).values(claim_id=claim_id, **dict(made)))
     if not approve:
-        set_status(database, claim_id, "decided")
-    elif payout > json.loads(known.documents["company"])["payout_approval_limit"]:
-        set_status(database, claim_id, "awaiting_signoff")
-    return build_claim(database, claim_id)
+        status = "decided"
+    elif made.payout > record.limit:
+        status = "awaiting_signoff"
+    if status != "in_progress":
+        set_status(database, claim_id, status)
+    return claim_of(with_status(record, status, decision=made))
 
 
 @app.post("/api/claims/{claim_id}/payout", operation_id="work_out_payout")
@@ -677,7 +665,7 @@ def list_run_claims(run_id: int, database: Read) -> list[str]:
 
 
 @app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
-def finish_run(run_id: int, body: FinishIn, database: OneWrite) -> Stopped:
+def finish_run(run_id: int, body: FinishIn, database: Autocommit) -> Stopped:
     """Mark a running run as finished, or as stopped partway."""
     ended = runs.end(database, body.status, run_id)
     if not ended:
@@ -686,7 +674,7 @@ def finish_run(run_id: int, body: FinishIn, database: OneWrite) -> Stopped:
 
 
 @app.post("/api/runs/stop", operation_id="stop_open_runs")
-def stop_open_runs(database: OneWrite) -> Stopped:
+def stop_open_runs(database: Autocommit) -> Stopped:
     """Mark every run still running as stopped, as the agent's service starts."""
     return Stopped(stopped=runs.end(database, "stopped"))
 

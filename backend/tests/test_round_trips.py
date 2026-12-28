@@ -76,6 +76,44 @@ def test_a_claim_is_read_in_one_statement_without_a_transaction(client, sent):
     assert sent.commits == 0
 
 
+def test_a_model_call_sends_two_statements_without_a_transaction(client, sent):
+    call = {"run_id": None, "input_tokens": 9, "output_tokens": 1, "cost": 0.001}
+    steps = [{"kind": "reply", "content": "Hello."}]
+    path = "/api/claims/CLM-1001/model-calls"
+    assert client.post(path, json={**call, "steps": steps}).status_code == 200
+    assert (sent.statements, sent.commits) == (["INSERT", "INSERT"], 0)
+    assert sent.autocommit == [True, True]
+
+
+def test_a_start_sends_two_statements_in_one_transaction(client, sent):
+    reply = client.post("/api/claims/CLM-1003/start")
+    assert (sent.statements, sent.commits) == (["SELECT", "UPDATE"], 1)
+    assert reply.json() == client.get("/api/claims/CLM-1003").json()
+
+
+@pytest.mark.parametrize(
+    ("decision", "payout", "status"),
+    [
+        ("approve", 420.004, "in_progress"),
+        ("approve", 3750, "awaiting_signoff"),
+        ("decline", 0, "decided"),
+        ("refer", 0, "decided"),
+    ],
+)
+def test_a_decision_reads_the_claim_once(client, sent, decision, payout, status):
+    start(client)
+    sent.statements.clear()
+    sent.commits = 0
+    body = {"decision": decision, "payout": payout, "reason": "The reason."}
+    body["policy_section"] = "3. Trip Delay"
+    reply = client.post("/api/claims/CLM-1003/decision", json=body)
+    # An approval under the limit stays in progress until it is paid.
+    changed = [] if status == "in_progress" else ["UPDATE"]
+    assert (sent.statements, sent.commits) == (["SELECT", "INSERT", *changed], 1)
+    assert reply.json()["status"] == status
+    assert reply.json() == client.get("/api/claims/CLM-1003").json()
+
+
 def test_every_read_runs_without_a_transaction(client, sent):
     for path in (
         "/api/claims",

@@ -61,14 +61,14 @@ No new dependencies, tables or reseed.
 - [x] Those operations return the same replies as before, and every existing test of them passes with its assertions unchanged. One test in `test_payout.py` changes the company settings while the backend runs, so its setup will change them before the backend starts, and one in `test_write.py` swaps in a junior handler where the handlers are read, so it will swap one into the records in memory.
 - [x] A test shows that a backend started on another database serves that database's records.
 - [x] A test shows the handlers' decisions and the held-out claims are not among the records loaded.
-- [ ] `npm run check` passes in a worktree without `.env`.
+- [x] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 2: fewer round trips for each request
 
-- [ ] A test with a fake clock shows a connection used under 30 seconds ago isn't pinged and an older one is, and that a dead idle connection is replaced without failing the request.
-- [ ] `test_round_trips.py` shows `record_model_call` making 2 statements and no transaction, `start_claim` 2 in one transaction, and `record_decision` no second read of the claim.
-- [ ] `start_claim` and `record_decision` reply exactly as `get_claim` does straight afterwards, for an approval under the limit, one over it, a decline and a referral.
-- [ ] `vitest`: a page doesn't ask again while a request is still out, and asks again after an answer or an error.
+- [x] A test with a fake clock shows a connection used under 30 seconds ago isn't pinged and an older one is, and that a dead idle connection is replaced without failing the request.
+- [x] `test_round_trips.py` shows `record_model_call` making 2 statements and no transaction, `start_claim` 2 in one transaction, and `record_decision` no second read of the claim.
+- [x] `start_claim` and `record_decision` reply exactly as `get_claim` does straight afterwards, for an approval under the limit, one over it, a decline and a referral.
+- [x] `vitest`: a page doesn't ask again while a request is still out, and asks again after an answer or an error.
 - [ ] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 3: measured on Supabase
