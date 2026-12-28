@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Claim, ClaimHistory, Policy, Step } from "./api";
-import { decisionLabels, label, money, when } from "./format";
-import { PageHeader, Pending } from "./Page";
+import { day, decisionLabels, label, money, when } from "./format";
+import { PageHeader, Pending, Stale } from "./Page";
 import { SignOff } from "./SignOff";
 import { StatusBadge } from "./StatusBadge";
 import { Steps } from "./Steps";
@@ -114,12 +114,12 @@ function PolicyPanel({ policyId }: Readonly<{ policyId: string }>) {
       <dt>Add-ons</dt>
       <dd>{policy.add_ons.map(label).join(", ") || "None"}</dd>
       <dt>Bought</dt>
-      <dd className="mono">{policy.purchased_on}</dd>
+      <dd className="mono">{day(policy.purchased_on)}</dd>
       <dt>Trip</dt>
       <dd>
         {policy.trip.destination},{" "}
         <span className="mono">
-          {policy.trip.departs_on} to {policy.trip.returns_on}
+          {day(policy.trip.departs_on)} to {day(policy.trip.returns_on)}
         </span>
       </dd>
       <dt>Trip cost</dt>
@@ -143,7 +143,7 @@ function HistoryPanel({ customerId }: Readonly<{ customerId: string }>) {
     <ul className="history">
       {history.previous_claims.map((c) => (
         <li key={c.claim_id}>
-          <span className="mono">{c.filed_on}</span> {c.summary}.{" "}
+          <span className="mono">{day(c.filed_on)}</span> {c.summary}.{" "}
           {label(c.outcome)}, {money(c.amount_paid)}.
         </li>
       ))}
@@ -159,8 +159,8 @@ function ClaimDetails({ claim }: Readonly<{ claim: Claim }>) {
         <p>{claim.story}</p>
         <p className="muted small">
           {label(claim.claim_type)} in {claim.incident_location} on{" "}
-          <span className="mono">{claim.incident_date}</span>, submitted{" "}
-          <span className="mono">{claim.submitted_on}</span>
+          <span className="mono">{day(claim.incident_date)}</span>, submitted{" "}
+          <span className="mono">{day(claim.submitted_on)}</span>
         </p>
       </div>
       <div className="panel">
@@ -206,7 +206,10 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
   const [paying, setPaying] = useState(false);
   const pollMs = pollEvery(finished, paying);
   const { data: claim, error, refresh } = useResource<Claim>(claimPath, pollMs);
-  const { data: steps } = useResource<Step[]>(`${claimPath}/steps`, pollMs);
+  const { data: steps, error: stepsError } = useResource<Step[]>(
+    `${claimPath}/steps`,
+    pollMs,
+  );
   const nowFinished =
     claim !== null &&
     !["waiting", "in_progress"].includes(claim.status) &&
@@ -219,6 +222,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
 
   return (
     <section>
+      <Stale error={error} />
       <PageHeader
         title={
           <>
@@ -234,7 +238,9 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
                 label: `evaluation ${String(claim.evaluation_id)}`,
               }
         }
-      />
+      >
+        What the customer claimed, and what the agent decided and why.
+      </PageHeader>
       <div className="columns">
         <div className="column">
           <ClaimDetails claim={claim} />
@@ -247,7 +253,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           <div className="panel">
             <h2>What the agent read</h2>
             {steps === null ? (
-              <Pending error={null} />
+              <Pending error={stepsError} />
             ) : (
               <ReadPanel steps={steps} />
             )}
@@ -255,7 +261,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           <div className="panel">
             <h2>What the agent did</h2>
             {steps === null ? (
-              <Pending error={null} />
+              <Pending error={stepsError} />
             ) : (
               <Steps steps={steps} />
             )}

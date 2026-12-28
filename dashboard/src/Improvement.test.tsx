@@ -13,7 +13,7 @@ import {
   serve,
   version,
 } from "./fakeApi";
-import { Improvement } from "./Improvement";
+import { Improvement, ROUNDS_POLL_MS } from "./Improvement";
 import { RecipeView } from "./RecipeView";
 import { RoundView } from "./RoundView";
 import { ScoreChart } from "./ScoreChart";
@@ -158,6 +158,19 @@ it("stops a round once it is confirmed", async () => {
       expect.anything(),
     );
   });
+});
+
+it("keeps the page and says so when it can't refresh", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const routes = improvementRoutes(round());
+  serve(routes);
+  renderAs(dana, <Improvement />);
+  await screen.findAllByText("The improver is working");
+  routes["GET /api/rounds"] = new Reply(500, { detail: "Down." });
+  await vi.advanceTimersByTimeAsync(ROUNDS_POLL_MS);
+  expect(await screen.findByText(/This page can't refresh/)).toBeDefined();
+  expect(screen.getAllByText("The improver is working")).toHaveLength(2);
+  vi.useRealTimers();
 });
 
 it("tells a handler who can't act why", async () => {

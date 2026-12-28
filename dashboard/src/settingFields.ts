@@ -55,7 +55,9 @@ export type Draft = Record<SettingName, string>;
 
 /** A setting as its input shows it. */
 export function toInput(name: SettingName, value: number): string {
-  const shown = FIELDS[name].unit === "percent" ? value * 100 : value;
+  const { unit } = FIELDS[name];
+  if (unit === "money") return value.toFixed(2);
+  const shown = unit === "percent" ? value * 100 : value;
   return String(Number(shown.toFixed(4)));
 }
 

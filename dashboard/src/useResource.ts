@@ -5,6 +5,8 @@ import { errorText } from "./errors";
 export interface Resource<T> {
   data: T | null;
   error: string | null;
+  /** Whether an answer has come, which may itself be null. */
+  loaded: boolean;
   refresh: () => void;
 }
 
@@ -16,6 +18,7 @@ export function useResource<T>(
 ): Resource<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -30,6 +33,7 @@ export function useResource<T>(
           (value) => {
             if (live) {
               setData(value);
+              setLoaded(true);
               setError(null);
             }
           },
@@ -51,6 +55,7 @@ export function useResource<T>(
   return {
     data,
     error,
+    loaded,
     refresh: () => {
       setVersion((v) => v + 1);
     },

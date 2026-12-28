@@ -4,6 +4,7 @@ import { ConfirmAction } from "./ConfirmAction";
 import { Diff } from "./Diff";
 import { when } from "./format";
 import { useHandler } from "./handler";
+import { Badge } from "./StatusBadge";
 
 const TITLES = {
   change: "A change to the claim agent",
@@ -17,7 +18,7 @@ function Decision({ proposal }: Readonly<{ proposal: Proposal }>) {
   const word = proposal.decision === "approved" ? "Approved" : "Rejected";
   return (
     <p>
-      <strong>{word}</strong> by {proposal.decided_by} on{" "}
+      <Badge kind={proposal.decision}>{word}</Badge> by {proposal.decided_by} on{" "}
       {when(proposal.decided_at)}
       {proposal.decision_reason && `: ${proposal.decision_reason}`}
     </p>

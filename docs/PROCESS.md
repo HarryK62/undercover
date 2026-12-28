@@ -1,6 +1,6 @@
 # Process
 
-`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend (port 8000), the agent's service (port 8002) and the dashboard (port 5173). It needs `.env`, which points the backend and the agent at Supabase. `npm run seed` drops our tables on Supabase and loads them again from `data/`, which starts the queue again and clears the agent's checkpoints; stop `npm run dev` first, and start it again afterwards, as the backend keeps the policies and documents in memory.
+`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend (port 8000), the agent's service (port 8002) and the dashboard (port 5173). It needs `.env`, which points the backend and the agent at Supabase. `npm run seed` drops our tables on Supabase and loads them again from `data/`, which starts the queue again, clears the agent's checkpoints, and takes the configuration, the recipe and the settings back to version 1 with no rounds; stop `npm run dev` first, and start it again afterwards, as the backend keeps the policies and documents in memory.
 
 `npm run check` runs every check:
 
@@ -31,13 +31,13 @@ When the last phase is done, run `npm run check` and report the results.
 
 ## Rules
 
-- Add tests with each change. Tests never call a model; use a stub model.
+- Add tests with each change. Tests never call a model, the judge or Supabase Auth; use a stub or a stand-in.
 - Outside a plan, commit each change once you have checked it.
 - Run `npm run check` before you hand work over.
 - Never use `git commit --no-verify`.
 - Never lower a threshold, turn off a rule or exclude a file to get a green run. If a rule looks wrong, stop and ask.
 - Keep `docs/STATUS.md` up to date.
 - Never push.
-- For a live check with the real model, dispatch the queue from the queue page, or start an evaluation of the five `tiny` claims from the Scoreboard, which works copies and needs no reseed. Only use the whole set when the change calls for it.
+- For a live check with the real model, dispatch the queue from the queue page, or start an evaluation of the five `tiny` claims from the Scoreboard, which works copies and needs no reseed. Only use the whole set when the change calls for it. A round of improvement runs up to six whole evaluations, so start one only to check the improver. Its spending limit is on the Settings page.
 - Don't open `data/evals/` unless you're asked to.
 - Everything must work on Windows: write `package.json` scripts as `uv run` commands or `.mjs` files.

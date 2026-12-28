@@ -8,14 +8,14 @@ import {
   modelName,
   money,
   percent,
-  runLabels,
   runTime,
   setName,
   statusLabels,
   when,
 } from "./format";
-import { PageHeader, Pending } from "./Page";
+import { PageHeader, Pending, Stale } from "./Page";
 import { SCOREBOARD_POLL_MS } from "./Scoreboard";
+import { RunBadge } from "./StatusBadge";
 import { useResource } from "./useResource";
 
 function Measures({
@@ -156,13 +156,15 @@ export function EvaluationView({ runId }: Readonly<{ runId: string }>) {
   const misses = claims.filter((c) => c.right === false).length;
   return (
     <section>
+      <Stale error={error} />
       <PageHeader
         title={`Evaluation ${String(evaluation.run_id)}`}
+        aside={<RunBadge status={evaluation.status} />}
         back={{ href: "#/scoreboard", label: "the scoreboard" }}
       >
-        {runLabels[evaluation.status]}. {setName(evaluation)},{" "}
-        {claimsAtOnce(evaluation.agents)}, version {evaluation.version},{" "}
-        {modelName(evaluation)}. Started {when(evaluation.started_at)}.
+        {setName(evaluation)}, {claimsAtOnce(evaluation.agents)}, version{" "}
+        {evaluation.version}, {modelName(evaluation)}. Started{" "}
+        {when(evaluation.started_at)}.
       </PageHeader>
       {scores && <Measures scores={scores} evaluation={evaluation} />}
       <div className="panel">

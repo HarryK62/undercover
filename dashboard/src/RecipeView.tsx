@@ -5,13 +5,16 @@ import { useResource } from "./useResource";
 
 /** One version of the improver's recipe, and what it changed. */
 export function RecipeView({ version }: Readonly<{ version: string }>) {
-  const { data: recipes } = useResource<Recipe[]>("/api/recipes", null);
+  const { data: recipes, error: listError } = useResource<Recipe[]>(
+    "/api/recipes",
+    null,
+  );
   const { data: diff, error } = useResource<RecipeDiff>(
     `/api/recipes/${version}/diff`,
     null,
   );
   const recipe = recipes?.find((r) => String(r.version) === version);
-  if (!recipe || diff === null) return <Pending error={error} />;
+  if (!recipe || diff === null) return <Pending error={error ?? listError} />;
   return (
     <section>
       <PageHeader

@@ -22,20 +22,38 @@ A handler starts a dispatch from the queue page and chooses how many claims are 
 
 Our goal is to handle claims straight through, as accurately as our handlers do.
 
+## Improving the agent
+
+A second agent, the improver, makes the claim agent better a round at a time. In a round it:
+
+- reads how the current version does on our two sets of labelled claims, with its mistakes and its weakest explanations on the evaluation set
+- proposes one change to the claim agent's instructions, model or reasoning effort, which waits for a senior handler to approve or reject with a reason
+- has the new version evaluated once on the evaluation set and twice on the held-out set
+- proposes a better recipe for its own next round, which also waits for approval
+
+Our rule decides whether a version is kept, and the improver has no say in it. On the held-out claims a new version must reach every floor, improve at least one measure by more than its noise, and make none worse by more than its tolerance. The measures are accuracy, the judge's grade, cost per claim and the model's time per claim. Only a version that is kept works our claims.
+
+A judge, another model, grades each explanation in an evaluation from F to A against the handler's own reason.
+
+One round is open at a time, a handler can stop it, and it never spends more than its limit by more than the calls already under way.
+
 ## What the team needs to see
 
 - The queue, with where each claim stands: waiting, in progress, waiting for sign-off or decided.
 - Each claim in full, with the agent's decision and its reasons.
 - What the agent is doing on a claim while it works, step by step.
-- The agent's instructions, read only.
+- The agent's configuration in versions, read only: the instructions, the model and the reasoning effort, with what each version changed, its held-out scores, who proposed it and who approved it.
 - The latest dispatch: where each of its claims stands, what it cost and how long it took, and when it ends a summary of what was approved, declined and referred, and what still needs a handler.
-- The Scoreboard: how often the agent agrees with our handlers on our two labelled sets of claims, what its mistakes would cost, and its cost and time per claim. An evaluation works copies of the claims, so it never changes the queue.
+- The Scoreboard: how often the agent agrees with our handlers on our two labelled sets of claims, what its mistakes would cost, the judge's grade for its explanations, and its cost and time per claim. An evaluation works copies of the claims, so it never changes the queue.
+- The improver's rounds: where the open one has got to, the proposal waiting for approval, and each round's scores before and after, verdict and cost.
+- The settings: the approval limit, the rule's floors, noise and tolerance, a round's spending limit and how many claim agents it uses, with who changed what and when.
 
 ## Rules
 
-- A payout over $1,000 needs a handler's sign-off. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay.
+- Every page needs a signed-in handler. The backend checks who takes each action and records them.
+- A payout over the approval limit, $1,000 unless it is changed in the settings, needs a sign-off by a handler who may approve over the limit. The same handlers start and stop rounds, decide on proposals and change settings. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay.
 - Decisions follow the policy wording, and the claims manual for what the wording does not settle, such as a third claim within 12 months, losses to wild animals and meals without receipts. The agent looks up the sections it needs, as a handler does, and the claim page shows what it read.
-- Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The agent must never see them.
+- Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them. The improver sees them for the evaluation set only, and of the held-out set it sees only the scores.
 - Amounts are in US dollars.
 
 ## Our records
@@ -44,6 +62,6 @@ Everything is in `data/`, described in `data/README.md`: the claims queue, the p
 
 ## Not for now
 
-- No sign-in. Everyone who uses the screens sees everything.
+- No sign-up, and no pages of a handler's own. Everyone who signs in sees everything.
 - No real payments.
 - No messages to customers.

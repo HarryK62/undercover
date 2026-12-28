@@ -1,6 +1,6 @@
 import type { ClaimSummary, Status } from "./api";
-import { decisionLabels, label, money, statusLabels } from "./format";
-import { PageHeader, Pending } from "./Page";
+import { day, decisionLabels, label, money, statusLabels } from "./format";
+import { PageHeader, Pending, Stale } from "./Page";
 import { RunPanel } from "./RunPanel";
 import { StatusBadge } from "./StatusBadge";
 import { useResource } from "./useResource";
@@ -26,6 +26,7 @@ export function Queue() {
 
   return (
     <section>
+      <Stale error={error} />
       <PageHeader
         title="Claims queue"
         aside={
@@ -69,7 +70,7 @@ export function Queue() {
                 </td>
                 <td>{claim.customer_name}</td>
                 <td>{label(claim.claim_type)}</td>
-                <td className="mono">{claim.submitted_on}</td>
+                <td className="mono">{day(claim.submitted_on)}</td>
                 <td className="amount mono">{money(claim.amount_claimed)}</td>
                 <td>
                   <StatusBadge status={claim.status} />

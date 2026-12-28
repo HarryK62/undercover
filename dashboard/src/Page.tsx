@@ -33,13 +33,38 @@ export function PageHeader({
 export function Pending({ error }: Readonly<{ error: string | null }>) {
   if (error === null) return <p className="muted">Loading…</p>;
   return (
-    <p className="error" role="alert">
-      {error}
+    <>
+      <p className="error" role="alert">
+        {error}
+      </p>
+      <p className="muted">Reload the page to try again.</p>
+    </>
+  );
+}
+
+/** Says that a page can't refresh, over the page so that nothing on it moves. */
+export function Stale({ error }: Readonly<{ error: string | null }>) {
+  if (error === null) return null;
+  return (
+    <p className="stale" role="status">
+      This page can&apos;t refresh, so it may be out of date. It keeps trying.
     </p>
   );
 }
 
 /** What a page or a panel says when there is nothing to show yet. */
-export function Empty({ children }: Readonly<{ children: ReactNode }>) {
-  return <p className="muted empty">{children}</p>;
+export function Empty({
+  children,
+  next,
+}: Readonly<{
+  children: ReactNode;
+  /** What to do about it. */
+  next?: string;
+}>) {
+  return (
+    <div className="muted">
+      <p>{children}</p>
+      {next && <p>{next}</p>}
+    </div>
+  );
 }

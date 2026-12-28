@@ -82,6 +82,16 @@ export function when(iso: string): string {
   return `${times.format(new Date(iso))} UTC`;
 }
 
+const days = new Intl.DateTimeFormat("en-US", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
+
+/** A date with no time, such as Jun 24, 2026. */
+export function day(iso: string): string {
+  return days.format(new Date(iso));
+}
+
 export function label(code: string): string {
   const words = code.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);

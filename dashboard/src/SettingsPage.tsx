@@ -99,7 +99,7 @@ function Rules(editing: Readonly<Editing>) {
         than its tolerance. Accuracy and the grade are compared by difference,
         cost and time as a share of the old value.
       </p>
-      <table>
+      <table className="inputs">
         <thead>
           <tr>
             <th>Measure</th>
@@ -145,7 +145,7 @@ function Limits(editing: Readonly<Editing>) {
   return (
     <div className="panel">
       <h2>Limits</h2>
-      <table>
+      <table className="inputs limits">
         <tbody>
           {rows.map(([name, help]) => (
             <tr key={name}>

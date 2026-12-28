@@ -1,9 +1,10 @@
 import type { Averages, RoundDetail } from "./api";
 import { duration, gradeText, modelCost, money, percent, when } from "./format";
-import { PageHeader, Pending } from "./Page";
+import { PageHeader, Pending, Stale } from "./Page";
 import { ProposalPanel } from "./ProposalPanel";
 import { FIELDS, inWords, NAMES } from "./settingFields";
-import { isOpen, stageText, verdictLabels } from "./stages";
+import { badgeOf, isOpen, stageText, verdictLabels } from "./stages";
+import { Badge } from "./StatusBadge";
 import { useResource } from "./useResource";
 
 const ROUND_POLL_MS = 3000;
@@ -55,13 +56,14 @@ function BeforeAndAfter({ round }: Readonly<{ round: RoundDetail }>) {
 function Facts({ round }: Readonly<{ round: RoundDetail }>) {
   return (
     <div className="panel">
-      <h2>{stageText(round)}</h2>
+      <h2>Summary</h2>
       <dl>
         {round.verdict && (
           <>
             <dt>Verdict</dt>
             <dd>
-              Version {round.version}: {verdictLabels[round.verdict]}.{" "}
+              Version {round.version}{" "}
+              <Badge kind={round.verdict}>{verdictLabels[round.verdict]}</Badge>{" "}
               {round.why}
             </dd>
           </>
@@ -130,10 +132,14 @@ export function RoundView({ roundId }: Readonly<{ roundId: string }>) {
   if (round === null) return <Pending error={error} />;
   return (
     <section>
+      <Stale error={error} />
       <PageHeader
         title={`Round ${roundId}`}
+        aside={<Badge kind={badgeOf(round)}>{stageText(round)}</Badge>}
         back={{ href: "#/improvement", label: "improvement" }}
-      />
+      >
+        What the improver proposed in this round, and whether our rule kept it.
+      </PageHeader>
       <Facts round={round} />
       <BeforeAndAfter round={round} />
       {round.proposals.map((p) => (

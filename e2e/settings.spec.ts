@@ -6,7 +6,7 @@ test("a senior handler changes a setting, and others can only look", async ({
 }) => {
   await page.getByRole("link", { name: "Settings" }).click();
   const limit = page.getByLabel("Spending limit for each round");
-  await expect(limit).toHaveValue("0.5");
+  await expect(limit).toHaveValue("0.50");
   await limit.fill("0.75");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(

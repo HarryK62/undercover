@@ -6,6 +6,6 @@
 4. IMPORTANT: avoid overly defensive code. Handle exceptions only when necessary.
 5. Use uv: ALWAYS `uv run`, NEVER `python3`.
 6. TypeScript: strict mode, never `any`.
-7. One module for each way out: every call to the backend from the agent is in `agent/api.py`, every call to the agent's service from the backend is in `backend/agent_service.py`. A new outside service gets a module of its own.
-8. The agent has five parts: `api.py`, `tools.py`, `harness.py`, `dispatcher.py` and `service.py`. Rules that must hold live in code or the backend, not in a prompt.
-9. Instructions for an agent state goals and what it has to work from, not a list of steps.
+7. One module for each way out: every call to the backend from the claim agent is in `agent/api.py` and from the improver in `agent/improver_api.py`, every call to the agent's service from the backend is in `backend/agent_service.py`, every call to the judge is in `backend/judge.py`, and the dashboard's Supabase client is in `dashboard/src/auth.ts`. A new outside service gets a module of its own.
+8. The agent has seven parts: `api.py`, `tools.py`, `harness.py`, `dispatcher.py`, `improver.py`, `improver_api.py` and `service.py`. Rules that must hold live in code or the backend, not in a prompt.
+9. Instructions for an agent state goals and what it has to work from, not a list of steps. The improver's recipe is data it follows, so it may be one.

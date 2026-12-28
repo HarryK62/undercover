@@ -9,6 +9,7 @@ import {
   runTime,
   when,
 } from "./format";
+import { Empty, Pending } from "./Page";
 import { StartRun } from "./StartRun";
 import { StatusBadge } from "./StatusBadge";
 import { useResource } from "./useResource";
@@ -105,10 +106,12 @@ function DispatchDetails({ dispatch }: Readonly<{ dispatch: Dispatch }>) {
 
 /** The latest dispatch: its claims, where each stands, and its summary. */
 export function RunPanel({ pollMs }: Readonly<{ pollMs: number }>) {
-  const { data: dispatch, refresh } = useResource<Dispatch | null>(
-    "/api/dispatches/latest",
-    pollMs,
-  );
+  const {
+    data: dispatch,
+    error,
+    loaded,
+    refresh,
+  } = useResource<Dispatch | null>("/api/dispatches/latest", pollMs);
   const running = dispatch?.status === "running";
   return (
     <div className="panel">
@@ -119,15 +122,17 @@ export function RunPanel({ pollMs }: Readonly<{ pollMs: number }>) {
           path="/api/dispatches"
           body={{}}
           label="Start a dispatch"
-          running={running}
+          running={running || !loaded}
           onStarted={refresh}
         />
       </div>
-      {dispatch ? (
-        <DispatchDetails dispatch={dispatch} />
-      ) : (
-        <p className="muted">The agent hasn&apos;t worked the queue yet.</p>
+      {!loaded && <Pending error={error} />}
+      {loaded && dispatch === null && (
+        <Empty next="Start a dispatch to work the claims waiting below.">
+          The agent hasn&apos;t worked the queue yet.
+        </Empty>
       )}
+      {dispatch && <DispatchDetails dispatch={dispatch} />}
     </div>
   );
 }

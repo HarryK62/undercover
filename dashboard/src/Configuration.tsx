@@ -1,7 +1,8 @@
 import type { Configuration as Current, Version, VersionDiff } from "./api";
 import { Diff } from "./Diff";
 import { gradeText, modelName, percent, versionLabels, when } from "./format";
-import { PageHeader, Pending } from "./Page";
+import { PageHeader, Pending, Stale } from "./Page";
+import { Badge } from "./StatusBadge";
 import { useResource } from "./useResource";
 
 const VERSIONS_POLL_MS = 5000;
@@ -9,9 +10,9 @@ const VERSIONS_POLL_MS = 5000;
 function VersionBadge({ version }: Readonly<{ version: Version }>) {
   const state = version.current ? "current" : version.state;
   return (
-    <span className={`badge badge-${state}`}>
+    <Badge kind={state}>
       {version.current ? "Current" : versionLabels[version.state]}
-    </span>
+    </Badge>
   );
 }
 
@@ -22,7 +23,7 @@ function VersionRow({ version }: Readonly<{ version: Version }>) {
         <a href={`#/configuration/${String(version.version)}`}>
           Version {version.version}
         </a>
-        <div className="muted small">{when(version.created_at)}</div>
+        <div className="muted small nowrap">{when(version.created_at)}</div>
       </td>
       <td>
         <VersionBadge version={version} />
@@ -74,6 +75,7 @@ export function Configuration() {
   if (versions === null) return <Pending error={error} />;
   return (
     <section>
+      <Stale error={error} />
       <PageHeader title="Configuration">
         The claim agent&apos;s instructions, model and reasoning effort, kept in
         versions.
@@ -129,15 +131,18 @@ export function SetupChange({
 /** One version: why it was made and what it changed. */
 export function VersionView({ version }: Readonly<{ version: string }>) {
   const path = `/api/configuration/versions/${version}`;
-  const { data: used, error } = useResource<Current>(path, null);
-  const { data: diff } = useResource<VersionDiff>(`${path}/diff`, null);
-  const { data: versions } = useResource<Version[]>(
+  const { data: used, error: usedError } = useResource<Current>(path, null);
+  const { data: diff, error: diffError } = useResource<VersionDiff>(
+    `${path}/diff`,
+    null,
+  );
+  const { data: versions, error: listError } = useResource<Version[]>(
     "/api/configuration/versions",
     null,
   );
   const listed = versions?.find((v) => String(v.version) === version);
   if (used === null || diff === null || !listed) {
-    return <Pending error={error} />;
+    return <Pending error={usedError ?? diffError ?? listError} />;
   }
   return (
     <section>

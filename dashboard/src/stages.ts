@@ -37,3 +37,9 @@ export function stageText(round: Round): string {
       return "Stopped";
   }
 }
+
+/** The color of a round's stage: ended, waiting for a handler, or working. */
+export function badgeOf(round: Round): string {
+  if (!isOpen(round)) return round.stage;
+  return round.stage.endsWith("_waiting") ? "awaiting_signoff" : "running";
+}

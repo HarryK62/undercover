@@ -2,10 +2,11 @@ import type { Recipe, Round, RoundDetail, Version } from "./api";
 import { ConfirmAction } from "./ConfirmAction";
 import { gradeText, modelCost, money, percent, when } from "./format";
 import { useHandler } from "./handler";
-import { Empty, PageHeader, Pending } from "./Page";
+import { Empty, PageHeader, Pending, Stale } from "./Page";
 import { ProposalPanel } from "./ProposalPanel";
 import { ScoreChart } from "./ScoreChart";
-import { isOpen, stageText, verdictLabels } from "./stages";
+import { badgeOf, isOpen, stageText, verdictLabels } from "./stages";
+import { Badge } from "./StatusBadge";
 import { useResource } from "./useResource";
 
 export const ROUNDS_POLL_MS = 3000;
@@ -58,7 +59,9 @@ function OpenRound({
         </p>
         {round.verdict && (
           <p>
-            Version {round.version}: {verdictLabels[round.verdict]}. {round.why}
+            Version {round.version}{" "}
+            <Badge kind={round.verdict}>{verdictLabels[round.verdict]}</Badge>{" "}
+            {round.why}
           </p>
         )}
       </div>
@@ -121,7 +124,7 @@ function RoundRow({ round }: Readonly<{ round: Round }>) {
         <a href={`#/improvement/${String(round.round_id)}`}>
           Round {round.round_id}
         </a>
-        <div className="muted small">{when(round.started_at)}</div>
+        <div className="muted small nowrap">{when(round.started_at)}</div>
       </td>
       <td>
         {round.version === null ? (
@@ -134,11 +137,9 @@ function RoundRow({ round }: Readonly<{ round: Round }>) {
       </td>
       <td className="wide">
         {round.verdict ? (
-          <span className={`badge badge-${round.verdict}`}>
-            {verdictLabels[round.verdict]}
-          </span>
+          <Badge kind={round.verdict}>{verdictLabels[round.verdict]}</Badge>
         ) : (
-          stageText(round)
+          <Badge kind={badgeOf(round)}>{stageText(round)}</Badge>
         )}
         <div className="muted small">{round.why ?? round.note}</div>
       </td>
@@ -154,7 +155,9 @@ function Rounds({ rounds }: Readonly<{ rounds: Round[] }>) {
     <div className="panel">
       <h2>Rounds</h2>
       {rounds.length === 0 ? (
-        <Empty>There are no rounds yet.</Empty>
+        <Empty next="Start one above to improve the claim agent.">
+          There are no rounds yet.
+        </Empty>
       ) : (
         <table>
           <thead>
@@ -201,7 +204,7 @@ function Recipes() {
                   <a href={`#/improvement/recipes/${String(r.version)}`}>
                     Recipe {r.version}
                   </a>
-                  <div className="muted small">{when(r.created_at)}</div>
+                  <div className="muted small nowrap">{when(r.created_at)}</div>
                 </td>
                 <td className="wide">{r.reason}</td>
                 <td>{r.approved_by ?? "Our team"}</td>
@@ -243,6 +246,7 @@ export function Improvement() {
   const waiting = open?.stage.endsWith("_waiting") ? open : undefined;
   return (
     <section>
+      <Stale error={error} />
       <PageHeader title="Improvement">
         An improver proposes better instructions for the claim agent, one change
         a round, and a handler approves each one before it is tried.

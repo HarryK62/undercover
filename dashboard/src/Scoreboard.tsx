@@ -7,14 +7,14 @@ import {
   modelName,
   money,
   percent,
-  runLabels,
   runTime,
   setLabels,
   setName,
   when,
 } from "./format";
-import { Empty, PageHeader, Pending } from "./Page";
+import { Empty, PageHeader, Pending, Stale } from "./Page";
 import { StartRun } from "./StartRun";
+import { RunBadge } from "./StatusBadge";
 import { useResource } from "./useResource";
 
 export const SCOREBOARD_POLL_MS = 3000;
@@ -68,16 +68,19 @@ function Row({ evaluation }: Readonly<{ evaluation: EvaluationSummary }>) {
     <tr>
       <td>
         <a href={`#/evaluations/${String(id)}`}>Evaluation {id}</a>
-        <div className="muted small">{when(evaluation.started_at)}</div>
+        <div className="muted small nowrap">{when(evaluation.started_at)}</div>
       </td>
       <td>
         {setName(evaluation)}
         <div className="muted small">
-          Version {evaluation.version}, {modelName(evaluation)},{" "}
-          {evaluation.agents} at once
+          Version {evaluation.version}, {evaluation.agents} at once
+          <br />
+          {modelName(evaluation)}
         </div>
       </td>
-      <td>{runLabels[evaluation.status]}</td>
+      <td>
+        <RunBadge status={evaluation.status} />
+      </td>
       <td className="amount">{scores && percent(scores.decision_accuracy)}</td>
       <td className="amount">{scores && percent(scores.accuracy)}</td>
       <td className="amount">{scores && money(scores.cost_of_mistakes)}</td>
@@ -110,6 +113,7 @@ export function Scoreboard() {
 
   return (
     <section>
+      <Stale error={error} />
       <PageHeader title="Scoreboard">
         How often the agent agrees with our handlers. An evaluation works copies
         of the claims, so the queue stays as it is.
@@ -123,7 +127,9 @@ export function Scoreboard() {
       </div>
       <div className="panel">
         {evaluations.length === 0 ? (
-          <Empty>There are no evaluations yet.</Empty>
+          <Empty next="Start one above to see how the agent does.">
+            There are no evaluations yet.
+          </Empty>
         ) : (
           <table>
             <thead>

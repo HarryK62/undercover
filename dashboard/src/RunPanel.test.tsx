@@ -118,6 +118,17 @@ it("says when there has been no dispatch", async () => {
   ).toBeDefined();
 });
 
+it("doesn't call a failed request an empty queue", async () => {
+  serve({ [LATEST]: new Reply(500, { detail: "The database is down." }) });
+  render(<RunPanel pollMs={3000} />);
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The database is down.",
+  );
+  expect(screen.getByText("Reload the page to try again.")).toBeDefined();
+  expect(screen.queryByText(/hasn't worked the queue/)).toBeNull();
+  expect(startButton().disabled).toBe(true);
+});
+
 async function agentsAtOnce() {
   return screen.findByLabelText<HTMLInputElement>("Claim agents at once");
 }

@@ -12,7 +12,7 @@
   --ink: light-dark(var(--midnight), var(--sea-mist));
   --muted: light-dark(#4d6b76, #8fa9b1);
   --rule: light-dark(#e2eaec, #12333e);
-  --link: light-dark(var(--cerulean), #5cc4e6);
+  --link: light-dark(#0d6e8f, #5cc4e6);
   --paid: light-dark(#04795b, #5ff0c6);
   --error: light-dark(#c41e45, #ff7d9b);
 
@@ -83,6 +83,8 @@ h3 {
   display: flex;
   align-items: center;
   gap: 2.5rem;
+  max-width: 1280px;
+  margin: 0 auto;
   padding: 1rem 2rem;
 }
 
@@ -140,8 +142,15 @@ main {
   overflow-x: auto;
 }
 
+.panel > :last-child,
+.panel > :last-child > :last-child {
+  margin-bottom: 0;
+}
+
+/* Out by the cells' own padding, so the text lines up with the heading above. */
 table {
-  width: 100%;
+  width: calc(100% + 1rem);
+  margin: 0 -0.5rem;
   border-collapse: collapse;
 }
 
@@ -153,6 +162,7 @@ td {
 }
 
 thead th {
+  vertical-align: bottom;
   color: var(--muted);
   font-size: 0.85rem;
   font-weight: 600;
@@ -182,7 +192,17 @@ tfoot td {
   color: var(--midnight);
 }
 
+.count .number {
+  display: inline-block;
+  min-width: 1.6rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  text-align: center;
+  color: var(--midnight);
+}
+
 .badge-waiting,
+.badge-running,
 .badge-under_test,
 .count-waiting .number {
   background: var(--cerulean);
@@ -190,6 +210,7 @@ tfoot td {
 }
 
 .badge-in_progress,
+.badge-rejected,
 .badge-rolled_back,
 .count-in_progress .number {
   background: var(--coral);
@@ -201,6 +222,8 @@ tfoot td {
 }
 
 .badge-decided,
+.badge-finished,
+.badge-approved,
 .badge-current,
 .badge-kept,
 .count-decided .number {
@@ -220,15 +243,6 @@ tfoot td {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.count .number {
-  display: inline-block;
-  min-width: 1.6rem;
-  padding: 0.1rem 0.4rem;
-  border-radius: 999px;
-  text-align: center;
-  color: var(--midnight);
 }
 
 .columns {
@@ -414,6 +428,7 @@ td .mono {
 
 th.amount {
   font-family: inherit;
+  white-space: normal;
 }
 
 .summary p {
@@ -737,4 +752,27 @@ textarea {
 
 .dot.not-kept {
   margin-left: 1rem;
+}
+
+.inputs td {
+  vertical-align: middle;
+}
+
+.limits .unit {
+  display: none;
+}
+
+.stale {
+  position: fixed;
+  right: 2rem;
+  bottom: 1rem;
+  margin: 0;
+  padding: 0.75rem 1.25rem;
+  border-radius: 12px;
+  color: var(--midnight);
+  background: var(--marigold);
+}
+
+.nowrap {
+  white-space: nowrap;
 }
