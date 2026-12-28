@@ -221,16 +221,16 @@ The tables and seeding for versions, recipes and settings; `data/improvement.jso
 - [x] Tests: the cap on model calls holds across two approvals, a call's cost is counted once across a pause, and each row of the table of edges above has a test.
 - [x] A test finds the improver has only its four tools, and that no operation in its client changes a setting, the models allowed, the sets or the judge.
 - [x] With the Langfuse keys set, a test finds the improver's config has the round's session, and its evaluations' claims are tagged with the round and the run.
-- [ ] `npm run check:python` passes in a worktree without `.env`.
+- [x] `npm run check:python` passes in a worktree without `.env`.
 
 ### Phase 5: the Improvement page
 
 Start and stop, where the round has got to, the proposal with its diff and the approve and reject forms, the rounds so far, the chart in SVG, and the recipe's versions, using the same diff view as the Configuration page.
 
-- [ ] `vitest`: each stage shows in words, with the count for evaluations ("2 of 3"); a rejection needs a reason; each action asks for confirmation; a 409 shows what is running; Marcus sees the page with the reason he can't act.
-- [ ] `vitest`: the chart shows each version tried with its held-out accuracy and grade, has a text alternative, and shows an empty state with none.
-- [ ] End to end: the test plays a proposal in through the API, approves it on the page after the dialog, and the service's stand-in receives the proposal and Dana's id. A rejection sends its reason.
-- [ ] In the browser: every stage played in through the API, in light and dark mode, with no movement on the page over three polls.
+- [x] `vitest`: each stage shows in words, with the count for evaluations ("2 of 3"); a rejection needs a reason; each action asks for confirmation; a 409 shows what is running; Marcus sees the page with the reason he can't act.
+- [x] `vitest`: the chart shows each version tried with its held-out accuracy and grade, has a text alternative, and shows an empty state with none.
+- [x] End to end: the test plays a proposal in through the API, approves it on the page after the dialog, and the service's stand-in receives the proposal and Dana's id. A rejection sends its reason.
+- [x] In the browser: every stage played in through the API, in light and dark mode, with no movement on the page over three polls.
 - [ ] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 6: the look, the live runs and the documents

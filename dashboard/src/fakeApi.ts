@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { createElement } from "react";
 import { vi } from "vitest";
 import type {
+  Averages,
   Claim,
   ClaimSummary,
   Dispatch,
@@ -10,6 +11,9 @@ import type {
   EvaluationClaim,
   Handler,
   Policy,
+  Proposal,
+  RoundDetail,
+  Settings,
   Step,
   Version,
 } from "./api";
@@ -245,7 +249,106 @@ export function version(overrides: Partial<Version> = {}): Version {
     based_on: null,
     approved_by: null,
     created_at: "2026-12-28T10:00:00+00:00",
+    round_id: null,
+    held_out: averages(),
     ...overrides,
+  };
+}
+
+export function averages(overrides: Partial<Averages> = {}): Averages {
+  return {
+    runs: 2,
+    decision_accuracy: 0.8,
+    accuracy: 0.76,
+    cost_of_mistakes: 900,
+    straight_through: 0.8,
+    grade: 1.5,
+    cost_per_claim: 0.0012,
+    seconds_per_claim: 130,
+    model_seconds_per_claim: 13.4,
+    ...overrides,
+  };
+}
+
+export const settings: Settings = {
+  approval_limit: 1000,
+  accuracy_floor: 0.6,
+  grade_floor: 1,
+  accuracy_noise: 0.1,
+  grade_noise: 0.15,
+  cost_noise: 0.15,
+  time_noise: 0.15,
+  accuracy_tolerance: 0.1,
+  grade_tolerance: 0.15,
+  cost_tolerance: 1,
+  time_tolerance: 0.25,
+  round_limit: 0.5,
+  agents: 25,
+};
+
+export function proposal(overrides: Partial<Proposal> = {}): Proposal {
+  const luna = { model: "openai/gpt-6-luna", reasoning_effort: "low" };
+  return {
+    proposal_id: 4,
+    kind: "change",
+    based_on: 1,
+    before: luna,
+    after: { ...luna, reasoning_effort: "medium" },
+    lines: [{ kind: "added", text: "Check every exclusion." }],
+    reason: "It approves claims our handlers refer.",
+    created_at: "2026-12-28T10:05:00+00:00",
+    decision: null,
+    decision_reason: null,
+    decided_by: null,
+    decided_at: null,
+    ...overrides,
+  };
+}
+
+export function round(overrides: Partial<RoundDetail> = {}): RoundDetail {
+  return {
+    round_id: 1,
+    stage: "improving",
+    progress: null,
+    recipe_version: 1,
+    settings,
+    base_version: 1,
+    version: null,
+    tried: null,
+    reason: null,
+    verdict: null,
+    why: null,
+    before: null,
+    after: null,
+    note: null,
+    cost: 0.0912,
+    started_by: "Dana Whitfield",
+    started_at: "2026-12-28T10:00:00.000+00:00",
+    finished_at: null,
+    proposals: [],
+    ...overrides,
+  };
+}
+
+/** The routes the Improvement page needs, with one round. */
+export function improvementRoutes(
+  one: RoundDetail | null,
+): Record<string, unknown> {
+  return {
+    "GET /api/rounds": one ? [one] : [],
+    "GET /api/rounds/1": one,
+    "GET /api/configuration/versions": [version()],
+    "GET /api/recipes": [
+      {
+        version: 1,
+        recipe: "1. Call read_results.",
+        reason: "The first recipe, from our team's lab.",
+        approved_by: null,
+        created_at: "2026-12-28T10:00:00+00:00",
+        round_id: null,
+      },
+    ],
+    "GET /api/recipes/1/diff": { version: 1, based_on: null, lines: [] },
   };
 }
 

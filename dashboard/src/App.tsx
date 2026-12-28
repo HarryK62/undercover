@@ -7,8 +7,11 @@ import { Configuration, VersionView } from "./Configuration";
 import { errorText } from "./errors";
 import { EvaluationView } from "./EvaluationView";
 import { SignedInHandler } from "./handler";
+import { Improvement } from "./Improvement";
 import { Pending } from "./Page";
 import { Queue } from "./Queue";
+import { RecipeView } from "./RecipeView";
+import { RoundView } from "./RoundView";
 import { Scoreboard } from "./Scoreboard";
 import { SettingsPage } from "./SettingsPage";
 import { SignIn } from "./SignIn";
@@ -16,6 +19,7 @@ import { SignIn } from "./SignIn";
 const PAGES = [
   { hash: "#/", name: "Queue" },
   { hash: "#/scoreboard", name: "Scoreboard" },
+  { hash: "#/improvement", name: "Improvement" },
   { hash: "#/configuration", name: "Configuration" },
   { hash: "#/settings", name: "Settings" },
 ];
@@ -23,6 +27,7 @@ const PAGES = [
 /** The page in the menu that a hash belongs to. */
 function menuPage(hash: string): string {
   if (hash === "#/settings") return hash;
+  if (hash.startsWith("#/improvement")) return "#/improvement";
   if (hash.startsWith("#/configuration")) return "#/configuration";
   const scores = /^#\/(scoreboard|evaluations\/|claims\/EV)/.test(hash);
   return scores ? "#/scoreboard" : "#/";
@@ -36,6 +41,11 @@ function Page({ hash }: Readonly<{ hash: string }>) {
     return <EvaluationView key={evaluation[1]} runId={evaluation[1]} />;
   }
   if (hash === "#/scoreboard") return <Scoreboard />;
+  const round = /^#\/improvement\/(\d+)$/.exec(hash);
+  if (round) return <RoundView key={round[1]} roundId={round[1]} />;
+  const recipe = /^#\/improvement\/recipes\/(\d+)$/.exec(hash);
+  if (recipe) return <RecipeView key={recipe[1]} version={recipe[1]} />;
+  if (hash === "#/improvement") return <Improvement />;
   const version = /^#\/configuration\/(\d+)$/.exec(hash);
   if (version) return <VersionView key={version[1]} version={version[1]} />;
   if (hash === "#/configuration") return <Configuration />;

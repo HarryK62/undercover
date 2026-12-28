@@ -1,6 +1,6 @@
 import type { Configuration as Current, Version, VersionDiff } from "./api";
 import { Diff } from "./Diff";
-import { modelName, versionLabels, when } from "./format";
+import { gradeText, modelName, percent, versionLabels, when } from "./format";
 import { PageHeader, Pending } from "./Page";
 import { useResource } from "./useResource";
 
@@ -28,7 +28,22 @@ function VersionRow({ version }: Readonly<{ version: Version }>) {
         <VersionBadge version={version} />
       </td>
       <td>{modelName(version)}</td>
+      <td className="amount">
+        {version.held_out && percent(version.held_out.accuracy)}
+      </td>
+      <td className="amount">
+        {version.held_out && gradeText(version.held_out.grade)}
+      </td>
       <td className="wide">{version.reason}</td>
+      <td>
+        {version.round_id === null ? (
+          "Our team"
+        ) : (
+          <a href={`#/improvement/${String(version.round_id)}`}>
+            Improver, round {version.round_id}
+          </a>
+        )}
+      </td>
       <td>{version.approved_by ?? "Our team"}</td>
     </tr>
   );
@@ -71,7 +86,10 @@ export function Configuration() {
               <th>Version</th>
               <th>Status</th>
               <th>Model</th>
+              <th className="amount">Held-out accuracy</th>
+              <th className="amount">Held-out grade</th>
               <th>Reason</th>
+              <th>Proposed by</th>
               <th>Approved by</th>
             </tr>
           </thead>

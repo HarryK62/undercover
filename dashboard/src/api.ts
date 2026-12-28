@@ -226,6 +226,38 @@ export interface Version {
   based_on: number | null;
   approved_by: string | null;
   created_at: string;
+  /** The round it was proposed in, or null for our team's first version. */
+  round_id: number | null;
+  /** The average of the held-out evaluations its rounds ran. */
+  held_out: Averages | null;
+}
+
+/** The averages of a version's evaluations on one set. */
+export interface Averages {
+  runs: number;
+  decision_accuracy: number;
+  accuracy: number;
+  cost_of_mistakes: number;
+  straight_through: number;
+  grade: number;
+  cost_per_claim: number;
+  seconds_per_claim: number;
+  model_seconds_per_claim: number;
+}
+
+export interface Recipe {
+  version: number;
+  recipe: string;
+  reason: string;
+  approved_by: string | null;
+  created_at: string;
+  round_id: number | null;
+}
+
+export interface RecipeDiff {
+  version: number;
+  based_on: number | null;
+  lines: DiffLine[];
 }
 
 export interface DiffLine {
@@ -281,6 +313,57 @@ export interface SettingsView {
   settings: Settings;
   changes: SettingChange[];
   models: AllowedModel[];
+}
+
+export type Stage =
+  | "first_evaluations"
+  | "improving"
+  | "change_waiting"
+  | "evaluations"
+  | "recipe_waiting"
+  | "finished"
+  | "stopped";
+export type RoundVerdict = "kept" | "rolled_back" | "stopped";
+
+export interface Round {
+  round_id: number;
+  stage: Stage;
+  /** How many of a stage's evaluations have started. */
+  progress: { started: number; planned: number } | null;
+  recipe_version: number;
+  settings: Settings;
+  base_version: number;
+  version: number | null;
+  tried: Setup | null;
+  reason: string | null;
+  verdict: RoundVerdict | null;
+  why: string | null;
+  before: Averages | null;
+  after: Averages | null;
+  note: string | null;
+  cost: number;
+  started_by: string;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface Proposal {
+  proposal_id: number;
+  kind: "change" | "recipe";
+  based_on: number;
+  before: Setup | null;
+  after: Setup | null;
+  lines: DiffLine[];
+  reason: string;
+  created_at: string;
+  decision: "approved" | "rejected" | null;
+  decision_reason: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+}
+
+export interface RoundDetail extends Round {
+  proposals: Proposal[];
 }
 
 async function read<T>(response: Response): Promise<T> {
