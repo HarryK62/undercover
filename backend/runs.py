@@ -1,15 +1,19 @@
-"""Dispatches: the claims each works, what they cost and how they ended."""
+"""Dispatches and evaluations: the claims each works, what they cost and how they
+ended."""
 
 import json
 from typing import Any
 
-from sqlalchemy import Connection, Table, func, insert, select, update
+from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
 
-from backend import db
+from backend import db, scoring
 from backend.models import (
     Dispatch,
     DispatchClaim,
     DispatchSummary,
+    Evaluation,
+    EvaluationClaim,
+    EvaluationSummary,
     HeldPayout,
     Run,
     RunIn,
@@ -27,25 +31,74 @@ def totals(table: Table, amount: str) -> Any:
     )
 
 
+def run_columns() -> list[Any]:
+    """A run's columns, named so they can be read beside a claim's."""
+    return [column.label(f"run_{column.name}") for column in db.runs.c]
+
+
+def run_of(row: RowMapping) -> dict[str, Any]:
+    return {column.name: row[f"run_{column.name}"] for column in db.runs.c}
+
+
 def queue_to_work(database: Connection) -> list[str]:
     """The claims in progress and waiting, oldest submitted first."""
     c = db.claims
     rows = database.execute(
         select(c.c.claim_id, c.c.body)
-        .where(c.c.status.in_(("in_progress", "waiting")))
+        .where(c.c.status.in_(("in_progress", "waiting")), c.c.evaluation_id.is_(None))
         .order_by(c.c.position)
     )
     submitted = {row.claim_id: json.loads(row.body)["submitted_on"] for row in rows}
     return sorted(submitted, key=lambda claim_id: submitted[claim_id])
 
 
+def copy_claims(database: Connection, body: RunIn, run_id: int) -> list[str]:
+    """Copy a labelled set's claims for an evaluation, oldest submitted first. Each
+    copy has an id of its own, in its record too."""
+    answers = db.handler_decisions
+    source = db.held_out_claims if body.claim_set == "held_out" else db.claims
+    wanted = (
+        select(source.c.body)
+        .join(answers, answers.c.claim_id == source.c.claim_id)
+        .where(answers.c.claim_set == body.claim_set)
+        .order_by(source.c.claim_id)
+    )
+    if body.tiny:
+        wanted = wanted.where(answers.c.tiny)
+    records = [json.loads(text) for text in database.execute(wanted).scalars()]
+    copies = [
+        {
+            "claim_id": f"EV{run_id}-{record['claim_id']}",
+            "position": position,
+            "customer_id": record["customer_id"],
+            "status": "waiting",
+            "attempts": 0,
+            "evaluation_id": run_id,
+            "copy_of": record["claim_id"],
+            "body": json.dumps(
+                {**record, "claim_id": f"EV{run_id}-{record['claim_id']}"}
+            ),
+        }
+        for position, record in enumerate(
+            sorted(records, key=lambda record: record["submitted_on"])
+        )
+    ]
+    database.execute(insert(db.claims), copies)
+    return [copy["claim_id"] for copy in copies]
+
+
 def create(database: Connection, body: RunIn) -> Run:
-    """Create a run with the claims it will work."""
+    """Create a run with the claims it will work: the queue's, or for an evaluation
+    copies of its set's."""
     values = {**body.model_dump(), "status": "running", "started_at": db.precise_now()}
     run_id = database.execute(
         insert(db.runs).values(**values).returning(db.runs.c.run_id)
     ).scalar_one()
-    claim_ids = queue_to_work(database)
+    claim_ids = (
+        queue_to_work(database)
+        if body.kind == "dispatch"
+        else copy_claims(database, body, run_id)
+    )
     if claim_ids:
         database.execute(
             insert(db.run_claims),
@@ -99,6 +152,12 @@ def summarize(claims: list[DispatchClaim]) -> DispatchSummary:
     )
 
 
+def for_claim(table: Any) -> Any:
+    """Join a table of a run's claims to the run's list of them."""
+    listed = db.run_claims.c
+    return (table.c.run_id == listed.run_id) & (table.c.claim_id == listed.claim_id)
+
+
 def latest_dispatch(database: Connection) -> Dispatch | None:
     """Read the latest dispatch and its claims in one query, since the queue page
     asks for it every few seconds."""
@@ -108,13 +167,10 @@ def latest_dispatch(database: Connection) -> Dispatch | None:
         select(func.max(r.c.run_id)).where(r.c.kind == "dispatch").scalar_subquery()
     )
 
-    def for_claim(table: Any) -> Any:
-        return (table.c.run_id == m.c.run_id) & (table.c.claim_id == m.c.claim_id)
-
     rows = (
         database.execute(
             select(
-                *(column.label(f"run_{column.name}") for column in r.c),
+                *run_columns(),
                 c.c.claim_id,
                 c.c.status,
                 c.c.body,
@@ -145,10 +201,97 @@ def latest_dispatch(database: Connection) -> Dispatch | None:
         for row in rows
         if row["claim_id"]
     ]
-    run = {column.name: rows[0][f"run_{column.name}"] for column in r.c}
+    run = run_of(rows[0])
     return Dispatch(
         **run,
         claims=claims,
         summary=None if run["status"] == "running" else summarize(claims),
         cost=sum(claim.cost for claim in claims),
+    )
+
+
+def evaluation_rows(
+    database: Connection, which: Any, *more: Any
+) -> dict[int, list[RowMapping]]:
+    """Read evaluations' claims beside the handlers' decisions, in one query, and
+    group them by evaluation, newest first."""
+    r, m, c, d = db.runs, db.run_claims, db.claims, db.decisions
+    h = db.handler_decisions
+    costs, times = totals(db.model_calls, "cost"), totals(db.work_periods, "seconds")
+    rows = database.execute(
+        select(
+            *run_columns(),
+            d.c.decision,
+            d.c.payout,
+            h.c.decision.label("handler_decision"),
+            h.c.payout.label("handler_payout"),
+            func.coalesce(costs.c.cost, 0).label("cost"),
+            func.coalesce(times.c.seconds, 0).label("seconds"),
+            *more,
+        )
+        .select_from(
+            r.join(m, m.c.run_id == r.c.run_id)
+            .join(c, c.c.claim_id == m.c.claim_id)
+            .join(h, h.c.claim_id == c.c.copy_of)
+            .outerjoin(d, d.c.claim_id == m.c.claim_id)
+            .outerjoin(costs, for_claim(costs))
+            .outerjoin(times, for_claim(times))
+        )
+        .where(r.c.kind == "evaluation", which)
+        .order_by(r.c.run_id.desc(), m.c.position)
+    ).mappings()
+    grouped: dict[int, list[RowMapping]] = {}
+    for row in rows:
+        grouped.setdefault(row["run_run_id"], []).append(row)
+    return grouped
+
+
+def scored(row: RowMapping) -> scoring.Scored:
+    return scoring.Scored(
+        agent=scoring.answer(row["decision"], row["payout"]),
+        handler=scoring.Answer(row["handler_decision"], row["handler_payout"]),
+        cost=row["cost"],
+        seconds=row["seconds"],
+    )
+
+
+def summary_of(rows: list[RowMapping]) -> EvaluationSummary:
+    run = run_of(rows[0])
+    ended = run["status"] != "running"
+    return EvaluationSummary(
+        **run,
+        claim_count=len(rows),
+        scores=scoring.score([scored(row) for row in rows]) if ended else None,
+    )
+
+
+def list_evaluations(database: Connection) -> list[EvaluationSummary]:
+    every = evaluation_rows(database, db.runs.c.kind == "evaluation")
+    return [summary_of(rows) for rows in every.values()]
+
+
+def evaluation_claim(row: RowMapping) -> EvaluationClaim:
+    """A copy with its score, unless the agent may still decide it."""
+    settled = row["decision"] is not None or row["run_status"] != "running"
+    claim = scored(row)
+    return EvaluationClaim.model_validate(
+        {
+            **row,
+            "summary": json.loads(row["body"])["summary"],
+            "right": scoring.is_right(claim.agent, claim.handler) if settled else None,
+            "mistake_cost": scoring.mistake_cost(claim.agent, claim.handler)
+            if settled
+            else None,
+        }
+    )
+
+
+def evaluation(database: Connection, run_id: int) -> Evaluation | None:
+    c = db.claims.c
+    more = (c.claim_id, c.copy_of, c.status, c.body, db.decisions.c.reason)
+    rows = evaluation_rows(database, db.runs.c.run_id == run_id, *more).get(run_id)
+    if rows is None:
+        return None
+    return Evaluation(
+        **dict(summary_of(rows)), claims=[evaluation_claim(row) for row in rows]
     )

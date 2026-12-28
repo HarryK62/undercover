@@ -19,6 +19,36 @@ function Loading({ error }: Readonly<{ error: string | null }>) {
   return <p className={error ? "error" : "muted"}>{error ?? "Loading…"}</p>;
 }
 
+/** The sign-off an approval is waiting for, if it is waiting for one. */
+function SignOffPanel({
+  claim,
+  onChange,
+}: Readonly<{ claim: Claim; onChange: () => void }>) {
+  const { decision, payment, status } = claim;
+  const held = status === "awaiting_signoff";
+  const left = status === "needs_handler" && payment === null;
+  if (decision?.decision !== "approve" || !(held || left)) return null;
+  if (claim.evaluation_id !== null) {
+    return (
+      <p className="muted">
+        This is a copy made for an evaluation, so nobody signs it off.
+      </p>
+    );
+  }
+  const payout = money(decision.payout);
+  return (
+    <SignOff
+      claimId={claim.claim_id}
+      message={
+        held
+          ? `The payout of ${payout} is over the approval limit. It is paid when a handler signs off.`
+          : `The agent approved ${payout} but couldn't pay it, so the claim is left for a handler. It is paid when a handler signs off.`
+      }
+      onSignedOff={onChange}
+    />
+  );
+}
+
 function DecisionPanel({
   claim,
   onChange,
@@ -53,22 +83,7 @@ function DecisionPanel({
           The agent is paying it.
         </p>
       )}
-      {claim.status === "awaiting_signoff" && (
-        <SignOff
-          claimId={claim.claim_id}
-          message={`The payout of ${money(decision.payout)} is over the approval limit. It is paid when a handler signs off.`}
-          onSignedOff={onChange}
-        />
-      )}
-      {claim.status === "needs_handler" &&
-        decision.decision === "approve" &&
-        payment === null && (
-          <SignOff
-            claimId={claim.claim_id}
-            message={`The agent approved ${money(decision.payout)} but couldn't pay it, so the claim is left for a handler. It is paid when a handler signs off.`}
-            onSignedOff={onChange}
-          />
-        )}
+      <SignOffPanel claim={claim} onChange={onChange} />
     </>
   );
 }
@@ -208,7 +223,13 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
   return (
     <section>
       <p>
-        <a href="#/">Back to the queue</a>
+        {claim.evaluation_id === null ? (
+          <a href="#/">Back to the queue</a>
+        ) : (
+          <a href={`#/evaluations/${String(claim.evaluation_id)}`}>
+            Back to evaluation {claim.evaluation_id}
+          </a>
+        )}
       </p>
       <div className="title-row">
         <h1>

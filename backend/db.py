@@ -33,8 +33,7 @@ from sqlalchemy import (
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 
-# The only files the backend reads. data/evals/ holds the handlers' own
-# decisions, which the agent must never see, so it is deliberately absent.
+# The only files the backend reads.
 SEED_FILES = (
     "claims.json",
     "policies.json",
@@ -44,6 +43,9 @@ SEED_FILES = (
     "company.json",
     "policy_wording.md",
     "claims_manual.md",
+    "evals/decisions.json",
+    "evals/held_out_claims.json",
+    "evals/held_out_decisions.json",
 )
 
 # Our tables, and the agent's checkpoints, live in a schema of their own on Postgres.
@@ -74,6 +76,9 @@ claims = Table(
     Column("attempts", Integer, nullable=False),
     # The agent's checkpointer thread for the attempt in hand, if any.
     Column("thread_id", Text),
+    # For a copy: the evaluation it was made for, and the claim it is a copy of.
+    Column("evaluation_id", Integer, ForeignKey("runs.run_id")),
+    Column("copy_of", Text),
     Column("body", Text, nullable=False),
 )
 policies = keyed("policies", "policy_id")
@@ -81,6 +86,19 @@ customers = keyed("customers", "customer_id")
 plans = keyed("plans", "plan")
 handlers = keyed("handlers", "handler_id")
 documents = keyed("documents", "name")
+# The answer key: our handlers' decisions on the evaluation set, which is the queue's
+# claims, and on the held-out set. The agent must never see them, so no operation on
+# a claim reads either table.
+held_out_claims = keyed("held_out_claims", "claim_id")
+handler_decisions = Table(
+    "handler_decisions",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    Column("claim_set", Text, nullable=False),
+    Column("decision", Text, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("tiny", Boolean, nullable=False),
+)
 decisions = Table(
     "decisions",
     metadata,
@@ -265,6 +283,35 @@ def seed(db: Connection) -> None:
             {"name": "claims_manual", "body": files["claims_manual.md"]},
         ],
     )
+    seed_answers(db, files)
+
+
+def seed_answers(db: Connection, files: dict[str, str]) -> None:
+    """Load the held-out claims, and the handlers' decisions on both sets."""
+    held_out = json.loads(files["evals/held_out_claims.json"])
+    for claim in held_out:
+        claim.pop("status")
+    db.execute(
+        insert(held_out_claims),
+        [{"claim_id": c["claim_id"], "body": json.dumps(c)} for c in held_out],
+    )
+    for claim_set, file in (
+        ("evaluation", "evals/decisions.json"),
+        ("held_out", "evals/held_out_decisions.json"),
+    ):
+        db.execute(
+            insert(handler_decisions),
+            [
+                {
+                    "claim_id": answer["claim_id"],
+                    "claim_set": claim_set,
+                    "decision": answer["decision"],
+                    "payout": answer["payout"],
+                    "tiny": answer["tiny"],
+                }
+                for answer in json.loads(files[file])
+            ],
+        )
 
 
 def init() -> None:

@@ -1,5 +1,5 @@
-"""The agent's service, on port 8002. The backend asks it to start a dispatch, one
-run at a time, and to carry on with a claim a handler has signed off.
+"""The agent's service, on port 8002. The backend asks it to start a dispatch or an
+evaluation, one at a time, and to carry on with a claim a handler has signed off.
 """
 
 import logging
@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from functools import cache
 from http import HTTPStatus
+from typing import Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
@@ -101,15 +102,29 @@ class DispatchIn(BaseModel):
     agents: int = Field(ge=1, le=25)
 
 
-def work_run(agents: int) -> None:
+class EvaluationIn(DispatchIn):
+    claim_set: Literal["evaluation", "held_out"]
+    tiny: bool
+
+
+def create_run(body: DispatchIn | EvaluationIn) -> int:
+    model_used = model_settings()
+    if isinstance(body, EvaluationIn):
+        return api.create_run(
+            "evaluation", body.claim_set, body.tiny, body.agents, model_used
+        )
+    return api.create_run("dispatch", None, False, body.agents, model_used)
+
+
+def work_run(body: DispatchIn | EvaluationIn) -> None:
     """Create a run and work its claims, then say whether it finished. The caller
     holds `running`, which this lets go of."""
     try:
         # A run whose end couldn't be recorded, as the backend was down.
         api.stop_open_runs()
-        run_id = api.create_run("dispatch", None, False, agents, model_settings())
+        run_id = create_run(body)
         try:
-            finished = dispatch(graphs(), agents, run_id, [])
+            finished = dispatch(graphs(), body.agents, run_id, [])
         except Exception:
             log.exception(f"Run {run_id} failed")
             finished = False
@@ -120,7 +135,7 @@ def work_run(agents: int) -> None:
         running.release()
 
 
-def start_run(agents: int) -> None:
+def start_run(body: DispatchIn | EvaluationIn) -> None:
     """Start a run in the background, or refuse while another is going."""
     if not ready.is_set():
         raise HTTPException(
@@ -133,11 +148,18 @@ def start_run(agents: int) -> None:
             "A dispatch or an evaluation is already running. "
             "Start another when it has finished.",
         )
-    threading.Thread(target=work_run, args=(agents,), daemon=True).start()
+    threading.Thread(target=work_run, args=(body,), daemon=True).start()
 
 
 @app.post("/dispatches", operation_id="start_dispatch", status_code=202)
 def start_dispatch(body: DispatchIn) -> DispatchIn:
     """Start working the queue in the background, with up to N claim agents."""
-    start_run(body.agents)
+    start_run(body)
+    return body
+
+
+@app.post("/evaluations", operation_id="start_evaluation", status_code=202)
+def start_evaluation(body: EvaluationIn) -> EvaluationIn:
+    """Start working copies of a labelled set, with up to N claim agents."""
+    start_run(body)
     return body

@@ -6,7 +6,7 @@ import {
   modelName,
   money,
   runLabels,
-  secondsBetween,
+  runTime,
   when,
 } from "./format";
 import { StartRun } from "./StartRun";
@@ -68,19 +68,17 @@ function Summary({ summary }: Readonly<{ summary: DispatchSummary }>) {
 }
 
 function DispatchDetails({ dispatch }: Readonly<{ dispatch: Dispatch }>) {
-  const { claims, finished_at: finished } = dispatch;
+  const { claims } = dispatch;
+  const time = runTime(dispatch);
   return (
     <>
       <p className="muted small">
         {runLabels[dispatch.status]}. Started {when(dispatch.started_at)},{" "}
         {claimsAtOnce(dispatch.agents)}, {modelName(dispatch)}. Model cost{" "}
         <span className="mono">{modelCost(dispatch.cost)}</span>
-        {finished && (
+        {time && (
           <>
-            , time{" "}
-            <span className="mono">
-              {duration(secondsBetween(dispatch.started_at, finished))}
-            </span>
+            , time <span className="mono">{time}</span>
           </>
         )}
         .

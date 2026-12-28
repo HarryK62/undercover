@@ -23,6 +23,9 @@ from backend.models import (
     DecisionIn,
     Dispatch,
     DispatchIn,
+    Evaluation,
+    EvaluationIn,
+    EvaluationSummary,
     FinishIn,
     Handler,
     ModelCallIn,
@@ -224,6 +227,7 @@ def claim_of(record: Record) -> Claim:
         and decision.payout > record.limit,
         sign_off=signed,
         payment=payment,
+        evaluation_id=record.row["evaluation_id"],
     )
 
 
@@ -319,6 +323,7 @@ def list_claims(database: Read) -> list[ClaimSummary]:
         )
         .join(cu, cu.c.customer_id == c.c.customer_id)
         .outerjoin(d, d.c.claim_id == c.c.claim_id)
+        .where(c.c.evaluation_id.is_(None))
         .order_by(c.c.position)
     ).mappings()
     return [
@@ -587,6 +592,11 @@ def sign_off(
     """Sign off an approved payout waiting for a handler; the agent then pays it."""
     record = read_claim(database, claim_id)
     status, decision = record.row["status"], record.decision
+    if record.row["evaluation_id"] is not None:
+        raise conflict(
+            f"Claim {claim_id} is a copy made for an evaluation, "
+            "so nobody can sign it off"
+        )
     handler = load(database, "handlers", "handler_id", body.handler_id)
     if handler is None:
         raise not_found(f"Handler {body.handler_id}")
@@ -654,3 +664,27 @@ def start_dispatch(body: DispatchIn) -> DispatchIn:
 def get_latest_dispatch(database: Read) -> Dispatch | None:
     """Get the latest dispatch with its claims and summary, or null before any."""
     return runs.latest_dispatch(database)
+
+
+@app.post(
+    "/api/evaluations", operation_id="start_evaluation", status_code=HTTPStatus.ACCEPTED
+)
+def start_evaluation(body: EvaluationIn) -> EvaluationIn:
+    """Start an evaluation of a labelled set, with up to N claim agents at once."""
+    agent_service.start("/evaluations", body.model_dump())
+    return body
+
+
+@app.get("/api/evaluations", operation_id="list_evaluations")
+def list_evaluations(database: Read) -> list[EvaluationSummary]:
+    """List the evaluations, newest first, with their measures once they end."""
+    return runs.list_evaluations(database)
+
+
+@app.get("/api/evaluations/{run_id}", operation_id="get_evaluation")
+def get_evaluation(run_id: int, database: Read) -> Evaluation:
+    """Get one evaluation, with each claim beside the handler's decision."""
+    found = runs.evaluation(database, run_id)
+    if found is None:
+        raise not_found(f"Evaluation {run_id}")
+    return found

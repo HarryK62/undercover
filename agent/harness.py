@@ -395,6 +395,14 @@ def thread(claim_id: str, thread_id: str, run_id: int | None) -> RunnableConfig:
     }
 
 
+def clear_copy(claim: dict[str, Any], graph: ClaimGraph, thread_id: str) -> None:
+    """Clear a finished copy's saved progress. Nobody signs off an evaluation's copy,
+    so even one held for a sign-off is finished."""
+    saver = graph.checkpointer
+    if claim["evaluation_id"] is not None and isinstance(saver, BaseCheckpointSaver):
+        saver.delete_thread(thread_id)
+
+
 def run_thread(
     claim: dict[str, Any],
     graph: ClaimGraph,
@@ -405,15 +413,23 @@ def run_thread(
     left for a handler and then signed off, runs on a thread of its own."""
     claim_id = claim["claim_id"]
     thread_id = claim["thread_id"] or f"{claim_id}-{claim['attempts']}-sign-off"
-    # In a fresh context the graph starts its own run even inside the dispatcher's,
-    # as Langfuse gives a trace its session only at the root.
-    contextvars.Context().run(
-        graph.invoke,
-        start,
-        thread(claim_id, thread_id, run_id),
-        context=ClaimContext(claim_id, run_id),
-        durability="sync",
-    )
+    try:
+        # In a fresh context the graph starts its own run even inside the
+        # dispatcher's, as Langfuse gives a trace its session only at the root.
+        contextvars.Context().run(
+            graph.invoke,
+            start,
+            thread(claim_id, thread_id, run_id),
+            context=ClaimContext(claim_id, run_id),
+            durability="sync",
+        )
+    # Both carry on on the same thread.
+    except (*BUSY, EmptyInputError):
+        raise
+    except Exception:
+        clear_copy(claim, graph, thread_id)
+        raise
+    clear_copy(claim, graph, thread_id)
 
 
 def carry_on(claim: dict[str, Any], graph: ClaimGraph, run_id: int | None) -> None:

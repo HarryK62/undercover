@@ -69,6 +69,8 @@ export interface Claim {
   needs_sign_off: boolean;
   sign_off: SignOff | null;
   payment: Payment | null;
+  /** The evaluation this copy was made for, if it is one. */
+  evaluation_id: number | null;
 }
 
 export interface Policy {
@@ -152,6 +154,44 @@ export interface Dispatch extends Run {
   claims: DispatchClaim[];
   summary: DispatchSummary | null;
   cost: number;
+}
+
+export type ClaimSet = "evaluation" | "held_out";
+
+export interface Scores {
+  decision_accuracy: number;
+  accuracy: number;
+  cost_of_mistakes: number;
+  straight_through: number;
+  cost_per_claim: number;
+  seconds_per_claim: number;
+}
+
+export interface EvaluationSummary extends Run {
+  claim_set: ClaimSet;
+  tiny: boolean;
+  claim_count: number;
+  scores: Scores | null;
+}
+
+export interface EvaluationClaim {
+  claim_id: string;
+  copy_of: string;
+  summary: string;
+  status: Status;
+  decision: DecisionKind | null;
+  payout: number | null;
+  reason: string | null;
+  handler_decision: DecisionKind;
+  handler_payout: number;
+  right: boolean | null;
+  mistake_cost: number | null;
+  cost: number;
+  seconds: number;
+}
+
+export interface Evaluation extends EvaluationSummary {
+  claims: EvaluationClaim[];
 }
 
 async function read<T>(response: Response): Promise<T> {

@@ -1,5 +1,13 @@
 import { vi } from "vitest";
-import type { Claim, ClaimSummary, Dispatch, Policy, Step } from "./api";
+import type {
+  Claim,
+  ClaimSummary,
+  Dispatch,
+  Evaluation,
+  EvaluationClaim,
+  Policy,
+  Step,
+} from "./api";
 
 /** A response with a status other than 200. */
 export class Reply {
@@ -67,6 +75,7 @@ export function claim(overrides: Partial<Claim> = {}): Claim {
     needs_sign_off: false,
     sign_off: null,
     payment: null,
+    evaluation_id: null,
     ...overrides,
   };
 }
@@ -83,6 +92,52 @@ export function dispatch(overrides: Partial<Dispatch> = {}): Dispatch {
     claims: [],
     summary: null,
     cost: 0,
+    ...overrides,
+  };
+}
+
+export function evaluationClaim(
+  overrides: Partial<EvaluationClaim> = {},
+): EvaluationClaim {
+  return {
+    claim_id: "EV3-CLM-1001",
+    copy_of: "CLM-1001",
+    summary: "Flight home canceled",
+    status: "decided",
+    decision: "approve",
+    payout: 420,
+    reason: "Covered.",
+    handler_decision: "approve",
+    handler_payout: 420,
+    right: true,
+    mistake_cost: 0,
+    cost: 0.0012,
+    seconds: 9.42,
+    ...overrides,
+  };
+}
+
+export function evaluation(overrides: Partial<Evaluation> = {}): Evaluation {
+  return {
+    run_id: 3,
+    claim_set: "evaluation",
+    tiny: false,
+    agents: 25,
+    model: "openai/gpt-6-luna",
+    reasoning_effort: "low",
+    status: "finished",
+    started_at: "2026-12-28T10:00:00.000+00:00",
+    finished_at: "2026-12-28T10:01:05.000+00:00",
+    claim_count: 25,
+    scores: {
+      decision_accuracy: 0.84,
+      accuracy: 0.76,
+      cost_of_mistakes: 3591,
+      straight_through: 0.8,
+      cost_per_claim: 0.0031,
+      seconds_per_claim: 21.5,
+    },
+    claims: [evaluationClaim()],
     ...overrides,
   };
 }

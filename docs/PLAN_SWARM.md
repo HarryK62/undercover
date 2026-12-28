@@ -37,7 +37,7 @@ SIDENOTE: For consistency with the course, please read `labs/week2day4.ipynb` an
 
 ### Evaluations
 
-- **A copy is a claim with a run.** `claims` gains a `run_id`, empty for the queue's own claims. A copy's id is new, such as `EV3-CLM-1001`, and is written into its record too. The queue, a dispatch and a sign-off all leave copies out.
+- **A copy is a claim with a run.** `claims` gains an `evaluation_id`, empty for the queue's own claims. A copy's id is new, such as `EV3-CLM-1001`, and is written into its record too. The queue, a dispatch and a sign-off all leave copies out.
 - **A copy held for a sign-off counts as finished,** and its saved progress is deleted. One under the limit is paid on the copy, as the claim graph always does.
 - **The handlers' decisions** are seeded into a table of their own with the decision, the payout and `tiny`, and the held-out claims into another. No claim operation reads either. All 25 held-out claims already have their policies and customers in the seed data.
 - **`backend/scoring.py` holds the lab's measures** as plain functions, and the backend applies them to its own records. `agent/api.py` gets no function for the scores or for asking for a run, and `test_the_agent_cant_read_the_scoreboard` checks its function names.
@@ -114,19 +114,19 @@ The new default model, `model_calls`, `work_periods`, `record_model_call`, `reco
 - [x] A test builds the summary for claims approved, declined, referred, held for a sign-off, left for a handler and still in progress, and matches it to one written by hand.
 - [x] `vitest`: N starts at 3 and stays within 1 to 25; the panel shows each claim, the summary, the cost and the time; a refusal shows its reason.
 - [x] End to end: starting a dispatch with N=5 reaches the service's stand-in with 5, and the panel follows a dispatch the test plays through the API.
-- [ ] `npm run check` passes in a worktree without `.env`.
+- [x] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 4: evaluations and the Scoreboard
 
 The handlers' decisions and the held-out claims seeded, the copies, `backend/scoring.py`, and the Scoreboard and evaluation pages.
 
-- [ ] Tests of each measure against values worked out by hand: a wrongful decline ($1,500), a wrongful approval held for a sign-off (its payout), a needless referral ($50), a right approval $40 out, one $1 out, and an undecided claim counted as a referral.
-- [ ] A test runs an evaluation on the stub and finds the queue's claims and counts unchanged. A dispatch afterwards works no copies, and `tiny` works five.
-- [ ] Tests: a copy over the limit counts as finished, its checkpoints are gone, and signing it off gets 409.
-- [ ] Tests: `get_claim` on a copy holds nothing from the handlers' decisions, and `test_the_agent_cant_read_the_scoreboard` passes.
-- [ ] A test stops an evaluation partway and finds it shown as stopped.
-- [ ] `vitest` and end to end: starting an evaluation reaches the stand-in with the set and N. One played through the API shows on the Scoreboard with every measure and opens to its claims, with the misses marked in words as well as color. A copy's page has no sign-off form.
-- [ ] In the browser: the Queue, Scoreboard and evaluation pages in light and dark mode.
+- [x] Tests of each measure against values worked out by hand: a wrongful decline ($1,500), a wrongful approval held for a sign-off (its payout), a needless referral ($50), a right approval $40 out, one $1 out, and an undecided claim counted as a referral.
+- [x] A test runs an evaluation on the stub and finds the queue's claims and counts unchanged. A dispatch afterwards works no copies, and `tiny` works five.
+- [x] Tests: a copy over the limit counts as finished, its checkpoints are gone, and signing it off gets 409.
+- [x] Tests: `get_claim` on a copy holds nothing from the handlers' decisions, and `test_the_agent_cant_read_the_scoreboard` passes.
+- [x] A test stops an evaluation partway and finds it shown as stopped.
+- [x] `vitest` and end to end: starting an evaluation reaches the stand-in with the set and N. One played through the API shows on the Scoreboard with every measure and opens to its claims, with the misses marked in words as well as color. A copy's page has no sign-off form.
+- [x] In the browser: the Queue, Scoreboard and evaluation pages in light and dark mode.
 - [ ] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 5: the live runs and the documents

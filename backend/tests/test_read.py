@@ -80,9 +80,8 @@ def test_seed_reads_only_the_seed_files(tmp_path, monkeypatch):
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "fresh.db"))
     monkeypatch.setattr(Path, "read_text", spy)
     db.init()
-    assert {p.name for p in opened} == set(db.SEED_FILES)
-    for path in opened:
-        assert path.parent == db.DATA.resolve()
+    data = db.DATA.resolve()
+    assert {p.relative_to(data).as_posix() for p in opened} == set(db.SEED_FILES)
 
 
 def test_queue_holds_no_security_claim(client):

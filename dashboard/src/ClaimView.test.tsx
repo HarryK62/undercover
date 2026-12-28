@@ -347,3 +347,27 @@ it("offers no sign-off on a claim left for a handler without an approval", async
   expect(await screen.findByText("Left for a handler")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
 });
+
+it.each(["awaiting_signoff", "needs_handler"] as const)(
+  "has no sign-off form on an evaluation's copy that is %s",
+  async (status) => {
+    serve(
+      claimRoutes(
+        claim({
+          status,
+          decision: { ...approved, payout: 1250 },
+          evaluation_id: 3,
+        }),
+        [step(1, "reply", "Waiting for sign-off.")],
+      ),
+    );
+    render(<ClaimView claimId="CLM-1001" />);
+    expect(await screen.findByText(/nobody signs it off/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: "Back to evaluation 3" })
+        .getAttribute("href"),
+    ).toBe("#/evaluations/3");
+  },
+);

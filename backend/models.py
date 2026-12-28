@@ -81,6 +81,8 @@ class Claim(BaseModel):
     needs_sign_off: bool
     sign_off: SignOff | None
     payment: Payment | None
+    # The evaluation this copy was made for, if it is one.
+    evaluation_id: int | None
 
 
 class Trip(BaseModel):
@@ -255,6 +257,11 @@ class DispatchIn(BaseModel):
     agents: int = Field(ge=1, le=25)
 
 
+class EvaluationIn(DispatchIn):
+    claim_set: ClaimSet
+    tiny: bool
+
+
 class RunIn(DispatchIn):
     """A run to create. A dispatch has no set, and is never tiny."""
 
@@ -311,3 +318,43 @@ class Dispatch(Run):
     claims: list[DispatchClaim]
     summary: DispatchSummary | None
     cost: float
+
+
+class Scores(BaseModel):
+    """An evaluation's measures, from our team's labs."""
+
+    decision_accuracy: float
+    accuracy: float
+    cost_of_mistakes: float
+    straight_through: float
+    cost_per_claim: float
+    seconds_per_claim: float
+
+
+class EvaluationSummary(Run):
+    claim_count: int
+    # None until the evaluation has ended.
+    scores: Scores | None
+
+
+class EvaluationClaim(BaseModel):
+    """A copy in an evaluation: the agent's decision beside the handler's."""
+
+    claim_id: str
+    copy_of: str
+    summary: str
+    status: Status
+    decision: DecisionKind | None
+    payout: float | None
+    reason: str | None
+    handler_decision: DecisionKind
+    handler_payout: float
+    # None while the agent may still decide the claim.
+    right: bool | None
+    mistake_cost: float | None
+    cost: float
+    seconds: float
+
+
+class Evaluation(EvaluationSummary):
+    claims: list[EvaluationClaim]

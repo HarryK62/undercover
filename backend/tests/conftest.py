@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -27,3 +28,19 @@ def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "test.db"))
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def service(monkeypatch):
+    """The agent's service, as a reply the test chooses, and what it was sent."""
+    sent = []
+    replies = [httpx.Response(202, json={})]
+
+    def post(url, json, timeout):
+        sent.append((url, json))
+        if isinstance(replies[-1], Exception):
+            raise replies[-1]
+        return replies[-1]
+
+    monkeypatch.setattr(agent_service.httpx, "post", post)
+    return sent, replies

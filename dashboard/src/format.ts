@@ -1,4 +1,11 @@
-import type { DecisionKind, Run, RunStatus, Status } from "./api";
+import type {
+  ClaimSet,
+  DecisionKind,
+  EvaluationSummary,
+  Run,
+  RunStatus,
+  Status,
+} from "./api";
 
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -27,6 +34,11 @@ export const decisionLabels: Record<DecisionKind, string> = {
   approve: "Approved",
   decline: "Declined",
   refer: "Referred",
+};
+
+export const setLabels: Record<ClaimSet, string> = {
+  evaluation: "Evaluation set",
+  held_out: "Held-out set",
 };
 
 const smallDollars = new Intl.NumberFormat("en-US", {
@@ -74,4 +86,20 @@ export function modelName(run: Run): string {
   return run.reasoning_effort === "none"
     ? run.model
     : `${run.model}, ${run.reasoning_effort} reasoning`;
+}
+
+export function setName(evaluation: EvaluationSummary): string {
+  const set = setLabels[evaluation.claim_set];
+  return evaluation.tiny ? `${set}, tiny` : set;
+}
+
+export function percent(share: number): string {
+  return `${String(Math.round(share * 100))}%`;
+}
+
+/** How long a run took. A stopped one's end is only when we found out. */
+export function runTime(run: Run): string {
+  return run.status === "finished" && run.finished_at
+    ? duration(secondsBetween(run.started_at, run.finished_at))
+    : "";
 }

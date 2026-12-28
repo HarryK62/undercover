@@ -417,3 +417,24 @@ th.amount {
 .summary p {
   margin: 0.5rem 0;
 }
+
+.start-evaluation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+}
+
+.start-evaluation select {
+  color: var(--ink);
+  background: var(--page);
+}
+
+.miss {
+  background: color-mix(in srgb, var(--raspberry) 14%, var(--panel));
+}
+
+.miss .result {
+  color: var(--error);
+  font-weight: 600;
+}
