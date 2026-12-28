@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import Connection, Table, select
 
 from backend import db
@@ -42,8 +43,17 @@ def load(database: Connection) -> Records:
     )
 
 
+def load_new() -> Records:
+    with db.session() as database:
+        return load(database)
+
+
 async def known_records(request: Request) -> Records:
-    return request.app.state.records
+    """The records, read when first needed if there was no startup hook to do it."""
+    state = request.app.state
+    if not hasattr(state, "records"):
+        state.records = await run_in_threadpool(load_new)
+    return state.records
 
 
 Known = Annotated[Records, Depends(known_records)]

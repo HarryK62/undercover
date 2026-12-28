@@ -142,16 +142,16 @@ I can't test the document against a real Gateway until you deploy.
 
 No new dependencies: Mangum and the `server` group are already in `pyproject.toml`.
 
-- [ ] The claims are read through port 6543, with how `search_path` is set written down here
-- [ ] Tests: the Lambda handler answers a Function URL event for `/api/health`, and with a stand-in build gives `index.html` for `/` and for a dashboard page
-- [ ] Tests: an asset is served at its path, an unknown `/api/` path gets a JSON 404 even when the request accepts HTML, and `..` can't leave the folder
-- [ ] Tests: with no startup hook run, a signed-in read, an agent write and a document search all work
-- [ ] Tests: with `AWS_LAMBDA_FUNCTION_NAME` set, each request opens its own connection with prepared statements off; without it, the pool is as today
-- [ ] `npm run build` prints no warnings, with `.env` and with only environment variables
-- [ ] `check:server` passes in `npm run check`, and `.venv` is unchanged after it
-- [ ] The backend, `data/` and `dashboard/dist` copied to a temporary folder start there with only `DATABASE_URL`, `VITE_SUPABASE_URL` and `UNDERCOVER_API_KEY` set, serve a request, and write no files
-- [ ] The package, built with Linux packages for Python 3.12, is under 50 MB zipped, with its size in `STATUS.md`
-- [ ] `TECH_STACK.md` has the Deployment section the brief describes, and `PROCESS.md` and `STATUS.md` have the new commands
+- [x] The claims are read through port 6543, with how `search_path` is set written down here: the pooler accepts it as the connection option we already use (`options=-c search_path=undercover`), and keeps it apart from connections without it, so the fallback isn't needed
+- [x] Tests: the Lambda handler answers a Function URL event for `/api/health`, and with a stand-in build gives `index.html` for `/` and for a dashboard page
+- [x] Tests: an asset is served at its path, an unknown `/api/` path gets a JSON 404 even when the request accepts HTML, and `..` can't leave the folder
+- [x] Tests: with no startup hook run, a signed-in read, an agent write and a document search all work
+- [x] Tests: with `AWS_LAMBDA_FUNCTION_NAME` set, each request opens its own connection with prepared statements off; without it, the pool is as today
+- [x] `npm run build` prints no warnings, with `.env` and with only environment variables. Without `.env`, Node says it carried on without it
+- [x] `check:server` passes in `npm run check`, and `.venv` is unchanged after it
+- [x] The backend, `data/` and `dashboard/dist` copied to a temporary folder start there with only `DATABASE_URL`, `VITE_SUPABASE_URL` and `UNDERCOVER_API_KEY` set, serve a request, and write no files
+- [x] The package, built with Linux packages for Python 3.12, is under 50 MB zipped, with its size in `STATUS.md`
+- [x] `TECH_STACK.md` has the Deployment section the brief describes, and `PROCESS.md` and `STATUS.md` have the new commands
 
 ## Phase 5: The live checks
 

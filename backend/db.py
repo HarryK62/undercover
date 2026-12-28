@@ -20,6 +20,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     MetaData,
+    NullPool,
     Table,
     Text,
     create_engine,
@@ -327,23 +328,31 @@ def database_url() -> str:
     return os.environ.get("DATABASE_URL") or f"sqlite:///{db_path()}"
 
 
+def on_lambda() -> bool:
+    """Whether this is a copy of a function on AWS Lambda, which sets this itself."""
+    return bool(os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+
+
 def is_postgres(url: str) -> bool:
     return url.startswith(("postgres://", "postgresql://"))
 
 
 @cache
-def engine_for(url: str) -> Engine:
-    """Build the engine for a database, once."""
+def engine_for(url: str, on_lambda: bool) -> Engine:
+    """Build the engine for a database, once. Lambda runs a copy of the function for
+    each request at once, so there a copy keeps no connection between requests, and it
+    prepares no statements, as Supabase's transaction pooler doesn't support them."""
     if not is_postgres(url):
         engine = create_engine(url)
         event.listen(engine, "connect", foreign_keys_on)
         return engine
     postgres = make_url(url).set(drivername="postgresql+psycopg")
-    engine = create_engine(
-        postgres.update_query_dict({"options": f"-c search_path={SCHEMA}"}),
-        pool_size=POOL_SIZE,
-        max_overflow=0,
-    )
+    postgres = postgres.update_query_dict({"options": f"-c search_path={SCHEMA}"})
+    if on_lambda:
+        return create_engine(
+            postgres, poolclass=NullPool, connect_args={"prepare_threshold": None}
+        )
+    engine = create_engine(postgres, pool_size=POOL_SIZE, max_overflow=0)
     ping_idle_connections(engine)
     return engine
 
@@ -373,7 +382,7 @@ def foreign_keys_on(connection: Any, _: Any) -> None:
 
 
 def engine() -> Engine:
-    return engine_for(database_url())
+    return engine_for(database_url(), on_lambda())
 
 
 def now() -> str:

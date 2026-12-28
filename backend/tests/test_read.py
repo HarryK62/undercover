@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import QueuePool, func, select, update
 
-from backend import db, seed
+from backend import db, main, seed
 from backend.tests.evaluations import evaluate
 from backend.tests.tokens import DANA
 
@@ -147,8 +147,8 @@ def test_postgres_with_database_url(monkeypatch):
     assert options == "-c search_path=undercover"
 
 
-def test_every_operation_is_documented(client):
-    spec = client.get("/openapi.json").json()
+def test_every_operation_is_documented():
+    spec = main.app.openapi()
     for path, methods in spec["paths"].items():
         for operation in methods.values():
             assert operation["operationId"], path

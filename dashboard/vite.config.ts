@@ -6,6 +6,16 @@ export default defineConfig({
   server: {
     proxy: { "/api": process.env.UNDERCOVER_API ?? "http://127.0.0.1:8000" },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // The libraries change less often than our pages do.
+        codeSplitting: {
+          groups: [{ name: "libraries", test: /node_modules/ }],
+        },
+      },
+    },
+  },
   test: {
     environment: "jsdom",
     setupFiles: ["./test-setup.ts"],

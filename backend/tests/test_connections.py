@@ -7,7 +7,7 @@ import httpx
 import pytest
 from sqlalchemy import create_engine, text
 
-from backend import db, main
+from backend import db, main, requests
 from backend.tests.tokens import AGENT
 
 
@@ -23,7 +23,7 @@ def four_connections(client, monkeypatch):
 
 
 async def ask_at_once(count):
-    main.app.state.turns = main.turns_for(db.POOL_SIZE)
+    main.app.state.turns = requests.turns_for(db.POOL_SIZE)
     transport = httpx.ASGITransport(app=main.app)
     async with httpx.AsyncClient(
         transport=transport, base_url="http://test", headers=AGENT

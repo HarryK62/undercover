@@ -2,11 +2,14 @@
 
 `uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend (port 8000), the agent's service (port 8002) and the dashboard (port 5173). It needs `.env`, which points the backend and the agent at Supabase. `npm run seed` drops our tables on Supabase and loads them again from `data/`, which starts the queue again, clears the agent's checkpoints, and takes the configuration, the recipe and the settings back to version 1 with no rounds; it saves the results so far in `saved_tests/` and asks first. Stop `npm run dev` before it, or it refuses, and start it again afterwards, as the backend keeps the policies and documents in memory and the agent's service keeps the versions it has loaded.
 
+`npm run build` builds the dashboard into `dashboard/dist`, which the backend then serves at http://127.0.0.1:8000.
+
 `npm run check` runs every check:
 
 - Python: ruff (lint and format), pyright, and pytest with 80% coverage
 - TypeScript: ESLint, Prettier, tsc, and vitest with 80% coverage
 - Playwright end-to-end tests
+- The backend's import with only the `server` group's packages, as on a server (`npm run check:server`)
 
 The pre-commit hook runs the format, lint, type and unit test checks on every commit.
 

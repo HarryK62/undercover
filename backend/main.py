@@ -1,20 +1,15 @@
-"""The UnderCover backend."""
+"""The UnderCover backend. A web server runs `app`, and AWS Lambda calls `handler`."""
 
-import asyncio
 import json
 from collections.abc import AsyncIterator, Iterator
-from contextlib import (
-    AbstractAsyncContextManager,
-    asynccontextmanager,
-    contextmanager,
-    nullcontext,
-)
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
 from http import HTTPStatus
 from typing import Annotated, Any
 from uuid import uuid4
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
+from mangum import Mangum
 from sqlalchemy import Connection, RowMapping, Table, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
@@ -67,9 +62,19 @@ from backend.models import (
     Stopped,
     WorkPeriod,
 )
+from backend.pages import serve_pages
 from backend.payout import Rules, calculate
 from backend.records import Known, Records
-from backend.requests import Autocommit, Db, Read, conflict, gone, in_turn, not_found
+from backend.requests import (
+    Autocommit,
+    Db,
+    Read,
+    conflict,
+    gone,
+    in_turn,
+    new_turns,
+    not_found,
+)
 
 # A claim that fails this many times is left for a handler.
 MAX_ATTEMPTS = 2
@@ -81,24 +86,27 @@ DOCUMENTS = {
 }
 
 
-def turns_for(connections: int) -> AbstractAsyncContextManager[None]:
-    """Let as many requests use the database at once as there are connections."""
-    return asyncio.Semaphore(connections)
-
-
 @asynccontextmanager
 async def lifespan(backend: FastAPI) -> AsyncIterator[None]:
+    """Seed a new database, and get ready what a request on Lambda, where this doesn't
+    run, makes when it first needs it."""
     db.init()
-    postgres = db.is_postgres(db.database_url())
-    backend.state.turns = turns_for(db.POOL_SIZE) if postgres else nullcontext()
-    with db.session() as database:
-        backend.state.records = records.load(database)
+    backend.state.turns = new_turns()
+    backend.state.records = records.load_new()
     yield
 
 
-app = FastAPI(title="UnderCover", lifespan=lifespan)
+# The usual pages about the API would list every operation at a public address.
+app = FastAPI(
+    title="UnderCover",
+    lifespan=lifespan,
+    openapi_url=None,
+    docs_url=None,
+    redoc_url=None,
+)
 app.include_router(routes.router)
 app.include_router(round_routes.router)
+serve_pages(app)
 
 
 def money(amount: float) -> str:
@@ -760,3 +768,7 @@ def get_evaluation(run_id: int, database: Read) -> Evaluation:
     if found is None:
         raise not_found(f"Evaluation {run_id}")
     return found
+
+
+# With no startup hook, so nothing seeds the database from Lambda.
+handler = Mangum(app, lifespan="off")

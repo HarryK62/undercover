@@ -1,6 +1,8 @@
 """What the operations share: a connection for each request, and how they refuse."""
 
+import asyncio
 from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import AbstractAsyncContextManager, nullcontext
 from http import HTTPStatus
 from typing import Annotated
 
@@ -11,12 +13,31 @@ from sqlalchemy import Connection
 from backend import db
 
 
+def turns_for(connections: int) -> AbstractAsyncContextManager[None]:
+    """Let as many requests use the database at once as there are connections."""
+    return asyncio.Semaphore(connections)
+
+
+def new_turns() -> AbstractAsyncContextManager[None]:
+    """The turns for the database in use. Only a pool of connections needs them, and on
+    Lambda each request opens its own."""
+    pooled = db.is_postgres(db.database_url()) and not db.on_lambda()
+    return turns_for(db.POOL_SIZE) if pooled else nullcontext()
+
+
+def turns(request: Request) -> AbstractAsyncContextManager[None]:
+    state = request.app.state
+    if not hasattr(state, "turns"):
+        state.turns = new_turns()
+    return state.turns
+
+
 async def turn(request: Request) -> AsyncIterator[None]:
     """Wait for a turn to use the database, before taking a thread. FastAPI runs
     requests on 40 threads. If requests waited for a connection on those, a busy
     dispatch would fill them, and the requests holding the connections would have no
     thread to finish on."""
-    async with request.app.state.turns:
+    async with turns(request):
         yield
 
 
@@ -53,7 +74,7 @@ async def in_turn[T](request: Request, work: Callable[[Connection], T]) -> T:
         with db.session() as database:
             return work(database)
 
-    async with request.app.state.turns:
+    async with turns(request):
         return await run_in_threadpool(in_session)
 
 
