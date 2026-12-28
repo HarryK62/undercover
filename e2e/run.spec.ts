@@ -28,6 +28,7 @@ test("the queue follows a dispatch to its summary", async ({
         claim_set: null,
         tiny: false,
         agents: 5,
+        round_id: null,
       },
     })
   ).json()) as { run_id: number };

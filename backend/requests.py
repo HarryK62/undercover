@@ -61,5 +61,10 @@ def not_found(what: str) -> HTTPException:
     return HTTPException(HTTPStatus.NOT_FOUND, f"{what} not found")
 
 
+def gone(message: str) -> HTTPException:
+    """For a round that has ended: its work stops here, and isn't tried again."""
+    return HTTPException(HTTPStatus.GONE, message)
+
+
 def conflict(message: str) -> HTTPException:
     return HTTPException(HTTPStatus.CONFLICT, message)

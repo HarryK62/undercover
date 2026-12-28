@@ -45,7 +45,11 @@ def fan_out(state: Dispatch) -> list[Send]:
 
 
 def leave_claim(state: Task, error: NodeError) -> dict[str, list[str]]:
-    """Leave a claim in progress for the next dispatch, when its tries run out."""
+    """Leave a claim in progress for the next dispatch, when its tries run out. One
+    refused because its round has ended wasn't reached, so the run ends as stopped."""
+    if isinstance(error.error, api.Stopped):
+        log.info(f"{state['claim_id']}: not worked ({error.error})")
+        return {"results": []}
     log.warning(f"{state['claim_id']}: left in progress ({error.error!r})")
     return {"results": [state["claim_id"]]}
 

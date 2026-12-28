@@ -4,12 +4,14 @@ labs (`labs/week2day1.ipynb`)."""
 from dataclasses import dataclass
 from statistics import fmean
 
-from backend.models import DecisionKind, Scores
+from backend.models import Averages, DecisionKind, Scores
 
 WRONGFUL_DECLINE = 1500
 NEEDLESS_REFERRAL = 50
 # A payout this close to the handler's is right.
 CLOSE = 1
+# The judge's two checks are probabilities, shown as yes from here up.
+LIKELY = 0.5
 
 
 @dataclass(frozen=True)
@@ -69,3 +71,15 @@ def score(claims: list[Scored]) -> Scores:
         seconds_per_claim=fmean(c.seconds for c in claims),
         model_seconds_per_claim=fmean(c.model_seconds for c in claims),
     )
+
+
+def average(evaluations: list[Averages]) -> Averages | None:
+    """The average of a version's evaluations, or None before there are any."""
+    if not evaluations:
+        return None
+
+    def mean(name: str) -> float:
+        return fmean(getattr(e, name) for e in evaluations)
+
+    names = [name for name in Averages.model_fields if name != "runs"]
+    return Averages(runs=len(evaluations), **{name: mean(name) for name in names})

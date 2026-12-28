@@ -11,6 +11,7 @@ from sqlalchemy import Connection, RowMapping, select
 from backend import db
 from backend.models import (
     AllowedModel,
+    Averages,
     Configuration,
     DiffLine,
     Recipe,
@@ -20,6 +21,7 @@ from backend.models import (
     VersionDiff,
 )
 from backend.records import Records
+from backend.scoring import average
 
 # Unchanged lines shown around each change.
 AROUND = 2
@@ -43,6 +45,15 @@ def allowed_models(known: Records) -> list[AllowedModel]:
         AllowedModel.model_validate(model)
         for model in json.loads(known.documents["models"])
     ]
+
+
+def improver_setup() -> Setup:
+    """What the improver runs on. Writing a good change takes more thought than
+    deciding a claim."""
+    name = model_from_environment()
+    if name:
+        return Setup(model=name, reasoning_effort="default")
+    return Setup(model="openai/gpt-6-luna", reasoning_effort="medium")
 
 
 def as_used(row: RowMapping) -> Configuration:
@@ -75,8 +86,10 @@ def name_of(known: Records, handler_id: str | None) -> str | None:
     return known.handlers[handler_id]["name"] if handler_id else None
 
 
-def versions(database: Connection, known: Records) -> list[Version]:
-    """Every version, newest first."""
+def versions(
+    database: Connection, known: Records, held_out: dict[int, list[Averages]]
+) -> list[Version]:
+    """Every version, newest first, with its held-out scores."""
     c = db.configurations
     rows = database.execute(select(c).order_by(c.c.version.desc())).mappings().all()
     now = next(row["version"] for row in rows if row["state"] == "kept")
@@ -85,6 +98,7 @@ def versions(database: Connection, known: Records) -> list[Version]:
             {
                 **row,
                 "current": row["version"] == now,
+                "held_out": average(held_out.get(row["version"], [])),
                 "approved_by": name_of(known, row["approved_by"]),
             }
         )

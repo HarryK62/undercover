@@ -29,6 +29,7 @@ def dispatch(client, **changes):
         "claim_set": None,
         "tiny": False,
         "agents": 3,
+        "round_id": None,
     }
     return client.post("/api/runs", json=body | changes)
 

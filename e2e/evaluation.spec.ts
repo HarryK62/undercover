@@ -32,6 +32,7 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
         claim_set: "evaluation",
         tiny: true,
         agents: 5,
+        round_id: null,
       },
     })
   ).json()) as { run_id: number };

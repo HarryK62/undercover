@@ -137,7 +137,7 @@ class ClaimsInHand:
 in_hand = ClaimsInHand()
 
 
-def model(configuration: dict[str, Any]) -> ChatOpenAI:
+def model(configuration: dict[str, Any], **options: Any) -> ChatOpenAI:
     """Return a configuration's model, on OpenRouter. The effort `default` is a
     model's own, for a free model that may have no levels."""
     effort = configuration["reasoning_effort"]
@@ -146,9 +146,8 @@ def model(configuration: dict[str, Any]) -> ChatOpenAI:
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
         reasoning_effort=None if effort == "default" else effort,
-        timeout=MODEL_TIMEOUT,
         # The graph and the dispatcher retry, so the client doesn't retry as well.
-        max_retries=0,
+        **{"timeout": MODEL_TIMEOUT, "max_retries": 0, **options},
     )
 
 
@@ -218,7 +217,7 @@ def retry(retry_on: type[Exception] | Callable[[Exception], bool]) -> RetryPolic
 def model_failed(error: Exception) -> bool:
     """A failed model call is retried, but not our own reasons to stop, nor a busy
     provider, which the dispatcher waits for."""
-    ours = (TooManyModelCalls, NoDecision, api.Refused)
+    ours = (TooManyModelCalls, NoDecision, api.Refused, api.Stopped)
     return not isinstance(error, ours + BUSY)
 
 
@@ -228,13 +227,18 @@ def ask(text: str) -> InputAgentState:
 
 
 def traced(claim_id: str, session: str, run_id: int | None) -> RunnableConfig:
-    """Trace a claim's work in Langfuse, in one session, when Langfuse is set up."""
+    """Trace a claim's work, tagged with the claim and its run."""
+    tags = [claim_id] if run_id is None else [claim_id, f"run-{run_id}"]
+    return trace(claim_id, session, tags)
+
+
+def trace(name: str, session: str, tags: list[str]) -> RunnableConfig:
+    """Trace some work in Langfuse, in one session, when Langfuse is set up."""
     if not os.getenv("LANGFUSE_PUBLIC_KEY"):
         return {}
-    tags = [claim_id] if run_id is None else [claim_id, f"run-{run_id}"]
     return {
         "callbacks": [CallbackHandler()],
-        "run_name": claim_id,
+        "run_name": name,
         "metadata": {"langfuse_session_id": session, "langfuse_tags": tags},
     }
 
@@ -491,7 +495,8 @@ def continue_claim(claim_id: str, graph: ClaimGraph) -> None:
 def attempt(claim_id: str, work: Callable[[], None], run_id: int | None) -> Outcome:
     """Work an attempt at a claim, and record the time it took.
 
-    A busy provider is raised, with the claim still in progress. Any other failure
+    A busy provider, or a round that has ended, is raised, with the claim still in
+    progress. Any other failure
     is a failed attempt: the claim goes back in the queue, or is left for a handler
     after its second failure, and the failure is the outcome.
     """
@@ -499,7 +504,7 @@ def attempt(claim_id: str, work: Callable[[], None], run_id: int | None) -> Outc
     started = now()
     try:
         work()
-    except BUSY:
+    except (*BUSY, api.Stopped):
         raise
     # One claim's failure, whatever it is, must never stop the run.
     except Exception as failure:

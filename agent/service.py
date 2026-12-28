@@ -1,5 +1,6 @@
-"""The agent's service, on port 8002. The backend asks it to start a dispatch or an
-evaluation, one at a time, and to carry on with a claim a handler has signed off.
+"""The agent's service, on port 8002. The backend asks it to start a dispatch, an
+evaluation or a round of improvement, one at a time, to carry on with a round once a
+handler has decided on its proposal, and with a claim a handler has signed off.
 """
 
 import logging
@@ -15,7 +16,7 @@ import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from agent import api
+from agent import api, improver, improver_api
 from agent.dispatcher import dispatch
 from agent.harness import (
     ClaimGraph,
@@ -30,12 +31,42 @@ log = logging.getLogger(__name__)
 logging.getLogger("agent").setLevel(logging.INFO)
 
 building = threading.Lock()
-# One dispatch or evaluation at a time, and none until the last process's runs are
-# marked as stopped.
-running = threading.Lock()
+# Set once the last process's runs are marked as stopped.
 ready = threading.Event()
 # How often to look for the backend, which may start after this service.
 LOOK_AGAIN = 1.0
+
+
+class OneAtATime:
+    """The service's one place for work: a dispatch, an evaluation or a stretch of the
+    improver's work on a round."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.doing = ""
+
+    def hold(self, what: str) -> None:
+        """Take the place, or refuse, saying what has it."""
+        if not ready.is_set():
+            raise HTTPException(
+                HTTPStatus.CONFLICT,
+                "The agent's service is still starting. Try again in a moment.",
+            )
+        if not self.lock.acquire(blocking=False):
+            raise HTTPException(
+                HTTPStatus.CONFLICT,
+                f"{self.doing} is already running. Try again when it has finished.",
+            )
+        self.doing = what
+
+    def locked(self) -> bool:
+        return self.lock.locked()
+
+    def release(self) -> None:
+        self.lock.release()
+
+
+running = OneAtATime()
 
 
 # What compiles the claim graph of each version used since the service started.
@@ -130,20 +161,38 @@ def create_run(body: DispatchIn | EvaluationIn) -> dict[str, Any]:
     return api.create_run("dispatch", None, False, body.agents)
 
 
+def work_through(run: dict[str, Any]) -> bool:
+    """Work a run's claims and record how it ended. Return whether it finished."""
+    run_id = run["run_id"]
+    try:
+        new_graph = graphs(run["version"])
+        if run["round_id"] is not None:
+            new_graph = tagged(new_graph, f"round-{run['round_id']}")
+        finished = dispatch(new_graph, run["agents"], run_id, [])
+    except Exception:
+        log.exception(f"Run {run_id} failed")
+        finished = False
+    try:
+        api.finish_run(run_id, "finished" if finished else "stopped")
+    except api.Stopped:
+        # Its round was stopped as the last claims finished.
+        api.finish_run(run_id, "stopped")
+        return False
+    return finished
+
+
+def tagged(new_graph: Callable[[], ClaimGraph], tag: str) -> Callable[[], ClaimGraph]:
+    """Tag the traces of a round's claims with the round."""
+    return lambda: new_graph().with_config(tags=[tag])
+
+
 def work_run(body: DispatchIn | EvaluationIn) -> None:
-    """Create a run and work its claims, then say whether it finished. The caller
-    holds `running`, which this lets go of."""
+    """Create a run and work its claims. The caller holds `running`, which this lets
+    go of."""
     try:
         # A run whose end couldn't be recorded, as the backend was down.
         api.stop_open_runs()
-        run = create_run(body)
-        run_id = run["run_id"]
-        try:
-            finished = dispatch(graphs(run["version"]), body.agents, run_id, [])
-        except Exception:
-            log.exception(f"Run {run_id} failed")
-            finished = False
-        api.finish_run(run_id, "finished" if finished else "stopped")
+        work_through(create_run(body))
     except (httpx.HTTPError, api.Refused):
         log.exception("The run couldn't be recorded")
     finally:
@@ -151,19 +200,74 @@ def work_run(body: DispatchIn | EvaluationIn) -> None:
 
 
 def start_run(body: DispatchIn | EvaluationIn) -> None:
-    """Start a run in the background, or refuse while another is going."""
-    if not ready.is_set():
-        raise HTTPException(
-            HTTPStatus.CONFLICT,
-            "The agent's service is still starting. Try again in a moment.",
-        )
-    if not running.acquire(blocking=False):
-        raise HTTPException(
-            HTTPStatus.CONFLICT,
-            "A dispatch or an evaluation is already running. "
-            "Start another when it has finished.",
-        )
+    """Start a run in the background, or refuse while something else is going."""
+    running.hold("An evaluation" if isinstance(body, EvaluationIn) else "A dispatch")
     threading.Thread(target=work_run, args=(body,), daemon=True).start()
+
+
+def evaluate(work: dict[str, Any], claim_set: str) -> bool:
+    """Run one of a round's evaluations, as part of the improver's own work."""
+    return work_through(
+        api.create_run("evaluation", claim_set, False, work["agents"], work["round_id"])
+    )
+
+
+def work_round(work: dict[str, Any], decision: dict[str, Any] | None) -> None:
+    """Carry on with a round in the background, then let go of `running`."""
+    try:
+        improver.work_round(work, evaluate, shared_savers()(), decision)
+    except (httpx.HTTPError, api.Refused, api.Stopped):
+        log.exception("The round's end couldn't be recorded")
+    finally:
+        running.release()
+
+
+def start_round_work(
+    record: Callable[[], dict[str, Any]], decision: dict[str, Any] | None
+) -> None:
+    """Record a start or a decision with the backend, then work the round. If either
+    can't happen now, nothing is recorded."""
+    running.hold("The improver's work on a round")
+    try:
+        work = record()
+    except api.Refused as refused:
+        running.release()
+        raise HTTPException(refused.status, refused.detail) from refused
+    except api.Stopped as stopped:
+        running.release()
+        raise HTTPException(HTTPStatus.CONFLICT, str(stopped)) from stopped
+    except httpx.HTTPError:
+        running.release()
+        raise
+    threading.Thread(target=work_round, args=(work, decision), daemon=True).start()
+
+
+class RoundIn(BaseModel):
+    handler_id: str
+
+
+class ProposalDecisionIn(RoundIn):
+    decision: Literal["approved", "rejected"]
+    reason: str | None
+
+
+@app.post("/rounds", operation_id="start_round", status_code=202)
+def start_round(body: RoundIn) -> RoundIn:
+    """Start a round of improvement in the background, unless one is open."""
+    start_round_work(lambda: improver_api.create_round(body.handler_id), None)
+    return body
+
+
+@app.post(
+    "/proposals/{proposal_id}/decision", operation_id="decide_proposal", status_code=202
+)
+def decide_proposal(proposal_id: int, body: ProposalDecisionIn) -> ProposalDecisionIn:
+    """Record a handler's decision on a proposal, then let the improver carry on."""
+    decision = body.model_dump()
+    start_round_work(
+        lambda: improver_api.record_proposal_decision(proposal_id, decision), decision
+    )
+    return body
 
 
 @app.post("/dispatches", operation_id="start_dispatch", status_code=202)

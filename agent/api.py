@@ -1,5 +1,6 @@
 """The UnderCover backend's API: one function for each operation the agent uses."""
 
+from http import HTTPStatus
 from typing import Any, Literal, TypedDict
 
 import httpx
@@ -22,68 +23,82 @@ class Step(TypedDict):
 class Refused(Exception):
     """The backend refused a request, with its status code and reason."""
 
+    def __init__(self, message: str, status: int = 500, detail: str = "") -> None:
+        super().__init__(message)
+        self.status = status
+        self.detail = detail
+
+
+class Stopped(Exception):
+    """The improver's round has ended or spent its limit, so its work stops here. The
+    claim in hand isn't at fault, and isn't tried again."""
+
 
 def backend() -> httpx.Client:
     """Return a client for the UnderCover backend."""
     return httpx.Client(base_url=BACKEND_URL, timeout=TIMEOUT)
 
 
-def _call(
+def call(
     method: str,
     path: str,
     body: dict[str, Any] | None = None,
     params: dict[str, str] | None = None,
 ) -> Any:
-    """Send one request to the backend and return its JSON, or raise Refused."""
+    """Send one request to the backend and return its JSON, or raise Refused or
+    Stopped."""
     with backend() as client:
         response = client.request(method, f"/api{path}", json=body, params=params)
     if response.is_error:
-        raise Refused(f"Error {response.status_code}: {response.json()['detail']}")
+        status, detail = response.status_code, response.json()["detail"]
+        if status == HTTPStatus.GONE:
+            raise Stopped(detail)
+        raise Refused(f"Error {status}: {detail}", status, detail)
     return response.json()
 
 
 def get_claim(claim_id: str) -> dict[str, Any]:
-    return _call("GET", f"/claims/{claim_id}")
+    return call("GET", f"/claims/{claim_id}")
 
 
 def get_policy(policy_id: str) -> dict[str, Any]:
-    return _call("GET", f"/policies/{policy_id}")
+    return call("GET", f"/policies/{policy_id}")
 
 
 def get_claim_history(customer_id: str) -> dict[str, Any]:
-    return _call("GET", f"/customers/{customer_id}/history")
+    return call("GET", f"/customers/{customer_id}/history")
 
 
 def get_contents() -> list[dict[str, Any]]:
-    return _call("GET", "/documents")
+    return call("GET", "/documents")
 
 
 def search_documents(query: str) -> list[dict[str, Any]]:
-    return _call("GET", "/documents/search", params={"query": query})
+    return call("GET", "/documents/search", params={"query": query})
 
 
 def get_section(document: DocumentName, number: str) -> dict[str, Any]:
-    return _call("GET", f"/documents/{document}/sections/{number}")
+    return call("GET", f"/documents/{document}/sections/{number}")
 
 
 def get_current_configuration() -> dict[str, Any]:
-    return _call("GET", "/configuration/current")
+    return call("GET", "/configuration/current")
 
 
 def get_configuration(version: int) -> dict[str, Any]:
-    return _call("GET", f"/configuration/versions/{version}")
+    return call("GET", f"/configuration/versions/{version}")
 
 
 def start_claim(claim_id: str) -> dict[str, Any]:
-    return _call("POST", f"/claims/{claim_id}/start")
+    return call("POST", f"/claims/{claim_id}/start")
 
 
 def release_claim(claim_id: str, error: str) -> dict[str, Any]:
-    return _call("POST", f"/claims/{claim_id}/release", {"error": error})
+    return call("POST", f"/claims/{claim_id}/release", {"error": error})
 
 
 def record_steps(claim_id: str, steps: list[Step]) -> list[dict[str, Any]]:
-    return _call("POST", f"/claims/{claim_id}/steps", {"steps": steps})
+    return call("POST", f"/claims/{claim_id}/steps", {"steps": steps})
 
 
 def record_model_call(
@@ -101,14 +116,14 @@ def record_model_call(
         "seconds": seconds,
         "steps": steps,
     }
-    return _call("POST", f"/claims/{claim_id}/model-calls", body)
+    return call("POST", f"/claims/{claim_id}/model-calls", body)
 
 
 def record_work(
     claim_id: str, run_id: int | None, started_at: str, seconds: float
 ) -> dict[str, Any]:
     body = {"run_id": run_id, "started_at": started_at, "seconds": seconds}
-    return _call("POST", f"/claims/{claim_id}/work", body)
+    return call("POST", f"/claims/{claim_id}/work", body)
 
 
 def record_decision(
@@ -124,18 +139,18 @@ def record_decision(
         "reason": reason,
         "policy_section": policy_section,
     }
-    return _call("POST", f"/claims/{claim_id}/decision", body)
+    return call("POST", f"/claims/{claim_id}/decision", body)
 
 
 def work_out_payout(
     claim_id: str, benefit: str, lines: list[dict[str, Any]], paid_by_others: float
 ) -> dict[str, Any]:
     body = {"benefit": benefit, "lines": lines, "paid_by_others": paid_by_others}
-    return _call("POST", f"/claims/{claim_id}/payout", body)
+    return call("POST", f"/claims/{claim_id}/payout", body)
 
 
 def pay_claim(claim_id: str, amount: float) -> dict[str, Any]:
-    return _call("POST", f"/claims/{claim_id}/payment", {"amount": amount})
+    return call("POST", f"/claims/{claim_id}/payment", {"amount": amount})
 
 
 def create_run(
@@ -143,18 +158,25 @@ def create_run(
     claim_set: str | None,
     tiny: bool,
     agents: int,
+    round_id: int | None = None,
 ) -> dict[str, Any]:
-    body = {"kind": kind, "claim_set": claim_set, "tiny": tiny, "agents": agents}
-    return _call("POST", "/runs", body)
+    body = {
+        "kind": kind,
+        "claim_set": claim_set,
+        "tiny": tiny,
+        "agents": agents,
+        "round_id": round_id,
+    }
+    return call("POST", "/runs", body)
 
 
 def list_run_claims(run_id: int) -> list[str]:
-    return _call("GET", f"/runs/{run_id}/claims")
+    return call("GET", f"/runs/{run_id}/claims")
 
 
 def finish_run(run_id: int, status: Literal["finished", "stopped"]) -> None:
-    _call("POST", f"/runs/{run_id}/finish", {"status": status})
+    call("POST", f"/runs/{run_id}/finish", {"status": status})
 
 
 def stop_open_runs() -> None:
-    _call("POST", "/runs/stop")
+    call("POST", "/runs/stop")

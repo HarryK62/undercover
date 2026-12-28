@@ -161,6 +161,8 @@ configurations = Table(
     Column("based_on", Integer, ForeignKey("configurations.version")),
     Column("approved_by", Text, ForeignKey("handlers.handler_id")),
     Column("created_at", Text, nullable=False),
+    # The round it was proposed in. Not a foreign key, as a round names its versions.
+    Column("round_id", Integer),
 )
 # What the improver follows, in versions too.
 recipes = Table(
@@ -171,6 +173,7 @@ recipes = Table(
     Column("reason", Text, nullable=False),
     Column("approved_by", Text, ForeignKey("handlers.handler_id")),
     Column("created_at", Text, nullable=False),
+    Column("round_id", Integer),
 )
 settings = Table(
     "settings",
@@ -188,6 +191,63 @@ setting_changes = Table(
     Column("changed_by", Text, ForeignKey("handlers.handler_id"), nullable=False),
     Column("changed_at", Text, nullable=False),
 )
+# The improver's rounds. A round works to the settings, the recipe and the current
+# version as they stood when it started.
+rounds = Table(
+    "rounds",
+    metadata,
+    Column("round_id", Integer, primary_key=True, autoincrement=True),
+    # Random, for the improver's thread, so a reseed never meets an old round's.
+    Column("token", Text, nullable=False),
+    Column("stage", Text, nullable=False),
+    Column("recipe_version", Integer, ForeignKey("recipes.version"), nullable=False),
+    Column("settings", Text, nullable=False),
+    Column(
+        "base_version", Integer, ForeignKey("configurations.version"), nullable=False
+    ),
+    # The version it tried, once a handler has approved one.
+    Column("version", Integer, ForeignKey("configurations.version")),
+    # How many evaluations its stage has.
+    Column("planned", Integer, nullable=False),
+    Column("verdict", Text),
+    Column("why", Text),
+    # The held-out scores of the current version and of the one tried.
+    Column("before", Text),
+    Column("after", Text),
+    # How it ended, if there is more to say than its verdict.
+    Column("note", Text),
+    Column("started_by", Text, ForeignKey("handlers.handler_id"), nullable=False),
+    Column("started_at", Text, nullable=False),
+    Column("finished_at", Text),
+)
+# What the improver proposed: the claim agent's instructions, model and effort, or a
+# recipe, with what a handler decided.
+proposals = Table(
+    "proposals",
+    metadata,
+    Column("proposal_id", Integer, primary_key=True, autoincrement=True),
+    Column("round_id", Integer, ForeignKey("rounds.round_id"), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("model", Text),
+    Column("reasoning_effort", Text),
+    Column("reason", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("decision", Text),
+    Column("decision_reason", Text),
+    Column("decided_by", Text, ForeignKey("handlers.handler_id")),
+    Column("decided_at", Text),
+)
+improver_calls = Table(
+    "improver_calls",
+    metadata,
+    Column("call_id", Integer, primary_key=True, autoincrement=True),
+    Column("round_id", Integer, ForeignKey("rounds.round_id"), nullable=False),
+    Column("input_tokens", Integer, nullable=False),
+    Column("output_tokens", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+    Column("created_at", Text, nullable=False),
+)
 # A dispatch of the queue, or an evaluation of one of the labelled sets.
 runs = Table(
     "runs",
@@ -204,6 +264,8 @@ runs = Table(
     Column("status", Text, nullable=False),
     Column("started_at", Text, nullable=False),
     Column("finished_at", Text),
+    # The improver's round it is part of, if any.
+    Column("round_id", Integer, ForeignKey("rounds.round_id")),
     # What the judge cost, apart from the claim agent.
     Column("judge_cost", Float, nullable=False, default=0),
 )

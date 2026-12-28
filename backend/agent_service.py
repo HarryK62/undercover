@@ -13,6 +13,8 @@ log = logging.getLogger(__name__)
 # Not localhost: on Windows that tries IPv6 first and waits about two seconds.
 DEFAULT_URL = "http://127.0.0.1:8002"
 TIMEOUT = 5
+# A round is recorded before the service answers, which on Supabase takes a while.
+ROUND_TIMEOUT = 60
 
 
 def url() -> str:
@@ -29,10 +31,10 @@ def resume_claim(claim_id: str) -> None:
         log.warning(f"The agent wasn't told about {claim_id}: {error}")
 
 
-def start(path: str, body: dict[str, Any]) -> None:
-    """Ask the service to start a run, and pass on its refusal."""
+def start(path: str, body: dict[str, Any], timeout: int = TIMEOUT) -> None:
+    """Ask the service to start some work, and pass on its refusal."""
     try:
-        response = httpx.post(f"{url()}{path}", json=body, timeout=TIMEOUT)
+        response = httpx.post(f"{url()}{path}", json=body, timeout=timeout)
     except httpx.HTTPError as error:
         raise HTTPException(
             HTTPStatus.SERVICE_UNAVAILABLE,

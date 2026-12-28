@@ -18,7 +18,17 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from sqlalchemy import Connection, RowMapping, Table, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from backend import agent_service, db, judge, records, routes, runs
+from backend import (
+    agent_service,
+    configuration,
+    db,
+    judge,
+    records,
+    round_routes,
+    rounds,
+    routes,
+    runs,
+)
 from backend.auth import SignedIn
 from backend.judge import Graded
 from backend.models import (
@@ -57,7 +67,7 @@ from backend.models import (
 )
 from backend.payout import Rules, calculate
 from backend.records import Known, Records
-from backend.requests import Autocommit, Db, Read, conflict, in_turn, not_found
+from backend.requests import Autocommit, Db, Read, conflict, gone, in_turn, not_found
 
 # A claim that fails this many times is left for a handler.
 MAX_ATTEMPTS = 2
@@ -86,6 +96,7 @@ async def lifespan(backend: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
 app.include_router(routes.router)
+app.include_router(round_routes.router)
 
 
 def money(amount: float) -> str:
@@ -139,6 +150,8 @@ class Record:
     payment: Payment | None
     sign_off: SignOff | None
     limit: float
+    # The improver's round an evaluation's copy is part of, if any.
+    round_id: int | None
 
 
 def joined(table: Table) -> list[Any]:
@@ -161,6 +174,7 @@ def read_claim(database: Connection, claim_id: str) -> Record:
     """Read a claim with everything its reply needs in one query: on Supabase each
     query is a round trip."""
     c, d, p, s = db.claims, db.decisions, db.payments, db.sign_offs
+    r = db.runs
     limit = (
         select(db.settings.c.value)
         .where(db.settings.c.name == "approval_limit")
@@ -168,11 +182,19 @@ def read_claim(database: Connection, claim_id: str) -> Record:
     )
     row = (
         database.execute(
-            select(c, *joined(d), *joined(p), *joined(s), limit.label("limit"))
+            select(
+                c,
+                *joined(d),
+                *joined(p),
+                *joined(s),
+                limit.label("limit"),
+                r.c.round_id,
+            )
             .select_from(
                 c.outerjoin(d, d.c.claim_id == c.c.claim_id)
                 .outerjoin(p, p.c.claim_id == c.c.claim_id)
                 .outerjoin(s, s.c.claim_id == c.c.claim_id)
+                .outerjoin(r, r.c.run_id == c.c.evaluation_id)
             )
             .where(c.c.claim_id == claim_id)
         )
@@ -188,6 +210,7 @@ def read_claim(database: Connection, claim_id: str) -> Record:
         payment=part(row, p, Payment),
         sign_off=part(row, s, SignOff),
         limit=decision.approval_limit if decision else row["limit"],
+        round_id=row["round_id"],
     )
 
 
@@ -412,6 +435,8 @@ def start_claim(claim_id: str, database: Db) -> Claim:
     status = record.row["status"]
     if status not in {"waiting", "in_progress"}:
         raise conflict(f"Claim {claim_id} is {status} and can't be worked again")
+    if record.round_id is not None:
+        rounds.check_claim(database, record.round_id)
     attempt = record.row["attempts"] + 1
     # Random, so a thread id is never used twice, even after a reseed.
     thread_id = f"{claim_id}-{attempt}-{uuid4().hex[:6]}"
@@ -446,13 +471,8 @@ def record_model_call(
     """Record a model call's tokens and cost, with the steps it led to."""
     # A crash between the two would only lose steps from the claim's page.
     with known(f"Claim {claim_id} or run {body.run_id}"):
-        database.execute(
-            insert(db.model_calls).values(
-                claim_id=claim_id,
-                created_at=db.now(),
-                **body.model_dump(exclude={"steps"}),
-            )
-        )
+        if not runs.record_call(database, claim_id, body):
+            raise gone(f"The round of run {body.run_id} has ended")
         return add_steps(database, claim_id, body.steps)
 
 
@@ -602,9 +622,13 @@ def sign_off(
 
 
 @app.post("/api/runs", operation_id="create_run")
-def create_run(body: RunIn, database: Db) -> Run:
+def create_run(body: RunIn, database: Db, known: Known) -> Run:
     """Create a run for the agent's service, with the claims it will work."""
-    return runs.create(database, body)
+    if body.round_id is None or body.claim_set is None:
+        used = configuration.current(database)
+    else:
+        used = rounds.config_for(database, known, body.round_id, body.claim_set)
+    return runs.create(database, body, used)
 
 
 @app.get("/api/runs/{run_id}/claims", operation_id="list_run_claims")
@@ -631,8 +655,10 @@ async def finish_run(run_id: int, body: FinishIn, request: Request) -> Stopped:
 
 
 @app.post("/api/runs/stop", operation_id="stop_open_runs")
-def stop_open_runs(database: Autocommit) -> Stopped:
-    """Mark every run still running as stopped, as the agent's service starts."""
+def stop_open_runs(database: Db) -> Stopped:
+    """Mark every run still running as stopped, as the agent's service starts, and
+    every round it was working on."""
+    rounds.stop_working(database)
     return Stopped(stopped=runs.end(database, "stopped"))
 
 

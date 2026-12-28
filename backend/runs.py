@@ -2,13 +2,27 @@
 ended."""
 
 import json
+from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
+from sqlalchemy import (
+    Connection,
+    RowMapping,
+    Table,
+    exists,
+    func,
+    insert,
+    literal,
+    select,
+    update,
+)
 
-from backend import configuration, db, scoring
+from backend import db, scoring
 from backend.judge import Explanation, Graded
 from backend.models import (
+    Averages,
+    ClaimSet,
+    Configuration,
     Dispatch,
     DispatchClaim,
     DispatchSummary,
@@ -16,9 +30,11 @@ from backend.models import (
     EvaluationClaim,
     EvaluationSummary,
     HeldPayout,
+    ModelCallIn,
     Run,
     RunIn,
 )
+from backend.requests import gone
 
 
 def totals(table: Table, **amounts: str) -> Any:
@@ -91,10 +107,9 @@ def copy_claims(database: Connection, body: RunIn, run_id: int) -> list[str]:
     return [copy["claim_id"] for copy in copies]
 
 
-def create(database: Connection, body: RunIn) -> Run:
-    """Create a run of the current version with the claims it will work: the queue's,
+def create(database: Connection, body: RunIn, used: Configuration) -> Run:
+    """Create a run of one version with the claims it will work: the queue's,
     or for an evaluation copies of its set's."""
-    used = configuration.current(database)
     values = {
         **body.model_dump(),
         **used.model_dump(include={"version", "model", "reasoning_effort"}),
@@ -138,8 +153,36 @@ def end(database: Connection, status: str, run_id: int | None = None) -> int:
     ).rowcount
 
 
+def record_call(database: Connection, claim_id: str, call: ModelCallIn) -> bool:
+    """Save a model call, unless its run's round has ended. The check is part of the
+    insert, since on Supabase another statement is another round trip."""
+    r, o = db.runs.c, db.rounds.c
+    ended = exists().where(
+        r.run_id == call.run_id,
+        o.round_id == r.round_id,
+        o.finished_at.is_not(None),
+    )
+    values = {
+        "claim_id": claim_id,
+        "created_at": db.now(),
+        **call.model_dump(exclude={"steps"}),
+    }
+    columns = db.model_calls.c
+    row = [literal(value, columns[name].type) for name, value in values.items()]
+    saved = database.execute(
+        insert(db.model_calls).from_select(list(values), select(*row).where(~ended))
+    )
+    return saved.rowcount == 1
+
+
 def to_grade(database: Connection, run_id: int) -> list[Explanation]:
     """An evaluation's claims for the judge, or none for a dispatch."""
+    r, o = db.runs.c, db.rounds.c
+    ended = select(o.stage).where(
+        r.run_id == run_id, o.round_id == r.round_id, o.finished_at.is_not(None)
+    )
+    if database.execute(ended).first():
+        raise gone(f"The round of run {run_id} has ended")
     c, d, h = db.claims, db.decisions, db.handler_decisions
     rows = database.execute(
         select(
@@ -302,6 +345,53 @@ def evaluation_rows(
     for row in rows:
         grouped.setdefault(row["run_run_id"], []).append(row)
     return grouped
+
+
+@dataclass(frozen=True)
+class Counted:
+    """An evaluation that counts towards its version's scores."""
+
+    version: int
+    claim_set: ClaimSet
+    averages: Averages
+
+
+def of_a_round() -> Any:
+    """The evaluations a version is judged by: whole sets, worked by a round to the
+    end. One from the Scoreboard, a tiny one or one cut short doesn't count."""
+    r = db.runs.c
+    return r.round_id.is_not(None) & r.tiny.is_(False) & (r.status == "finished")
+
+
+def counted(database: Connection, which: Any) -> list[Counted]:
+    """The evaluations that count, newest first. One with no grade doesn't."""
+    found = []
+    for rows in evaluation_rows(database, of_a_round() & which).values():
+        run, scores = run_of(rows[0]), scoring.score([scored(row) for row in rows])
+        if scores.grade is not None:
+            averages = Averages(runs=1, **scores.model_dump(exclude={"graded"}))
+            found.append(Counted(run["version"], run["claim_set"], averages))
+    return found
+
+
+def latest_answers(database: Connection, version: int) -> list[RowMapping]:
+    """The claims of a version's latest evaluation on the evaluation set, which the
+    improver learns from, with the handlers' reasons."""
+    r, c, d = db.runs.c, db.claims.c, db.decisions.c
+    h, g = db.handler_decisions.c, db.grades.c
+    found = evaluation_rows(
+        database,
+        of_a_round() & (r.version == version) & (r.claim_set == "evaluation"),
+        *(c.copy_of, c.body, d.reason, d.policy_section),
+        *(h.reason.label("handler_reason"), h.reference),
+        *(g.letter, g.same_grounds, g.same_section),
+    )
+    return next(iter(found.values()), [])
+
+
+def right(row: RowMapping) -> bool:
+    claim = scored(row)
+    return scoring.is_right(claim.agent, claim.handler)
 
 
 def scored(row: RowMapping) -> scoring.Scored:

@@ -3,9 +3,10 @@ settings."""
 
 from fastapi import APIRouter
 
-from backend import configuration, settings
+from backend import configuration, db, runs, settings
 from backend.auth import Senior
 from backend.models import (
+    Averages,
     Configuration,
     Recipe,
     RecipeDiff,
@@ -29,7 +30,10 @@ def get_current_configuration(database: Read) -> Configuration:
 @router.get("/configuration/versions", operation_id="list_versions")
 def list_versions(database: Read, known: Known) -> list[Version]:
     """List the claim agent's versions, newest first."""
-    return configuration.versions(database, known)
+    held_out: dict[int, list[Averages]] = {}
+    for run in runs.counted(database, db.runs.c.claim_set == "held_out"):
+        held_out.setdefault(run.version, []).append(run.averages)
+    return configuration.versions(database, known, held_out)
 
 
 @router.get("/configuration/versions/{version}", operation_id="get_configuration")

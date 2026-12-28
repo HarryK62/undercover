@@ -204,23 +204,23 @@ The tables and seeding for versions, recipes and settings; `data/improvement.jso
 - [x] Tests: the judge's cost is recorded apart from the claim agent's; with `MODEL_NAME` set the judge isn't called; `get_claim` on a copy holds no reason, reference or grade.
 - [x] The judge's own check from the lab, once, live, for a fraction of a cent: the handler's reason on CLM-1001 gets a B or an A, and another claim's reason gets an F.
 - [x] End to end: an evaluation played through the API with the judge's stand-in shows its average grade, a letter, both checks and a claim not graded.
-- [ ] `npm run check` passes in a worktree without `.env`.
+- [x] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 4: the improver
 
 `backend/verdict.py`, the rounds and proposals in the backend, `agent/improver.py`, `agent/improver_api.py` and the service's part. No page yet: the tests drive rounds through the API.
 
-- [ ] Tests of the rule, with measures worked out by hand: kept on accuracy alone; kept on cost, 0.0010 to 0.0008; rolled back on a missed floor, on the model's time 25% and a little more worse, and on nothing beyond the noise; accuracy 0.7 to 0.8 isn't an improvement; no grade is rolled back.
-- [ ] A test finds a version's scores leave out evaluations from the Scoreboard, `tiny` ones, stopped ones and ones not graded.
-- [ ] A test searches the whole of `read_results` for every held-out claim id, reason and reference and finds none, and finds the held-out scores. It has the wrong claims and the five right ones with the lowest grades, each with the two checks.
-- [ ] A full round on the stub: three first evaluations, a proposal that changes nothing while it waits, a rejection whose reason the improver receives, a second proposal approved, three evaluations, a verdict, and a recipe approved. The round's record has every field the brief lists.
-- [ ] Tests: a proposal outside the models allowed returns to the improver with no pause and no proposal recorded; an approval during a dispatch gets 409 naming the dispatch, with nothing recorded, and works afterwards; an approval of an earlier proposal gets 409.
-- [ ] Tests: evaluations that would go over the limit are refused and the version is rolled back; an evaluation cut short shows as stopped and starts no more claims; the estimate for a model with no runs uses the larger price ratio.
-- [ ] Tests: a round stopped before its verdict leaves the current version; one stopped after keeps it; nothing is recorded for a stopped round, and its dispatcher ends, with each claim refused once and none released; a second round is refused while one is open; settings changed during a round don't affect it.
-- [ ] Tests: a new service on the same checkpointer resumes a waiting round, and marks a working one stopped. On a new, empty checkpointer, an approval marks the round stopped.
-- [ ] Tests: the cap on model calls holds across two approvals, a call's cost is counted once across a pause, and each row of the table of edges above has a test.
-- [ ] A test finds the improver has only its four tools, and that no operation in its client changes a setting, the models allowed, the sets or the judge.
-- [ ] With the Langfuse keys set, a test finds the improver's config has the round's session, and its evaluations' claims are tagged with the round and the run.
+- [x] Tests of the rule, with measures worked out by hand: kept on accuracy alone; kept on cost, 0.0010 to 0.0008; rolled back on a missed floor, on the model's time 25% and a little more worse, and on nothing beyond the noise; accuracy 0.7 to 0.8 isn't an improvement; no grade is rolled back.
+- [x] A test finds a version's scores leave out evaluations from the Scoreboard, `tiny` ones, stopped ones and ones not graded.
+- [x] A test searches the whole of `read_results` for every held-out claim id, reason and reference and finds none, and finds the held-out scores. It has the wrong claims and the five right ones with the lowest grades, each with the two checks.
+- [x] A full round on the stub: three first evaluations, a proposal that changes nothing while it waits, a rejection whose reason the improver receives, a second proposal approved, three evaluations, a verdict, and a recipe approved. The round's record has every field the brief lists.
+- [x] Tests: a proposal outside the models allowed returns to the improver with no pause and no proposal recorded; an approval during a dispatch gets 409 naming the dispatch, with nothing recorded, and works afterwards; an approval of an earlier proposal gets 409.
+- [x] Tests: evaluations that would go over the limit are refused and the version is rolled back; an evaluation cut short shows as stopped and starts no more claims; the estimate for a model with no runs uses the larger price ratio.
+- [x] Tests: a round stopped before its verdict leaves the current version; one stopped after keeps it; nothing is recorded for a stopped round, and its dispatcher ends, with each claim refused once and none released; a second round is refused while one is open; settings changed during a round don't affect it.
+- [x] Tests: a new service on the same checkpointer resumes a waiting round, and marks a working one stopped. On a new, empty checkpointer, an approval marks the round stopped.
+- [x] Tests: the cap on model calls holds across two approvals, a call's cost is counted once across a pause, and each row of the table of edges above has a test.
+- [x] A test finds the improver has only its four tools, and that no operation in its client changes a setting, the models allowed, the sets or the judge.
+- [x] With the Langfuse keys set, a test finds the improver's config has the round's session, and its evaluations' claims are tagged with the round and the run.
 - [ ] `npm run check:python` passes in a worktree without `.env`.
 
 ### Phase 5: the Improvement page

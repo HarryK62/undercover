@@ -262,6 +262,8 @@ class RunIn(DispatchIn):
     kind: RunKind
     claim_set: ClaimSet | None
     tiny: bool
+    # The improver's round an evaluation is part of, if any.
+    round_id: int | None
 
 
 class Run(RunIn):
@@ -380,6 +382,20 @@ class Evaluation(EvaluationSummary):
     claims: list[EvaluationClaim]
 
 
+class Averages(BaseModel):
+    """The averages of a version's evaluations on one set, which our rule compares."""
+
+    runs: int
+    decision_accuracy: float
+    accuracy: float
+    cost_of_mistakes: float
+    straight_through: float
+    grade: float
+    cost_per_claim: float
+    seconds_per_claim: float
+    model_seconds_per_claim: float
+
+
 VersionState = Literal["under_test", "kept", "rolled_back", "stopped"]
 
 
@@ -405,6 +421,10 @@ class Version(BaseModel):
     based_on: int | None
     approved_by: str | None
     created_at: str
+    # The round it was proposed in, or None for our team's first version.
+    round_id: int | None
+    # The average of the held-out evaluations its rounds ran.
+    held_out: Averages | None
 
 
 class DiffLine(BaseModel):
@@ -433,6 +453,7 @@ class Recipe(BaseModel):
     reason: str
     approved_by: str | None
     created_at: str
+    round_id: int | None
 
 
 class RecipeDiff(BaseModel):
@@ -489,3 +510,155 @@ class SettingsView(BaseModel):
     settings: Settings
     changes: list[SettingChange]
     models: list[AllowedModel]
+
+
+Stage = Literal[
+    "first_evaluations",
+    "improving",
+    "change_waiting",
+    "evaluations",
+    "recipe_waiting",
+    "finished",
+    "stopped",
+]
+Text = Annotated[str, Field(min_length=1)]
+
+
+class Progress(BaseModel):
+    """How many of a stage's evaluations have started."""
+
+    started: int
+    planned: int
+
+
+class Round(BaseModel):
+    """One of the improver's rounds."""
+
+    round_id: int
+    stage: Stage
+    progress: Progress | None
+    recipe_version: int
+    settings: Settings
+    base_version: int
+    # The version it tried, with the improver's reason, once a handler approved one.
+    version: int | None
+    tried: Setup | None
+    reason: str | None
+    verdict: Literal["kept", "rolled_back", "stopped"] | None
+    why: str | None
+    before: Averages | None
+    after: Averages | None
+    note: str | None
+    cost: float
+    started_by: str
+    started_at: str
+    finished_at: str | None
+
+
+class Proposal(BaseModel):
+    """What the improver proposed, beside what it would change."""
+
+    proposal_id: int
+    kind: Literal["change", "recipe"]
+    based_on: int
+    before: Setup | None
+    after: Setup | None
+    lines: list[DiffLine]
+    reason: str
+    created_at: str
+    decision: Literal["approved", "rejected"] | None
+    decision_reason: str | None
+    decided_by: str | None
+    decided_at: str | None
+
+
+class RoundDetail(Round):
+    proposals: list[Proposal]
+
+
+class RejectIn(BaseModel):
+    reason: Text
+
+
+class RoundIn(BaseModel):
+    handler_id: str
+
+
+class RoundWork(BaseModel):
+    """What the agent's service needs to carry on with a round."""
+
+    round_id: int
+    thread_id: str
+    stage: Stage
+    # The evaluations the current version still needs first.
+    sets: list[ClaimSet]
+    agents: int
+    # The recipe the round follows, and the latest version there is.
+    recipe: str
+    latest_recipe: int
+    version: int | None
+    left: float
+    models: list[AllowedModel]
+    improver: Setup
+
+
+class ImproverCallIn(BaseModel):
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    cost: float = Field(ge=0)
+
+
+class Left(BaseModel):
+    """What is left of a round's spending limit."""
+
+    left: float
+
+
+class ChangeIn(BaseModel):
+    kind: Literal["change"]
+    instructions: Text
+    model: str
+    reasoning_effort: str
+    reason: Text
+
+
+class RecipeIn(BaseModel):
+    kind: Literal["recipe"]
+    recipe: Text
+    reason: Text
+
+
+class ProposalId(BaseModel):
+    proposal_id: int
+
+
+class ProposalDecisionIn(BaseModel):
+    decision: Literal["approved", "rejected"]
+    # What the improver is told, for a rejection.
+    reason: str | None
+    handler_id: str
+
+
+class Verdict(BaseModel):
+    """What became of a version, and the scores that decided it."""
+
+    version: int
+    kept: bool
+    why: str
+    current_version: int
+    held_out_before: Averages | None
+    held_out_after: Averages | None
+    evaluation_after: Averages | None
+    left: float
+
+
+class EvaluationPlan(BaseModel):
+    """The evaluations a new version needs, or its verdict if they don't fit."""
+
+    sets: list[ClaimSet]
+    verdict: Verdict | None
+
+
+class FinishRoundIn(BaseModel):
+    stage: Literal["finished", "stopped"]
+    note: str | None

@@ -75,5 +75,3 @@ def test_a_whole_evaluation_matches_one_worked_out_by_hand():
     assert scores.model_seconds_per_claim == 3
     # The claims not graded are left out.
     assert (scores.grade, scores.graded) == (2, 2)
-    # The claims not graded are left out.
-    assert (scores.grade, scores.graded) == (2, 2)

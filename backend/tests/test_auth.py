@@ -15,6 +15,10 @@ ACTIONS = [
     ("POST", "/api/dispatches"),
     ("POST", "/api/evaluations"),
     ("PUT", "/api/settings"),
+    ("POST", "/api/rounds"),
+    ("POST", "/api/rounds/1/stop"),
+    ("POST", "/api/proposals/1/approve"),
+    ("POST", "/api/proposals/1/reject"),
 ]
 
 
