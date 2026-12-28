@@ -8,10 +8,10 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent import api, harness, service
 from agent.dispatcher import dispatch
 from agent.tests.stubs import calls, decision
-from backend import main
+from backend import agent_service, main
 
-# Before the fixture that stops the service warming up when a test starts it.
-warm_up = service.warm_up
+# Before the fixture that stops the service getting ready when a test starts it.
+get_ready = service.get_ready
 
 
 def claim(client, claim_id="CLM-1003"):
@@ -40,7 +40,7 @@ def held(saver, claim_id="CLM-1003", payout=3750):
 def through_the_service(monkeypatch, graph):
     """Send the backend's word of a sign-off to the agent's service, in the test."""
     monkeypatch.setattr(service, "graphs", lambda: lambda: graph)
-    monkeypatch.setattr(main, "notify_agent", service.carry_on_with)
+    monkeypatch.setattr(agent_service, "resume_claim", service.carry_on_with)
 
 
 def test_a_payout_over_the_limit_pauses_for_a_sign_off(api_client):
@@ -212,7 +212,7 @@ def test_the_service_builds_its_graph_once(monkeypatch):
     service.build.cache_clear()
 
 
-def test_the_service_builds_its_graph_as_it_starts(monkeypatch):
+def test_the_service_builds_its_graph_as_it_starts(api_client, monkeypatch):
     building, done = threading.Event(), threading.Event()
 
     def build():
@@ -220,7 +220,7 @@ def test_the_service_builds_its_graph_as_it_starts(monkeypatch):
         done.wait(5)
         return "graph"
 
-    monkeypatch.setattr(service, "warm_up", warm_up)
+    monkeypatch.setattr(service, "get_ready", get_ready)
     monkeypatch.setattr(service, "graphs", build)
     with TestClient(service.app) as client:
         assert building.wait(5)
@@ -245,8 +245,8 @@ def test_a_graph_that_fails_to_build_at_start_is_built_by_the_first_resume(
     monkeypatch.setattr(service, "model", lambda: "model")
     monkeypatch.setattr(service, "savers", lambda: "savers")
     monkeypatch.setattr(service, "claim_graphs", build)
-    warm_up()
-    monkeypatch.setattr(main, "notify_agent", service.carry_on_with)
+    get_ready()
+    monkeypatch.setattr(agent_service, "resume_claim", service.carry_on_with)
     sign_off(api_client)
     assert claim(api_client)["payment"]["amount"] == 3750.0
     service.build.cache_clear()

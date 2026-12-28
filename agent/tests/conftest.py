@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent import api, dispatcher, harness, service
-from backend import main
+from backend import agent_service
 from backend.main import app
 
 
@@ -17,14 +17,15 @@ def told(monkeypatch):
     """The claims the backend told the agent's service about. The tests never
     reach a real agent."""
     claims = []
-    monkeypatch.setattr(main, "notify_agent", claims.append)
+    monkeypatch.setattr(agent_service, "resume_claim", claims.append)
     return claims
 
 
 @pytest.fixture(autouse=True)
-def no_warm_up(monkeypatch):
-    """The service doesn't build a real graph when a test starts it."""
-    monkeypatch.setattr(service, "warm_up", lambda: None)
+def service_ready(monkeypatch):
+    """The service is ready, without building a real graph when a test starts it."""
+    monkeypatch.setattr(service, "get_ready", lambda: None)
+    service.ready.set()
 
 
 @pytest.fixture

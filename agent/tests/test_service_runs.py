@@ -1,0 +1,133 @@
+import threading
+import time
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from langgraph.checkpoint.memory import InMemorySaver
+
+from agent import api, harness, service
+from agent.tests.stubs import calls, decision
+from backend import agent_service
+
+# Before the fixture that stops the service getting ready when a test starts it.
+get_ready = service.get_ready
+
+
+def wait_for(done, seconds=10):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, "Timed out"
+        time.sleep(0.02)
+
+
+def latest(client):
+    return client.get("/api/dispatches/latest").json()
+
+
+def ended(client):
+    return lambda: (
+        (latest(client) or {}).get("finished_at") and not service.running.locked()
+    )
+
+
+@pytest.fixture
+def agent():
+    with TestClient(service.app) as client:
+        yield client
+
+
+@pytest.fixture
+def held_dispatch(monkeypatch):
+    """A dispatch that works nothing until the test lets it finish."""
+    finish = threading.Event()
+
+    def dispatch(graphs, agents, run_id, claims):
+        return finish.wait(10)
+
+    monkeypatch.setattr(service, "dispatch", dispatch)
+    monkeypatch.setattr(service, "graphs", lambda: None)
+    yield finish
+    finish.set()
+
+
+def test_a_second_start_is_refused(api_client, agent, held_dispatch):
+    assert agent.post("/dispatches", json={"agents": 5}).status_code == 202
+    wait_for(lambda: latest(api_client))
+    second = agent.post("/dispatches", json={"agents": 5})
+    assert second.status_code == 409
+    assert "already running" in second.json()["detail"]
+    held_dispatch.set()
+    wait_for(ended(api_client))
+    run = latest(api_client)
+    assert (run["run_id"], run["status"], run["agents"]) == (1, "finished", 5)
+    assert (run["model"], run["reasoning_effort"]) == ("openai/gpt-6-luna", "low")
+    assert agent.post("/dispatches", json={"agents": 1}).status_code == 202
+    wait_for(lambda: latest(api_client)["run_id"] == 2)
+    wait_for(ended(api_client))
+
+
+def test_a_dispatch_that_breaks_is_stopped_and_lets_go(api_client, agent, monkeypatch):
+    def broken():
+        raise KeyError("OPENROUTER_API_KEY")
+
+    monkeypatch.setattr(service, "graphs", broken)
+    agent.post("/dispatches", json={"agents": 5})
+    wait_for(ended(api_client))
+    assert latest(api_client)["status"] == "stopped"
+
+
+def test_a_run_that_cant_be_recorded_lets_go(agent, monkeypatch):
+    def down():
+        raise httpx.ConnectError("The backend is down")
+
+    monkeypatch.setattr(api, "stop_open_runs", down)
+    assert agent.post("/dispatches", json={"agents": 5}).status_code == 202
+    wait_for(lambda: not service.running.locked())
+
+
+def test_a_sign_off_is_paid_during_a_dispatch(
+    api_client, agent, held_dispatch, monkeypatch
+):
+    saver = InMemorySaver()
+    llm = calls(decision("approve", 3750), reply="Waiting.")
+    graph = harness.claim_graph(llm, saver)
+    harness.work_claim("CLM-1003", graph, None)
+    monkeypatch.setattr(service, "graphs", lambda: lambda: graph)
+    monkeypatch.setattr(agent_service, "resume_claim", service.carry_on_with)
+    agent.post("/dispatches", json={"agents": 3})
+    wait_for(lambda: latest(api_client))
+    api_client.post("/api/claims/CLM-1003/sign-off", json={"handler_id": "HND-01"})
+    assert latest(api_client)["status"] == "running"
+    paid = api_client.get("/api/claims/CLM-1003").json()
+    assert paid["payment"]["amount"] == 3750.0
+    held_dispatch.set()
+    wait_for(ended(api_client))
+
+
+def test_a_service_that_starts_marks_runs_left_running_as_stopped(
+    api_client, agent, monkeypatch
+):
+    api.create_run("dispatch", None, False, 3, harness.model_settings())
+    monkeypatch.setattr(service, "LOOK_AGAIN", 0.01)
+    monkeypatch.setattr(service, "graphs", lambda: None)
+    up = threading.Event()
+    real_stop = api.stop_open_runs
+
+    def stop():
+        if not up.is_set():
+            raise httpx.ConnectError("The backend isn't up yet")
+        real_stop()
+
+    monkeypatch.setattr(api, "stop_open_runs", stop)
+    service.ready.clear()
+    starting = threading.Thread(target=get_ready)
+    starting.start()
+    early = agent.post("/dispatches", json={"agents": 3})
+    assert early.status_code == 409
+    assert "still starting" in early.json()["detail"]
+    assert latest(api_client)["status"] == "running"
+    up.set()
+    starting.join(10)
+    assert service.ready.is_set()
+    assert latest(api_client)["status"] == "stopped"

@@ -108,12 +108,12 @@ The new default model, `model_calls`, `work_periods`, `record_model_call`, `reco
 
 `backend/agent_service.py`, the service's starts and its one-run lock, and the run panel.
 
-- [ ] Tests: a second start gets 409 with one run recorded; N of 0 or 26 gets 422; with the service down the start gets 503 and records nothing.
-- [ ] A test signs off a claim during a dispatch and finds it paid before the dispatch ends.
-- [ ] Tests: a service that starts marks a running run as stopped, does so once a backend that was down comes up, and refuses a start until then.
-- [ ] A test builds the summary for claims approved, declined, referred, held for a sign-off, left for a handler and still in progress, and matches it to one written by hand.
-- [ ] `vitest`: N starts at 3 and stays within 1 to 25; the panel shows each claim, the summary, the cost and the time; a refusal shows its reason.
-- [ ] End to end: starting a dispatch with N=5 reaches the service's stand-in with 5, and the panel follows a dispatch the test plays through the API.
+- [x] Tests: a second start gets 409 with one run recorded; N of 0 or 26 gets 422; with the service down the start gets 503 and records nothing.
+- [x] A test signs off a claim during a dispatch and finds it paid before the dispatch ends.
+- [x] Tests: a service that starts marks a running run as stopped, does so once a backend that was down comes up, and refuses a start until then.
+- [x] A test builds the summary for claims approved, declined, referred, held for a sign-off, left for a handler and still in progress, and matches it to one written by hand.
+- [x] `vitest`: N starts at 3 and stays within 1 to 25; the panel shows each claim, the summary, the cost and the time; a refusal shows its reason.
+- [x] End to end: starting a dispatch with N=5 reaches the service's stand-in with 5, and the panel follows a dispatch the test plays through the API.
 - [ ] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 4: evaluations and the Scoreboard

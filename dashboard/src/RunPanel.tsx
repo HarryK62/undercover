@@ -9,6 +9,7 @@ import {
   secondsBetween,
   when,
 } from "./format";
+import { StartRun } from "./StartRun";
 import { StatusBadge } from "./StatusBadge";
 import { useResource } from "./useResource";
 
@@ -105,15 +106,24 @@ function DispatchDetails({ dispatch }: Readonly<{ dispatch: Dispatch }>) {
 
 /** The latest dispatch: its claims, where each stands, and its summary. */
 export function RunPanel({ pollMs }: Readonly<{ pollMs: number }>) {
-  const { data: dispatch } = useResource<Dispatch | null>(
+  const { data: dispatch, refresh } = useResource<Dispatch | null>(
     "/api/dispatches/latest",
     pollMs,
   );
+  const running = dispatch?.status === "running";
   return (
     <div className="panel">
-      <h2>
-        {dispatch?.status === "running" ? "Current dispatch" : "Last dispatch"}
-      </h2>
+      <div className="title-row">
+        <h2>{running ? "Current dispatch" : "Last dispatch"}</h2>
+        <StartRun
+          key={dispatch?.run_id}
+          path="/api/dispatches"
+          body={{}}
+          label="Start a dispatch"
+          running={running}
+          onStarted={refresh}
+        />
+      </div>
       {dispatch ? (
         <DispatchDetails dispatch={dispatch} />
       ) : (

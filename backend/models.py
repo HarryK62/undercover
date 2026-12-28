@@ -251,13 +251,16 @@ class Payout(BaseModel):
     needs_sign_off: bool
 
 
-class RunIn(BaseModel):
+class DispatchIn(BaseModel):
+    agents: int = Field(ge=1, le=25)
+
+
+class RunIn(DispatchIn):
     """A run to create. A dispatch has no set, and is never tiny."""
 
     kind: RunKind
     claim_set: ClaimSet | None
     tiny: bool
-    agents: int = Field(ge=1, le=25)
     model: str
     reasoning_effort: str
 

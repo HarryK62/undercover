@@ -1,7 +1,13 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { DispatchClaim } from "./api";
-import { dispatch, serve } from "./fakeApi";
+import { dispatch, Reply, serve } from "./fakeApi";
 import { RunPanel } from "./RunPanel";
 
 const LATEST = "GET /api/dispatches/latest";
@@ -110,4 +116,56 @@ it("says when there has been no dispatch", async () => {
   expect(
     await screen.findByText("The agent hasn't worked the queue yet."),
   ).toBeDefined();
+});
+
+async function agentsAtOnce() {
+  return screen.findByLabelText<HTMLInputElement>("Claim agents at once");
+}
+
+function startButton() {
+  return screen.getByRole<HTMLButtonElement>("button", {
+    name: "Start a dispatch",
+  });
+}
+
+it("starts a dispatch with N claim agents, 3 to start with", async () => {
+  const fetched = serve({
+    [LATEST]: null,
+    "POST /api/dispatches": new Reply(202, { agents: 5 }),
+  });
+  render(<RunPanel pollMs={3000} />);
+  const agents = await agentsAtOnce();
+  expect(agents.value).toBe("3");
+  for (const wrong of ["0", "26", "2.5", ""]) {
+    fireEvent.change(agents, { target: { value: wrong } });
+    expect(startButton().disabled).toBe(true);
+    expect(screen.getByText("Choose from 1 to 25.")).toBeDefined();
+  }
+  fireEvent.change(agents, { target: { value: "5" } });
+  fireEvent.click(startButton());
+  expect(await screen.findByText("Starting…")).toBeDefined();
+  const sent = fetched.mock.calls.find(([, init]) => init?.method === "POST");
+  expect(sent?.[1]?.body).toBe(JSON.stringify({ agents: 5 }));
+});
+
+it("says why a dispatch didn't start", async () => {
+  serve({
+    [LATEST]: null,
+    "POST /api/dispatches": new Reply(503, {
+      detail: "The agent's service isn't running. Start it, then try again.",
+    }),
+  });
+  render(<RunPanel pollMs={3000} />);
+  await agentsAtOnce();
+  fireEvent.click(startButton());
+  expect(
+    await screen.findByText(/The agent's service isn't running/),
+  ).toBeDefined();
+});
+
+it("can't start a dispatch while one is running", async () => {
+  serve({ [LATEST]: dispatch() });
+  render(<RunPanel pollMs={3000} />);
+  await screen.findByText("Current dispatch");
+  expect(startButton().disabled).toBe(true);
 });

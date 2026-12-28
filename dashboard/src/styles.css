@@ -276,6 +276,7 @@ tfoot td {
 }
 
 button,
+input,
 select {
   font: inherit;
   padding: 0.35rem 0.8rem;
@@ -368,6 +369,24 @@ dd {
 
 .dispatch-claims .badge {
   justify-self: start;
+}
+
+.start-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.start-run input {
+  width: 3.5rem;
+  color: var(--ink);
+  background: var(--page);
+}
+
+.start-run p {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 .links {

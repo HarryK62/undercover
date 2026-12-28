@@ -1,21 +1,40 @@
-"""The agent's service: the backend tells it when a handler has signed off a claim,
-and it carries on with the claim. `npm run dev` starts it on port 8002.
+"""The agent's service, on port 8002. The backend asks it to start a dispatch, one
+run at a time, and to carry on with a claim a handler has signed off.
 """
 
 import logging
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from functools import cache
+from http import HTTPStatus
 
-from fastapi import BackgroundTasks, FastAPI
+import httpx
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from pydantic import BaseModel, Field
 
-from agent.harness import ClaimGraph, claim_graphs, continue_claim, model, savers
+from agent import api
+from agent.dispatcher import dispatch
+from agent.harness import (
+    ClaimGraph,
+    claim_graphs,
+    continue_claim,
+    model,
+    model_settings,
+    savers,
+)
 
 log = logging.getLogger(__name__)
 logging.getLogger("agent").setLevel(logging.INFO)
 
 building = threading.Lock()
+# One dispatch or evaluation at a time, and none until the last process's runs are
+# marked as stopped.
+running = threading.Lock()
+ready = threading.Event()
+# How often to look for the backend, which may start after this service.
+LOOK_AGAIN = 1.0
 
 
 @cache
@@ -30,9 +49,17 @@ def graphs() -> Callable[[], ClaimGraph]:
         return build()
 
 
-def warm_up() -> None:
-    """Build the graph, opening the checkpointer's pool, so the first sign-off
-    doesn't wait for it."""
+def get_ready() -> None:
+    """Mark any run a stopped process left running as stopped, once the backend is
+    up. Then build the claim graph, opening the checkpointer's pool, so the first
+    claim doesn't wait for it."""
+    while True:
+        try:
+            api.stop_open_runs()
+            break
+        except (httpx.TransportError, api.Refused):
+            time.sleep(LOOK_AGAIN)
+    ready.set()
     try:
         graphs()
     # Whatever stops it, such as Supabase being down, the first claim builds the
@@ -45,7 +72,7 @@ def warm_up() -> None:
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # In the background, so the service answers at once, even when Supabase or the
     # backend is down.
-    threading.Thread(target=warm_up, daemon=True).start()
+    threading.Thread(target=get_ready, daemon=True).start()
     yield
 
 
@@ -68,3 +95,49 @@ def resume_claim(claim_id: str, tasks: BackgroundTasks) -> dict[str, str]:
     """Carry on with a claim in the background, such as one a handler signed off."""
     tasks.add_task(carry_on_with, claim_id)
     return {"claim_id": claim_id}
+
+
+class DispatchIn(BaseModel):
+    agents: int = Field(ge=1, le=25)
+
+
+def work_run(agents: int) -> None:
+    """Create a run and work its claims, then say whether it finished. The caller
+    holds `running`, which this lets go of."""
+    try:
+        # A run whose end couldn't be recorded, as the backend was down.
+        api.stop_open_runs()
+        run_id = api.create_run("dispatch", None, False, agents, model_settings())
+        try:
+            finished = dispatch(graphs(), agents, run_id, [])
+        except Exception:
+            log.exception(f"Run {run_id} failed")
+            finished = False
+        api.finish_run(run_id, "finished" if finished else "stopped")
+    except (httpx.HTTPError, api.Refused):
+        log.exception("The run couldn't be recorded")
+    finally:
+        running.release()
+
+
+def start_run(agents: int) -> None:
+    """Start a run in the background, or refuse while another is going."""
+    if not ready.is_set():
+        raise HTTPException(
+            HTTPStatus.CONFLICT,
+            "The agent's service is still starting. Try again in a moment.",
+        )
+    if not running.acquire(blocking=False):
+        raise HTTPException(
+            HTTPStatus.CONFLICT,
+            "A dispatch or an evaluation is already running. "
+            "Start another when it has finished.",
+        )
+    threading.Thread(target=work_run, args=(agents,), daemon=True).start()
+
+
+@app.post("/dispatches", operation_id="start_dispatch", status_code=202)
+def start_dispatch(body: DispatchIn) -> DispatchIn:
+    """Start working the queue in the background, with up to N claim agents."""
+    start_run(body.agents)
+    return body

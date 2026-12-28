@@ -1,4 +1,21 @@
 import { expect, test } from "@playwright/test";
+import { AGENT } from "./agent";
+
+test("starting a dispatch reaches the agent with N", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Claim agents at once").fill("5");
+  await page.getByRole("button", { name: "Start a dispatch" }).click();
+  await expect(page.getByText("Starting…")).toBeVisible();
+  await expect
+    .poll(async () => {
+      const received = await request.get(`${AGENT}/received`);
+      return (await received.json()) as string[];
+    })
+    .toContain('POST /dispatches {"agents":5}');
+});
 
 test("the queue follows a dispatch to its summary", async ({
   page,

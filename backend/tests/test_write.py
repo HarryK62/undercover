@@ -1,9 +1,9 @@
 import pytest
 
-from backend import db, main
+from backend import agent_service, db, main
 
-# The real one: the tests' fixture replaces main.notify_agent.
-notify_agent = main.notify_agent
+# The real one: the tests' fixture replaces it.
+resume_claim = agent_service.resume_claim
 
 
 def decide(client, claim_id, decision, payout):
@@ -97,7 +97,7 @@ def test_the_sign_off_is_saved_before_the_agent_is_told(client, told, monkeypatc
         with db.session() as database:
             seen.append(main.sign_off_of(database, claim_id))
 
-    monkeypatch.setattr(main, "notify_agent", look)
+    monkeypatch.setattr(agent_service, "resume_claim", look)
     client.post(f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-01"})
     assert seen[0] is not None
     assert seen[0].handler_id == "HND-01"
@@ -113,11 +113,13 @@ def test_a_second_sign_off_is_refused(client):
 
 def test_the_agent_is_told_at_its_address(monkeypatch):
     sent = []
-    monkeypatch.setattr(main.httpx, "post", lambda url, timeout: sent.append(url))
+    monkeypatch.setattr(
+        agent_service.httpx, "post", lambda url, timeout: sent.append(url)
+    )
     monkeypatch.setenv("UNDERCOVER_AGENT", "http://127.0.0.1:8003")
-    notify_agent("CLM-1001")
+    resume_claim("CLM-1001")
     monkeypatch.delenv("UNDERCOVER_AGENT")
-    notify_agent("CLM-1002")
+    resume_claim("CLM-1002")
     assert sent == [
         "http://127.0.0.1:8003/claims/CLM-1001/resume",
         "http://127.0.0.1:8002/claims/CLM-1002/resume",
@@ -126,10 +128,10 @@ def test_the_agent_is_told_at_its_address(monkeypatch):
 
 def test_a_sign_off_stands_if_the_agent_cant_be_reached(monkeypatch, caplog):
     def refused(url, timeout):
-        raise main.httpx.ConnectError("refused")
+        raise agent_service.httpx.ConnectError("refused")
 
-    monkeypatch.setattr(main.httpx, "post", refused)
-    notify_agent("CLM-1001")
+    monkeypatch.setattr(agent_service.httpx, "post", refused)
+    resume_claim("CLM-1001")
     assert "The agent wasn't told about CLM-1001" in caplog.text
 
 

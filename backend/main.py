@@ -1,8 +1,6 @@
 """The UnderCover backend."""
 
 import json
-import logging
-import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
@@ -11,12 +9,11 @@ from pathlib import Path
 from typing import Annotated, Any
 from uuid import uuid4
 
-import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from sqlalchemy import Connection, RowMapping, Table, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from backend import db, runs
+from backend import agent_service, db, runs
 from backend.models import (
     Claim,
     ClaimHistory,
@@ -25,6 +22,7 @@ from backend.models import (
     Decision,
     DecisionIn,
     Dispatch,
+    DispatchIn,
     FinishIn,
     Handler,
     ModelCallIn,
@@ -50,12 +48,6 @@ from backend.models import (
     WorkPeriod,
 )
 from backend.payout import Rules, calculate
-
-log = logging.getLogger(__name__)
-
-# Not localhost: on Windows that tries IPv6 first and waits about two seconds.
-DEFAULT_AGENT_URL = "http://127.0.0.1:8002"
-AGENT_TIMEOUT = 5
 
 # A claim that fails this many times is left for a handler.
 MAX_ATTEMPTS = 2
@@ -154,20 +146,6 @@ def record_payment(
     database.execute(insert(db.payments).values(claim_id=claim_id, **dict(payment)))
     set_status(database, claim_id, "decided")
     return payment
-
-
-def agent_url() -> str:
-    return os.environ.get("UNDERCOVER_AGENT", DEFAULT_AGENT_URL)
-
-
-def notify_agent(claim_id: str) -> None:
-    """Tell the agent's service to carry on with a claim. The backend doesn't wait
-    for the payment, and if the agent can't be reached, the next run picks the
-    claim up."""
-    try:
-        httpx.post(f"{agent_url()}/claims/{claim_id}/resume", timeout=AGENT_TIMEOUT)
-    except httpx.HTTPError as error:
-        log.warning(f"The agent wasn't told about {claim_id}: {error}")
 
 
 @dataclass(frozen=True)
@@ -632,7 +610,7 @@ def sign_off(
     # The agent hears of the sign-off only once it is saved. FastAPI runs a
     # background task before the request's own commit, so commit here.
     database.commit()
-    tasks.add_task(notify_agent, claim_id)
+    tasks.add_task(agent_service.resume_claim, claim_id)
     return claim_of(with_status(record, "in_progress", sign_off=signed))
 
 
@@ -661,6 +639,15 @@ def finish_run(run_id: int, body: FinishIn, database: OneWrite) -> Stopped:
 def stop_open_runs(database: OneWrite) -> Stopped:
     """Mark every run still running as stopped, as the agent's service starts."""
     return Stopped(stopped=runs.end(database, "stopped"))
+
+
+@app.post(
+    "/api/dispatches", operation_id="start_dispatch", status_code=HTTPStatus.ACCEPTED
+)
+def start_dispatch(body: DispatchIn) -> DispatchIn:
+    """Start a dispatch of the queue, with up to N claim agents at once."""
+    agent_service.start("/dispatches", body.model_dump())
+    return body
 
 
 @app.get("/api/dispatches/latest", operation_id="get_latest_dispatch")
