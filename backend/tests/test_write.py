@@ -261,15 +261,8 @@ def test_sign_off_a_claim_not_waiting(client):
 def test_sign_off_needs_authority(client, monkeypatch):
     claim_id = started(client)
     decide(client, claim_id, "approve", 2000)
-    real_load = main.load
-
-    def junior(database, table, key, value):
-        record = real_load(database, table, key, value)
-        if table == "handlers":
-            record["can_approve_over_limit"] = False
-        return record
-
-    monkeypatch.setattr(main, "load", junior)
+    handler = main.app.state.records.handlers["HND-03"]
+    monkeypatch.setitem(handler, "can_approve_over_limit", False)
     response = client.post(
         f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-03"}
     )

@@ -91,13 +91,13 @@ def test_every_read_runs_without_a_transaction(client, sent):
     assert sent.commits == 0
 
 
-def test_a_sign_off_sends_four_statements_in_one_transaction(client, sent):
+def test_a_sign_off_sends_three_statements_in_one_transaction(client, sent):
     approve(client, 3750)
     sent.statements.clear()
     sent.commits = 0
     reply = sign_off(client)
     assert reply.status_code == 200
-    assert sent.statements == ["SELECT", "SELECT", "INSERT", "UPDATE"]
+    assert sent.statements == ["SELECT", "INSERT", "UPDATE"]
     assert sent.commits == 1
     claim = reply.json()
     assert claim["status"] == "in_progress"
@@ -128,3 +128,24 @@ def test_a_repeat_payment_sends_one_statement(client, sent):
     reply = client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
     assert reply.status_code == 200
     assert sent.statements == ["SELECT"]
+
+
+def test_what_never_changes_is_read_from_memory(client, sent):
+    for path in (
+        "/api/policies/POL-2003",
+        "/api/customers/CUS-3001/history",
+        "/api/handlers",
+        "/api/documents",
+        "/api/documents/manual/sections/7",
+        "/api/documents/search?query=animal",
+    ):
+        assert client.get(path).status_code == 200
+    assert sent.statements == []
+    assert sent.commits == 0
+
+
+def test_a_payout_is_worked_out_from_one_statement(client, sent):
+    body = {"benefit": "trip_delay", "lines": [], "paid_by_others": 0}
+    assert client.post("/api/claims/CLM-1001/payout", json=body).status_code == 200
+    assert (sent.statements, sent.autocommit) == (["SELECT"], [True])
+    assert sent.commits == 0

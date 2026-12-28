@@ -27,7 +27,6 @@ from sqlalchemy import (
     make_url,
     select,
     text,
-    update,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -179,8 +178,6 @@ work_periods = Table(
     Column("started_at", Text, nullable=False),
     Column("seconds", Float, nullable=False),
 )
-
-KEYED = {table.name: table for table in (policies, customers, plans, handlers)}
 
 
 def db_path() -> Path:
@@ -340,14 +337,3 @@ def session() -> Iterator[Connection]:
     with engine().connect() as db:
         yield db
         db.commit()
-
-
-def document(db: Connection, name: str) -> str:
-    """Return a stored document, such as the company settings."""
-    return db.execute(
-        select(documents.c.body).where(documents.c.name == name)
-    ).scalar_one()
-
-
-def set_document(db: Connection, name: str, body: str) -> None:
-    db.execute(update(documents).where(documents.c.name == name).values(body=body))

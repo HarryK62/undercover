@@ -1,8 +1,11 @@
 import json
 
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 from backend import db
+from backend.main import app
 
 
 def line(description, amount, kind="expense", **fields):
@@ -133,12 +136,18 @@ def test_sign_off_either_side_of_the_limit(client, amount, needs):
     assert result["needs_sign_off"] is needs
 
 
-def test_the_limit_comes_from_the_company_settings(client):
+def test_the_limit_comes_from_the_company_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "limit.db"))
+    db.init()
+    company = {**json.loads(db.read("company.json")), "payout_approval_limit": 400}
     with db.session() as database:
-        company = json.loads(db.document(database, "company"))
-        company["payout_approval_limit"] = 400
-        db.set_document(database, "company", json.dumps(company))
-    result = payout(client, "CLM-1001", "trip_delay", [line("Costs", 420)])
+        database.execute(
+            update(db.documents)
+            .where(db.documents.c.name == "company")
+            .values(body=json.dumps(company))
+        )
+    with TestClient(app) as client:
+        result = payout(client, "CLM-1001", "trip_delay", [line("Costs", 420)])
     assert result["needs_sign_off"] is True
 
 
