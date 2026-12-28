@@ -3,24 +3,27 @@ import type { Handler } from "./api";
 import { getMe } from "./api";
 import { auth, signOut } from "./auth";
 import { ClaimView } from "./ClaimView";
+import { Configuration, VersionView } from "./Configuration";
 import { errorText } from "./errors";
 import { EvaluationView } from "./EvaluationView";
 import { SignedInHandler } from "./handler";
-import { Instructions } from "./Instructions";
 import { Pending } from "./Page";
 import { Queue } from "./Queue";
 import { Scoreboard } from "./Scoreboard";
+import { SettingsPage } from "./SettingsPage";
 import { SignIn } from "./SignIn";
 
 const PAGES = [
   { hash: "#/", name: "Queue" },
   { hash: "#/scoreboard", name: "Scoreboard" },
-  { hash: "#/instructions", name: "Agent instructions" },
+  { hash: "#/configuration", name: "Configuration" },
+  { hash: "#/settings", name: "Settings" },
 ];
 
 /** The page in the menu that a hash belongs to. */
 function menuPage(hash: string): string {
-  if (hash === "#/instructions") return hash;
+  if (hash === "#/settings") return hash;
+  if (hash.startsWith("#/configuration")) return "#/configuration";
   const scores = /^#\/(scoreboard|evaluations\/|claims\/EV)/.test(hash);
   return scores ? "#/scoreboard" : "#/";
 }
@@ -33,7 +36,10 @@ function Page({ hash }: Readonly<{ hash: string }>) {
     return <EvaluationView key={evaluation[1]} runId={evaluation[1]} />;
   }
   if (hash === "#/scoreboard") return <Scoreboard />;
-  if (hash === "#/instructions") return <Instructions />;
+  const version = /^#\/configuration\/(\d+)$/.exec(hash);
+  if (version) return <VersionView key={version[1]} version={version[1]} />;
+  if (hash === "#/configuration") return <Configuration />;
+  if (hash === "#/settings") return <SettingsPage />;
   return <Queue />;
 }
 

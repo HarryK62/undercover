@@ -33,6 +33,9 @@ from sqlalchemy.exc import DisconnectionError
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
+# Version 1 of the claim agent's instructions and of the improver's recipe.
+INSTRUCTIONS = ROOT / "backend" / "instructions"
+FIRST_MODEL = {"model": "openai/gpt-6-luna", "reasoning_effort": "low"}
 
 # The only files the backend reads.
 SEED_FILES = (
@@ -42,6 +45,8 @@ SEED_FILES = (
     "plans.json",
     "handlers.json",
     "company.json",
+    "improvement.json",
+    "models.json",
     "policy_wording.md",
     "claims_manual.md",
     "evals/decisions.json",
@@ -111,6 +116,8 @@ decisions = Table(
     Column("payout", Float, nullable=False),
     Column("reason", Text, nullable=False),
     Column("policy_section", Text, nullable=False),
+    # The limit when it was decided: a new limit applies to later decisions only.
+    Column("approval_limit", Float, nullable=False),
     Column("decided_at", Text, nullable=False),
 )
 payments = Table(
@@ -138,6 +145,47 @@ steps = Table(
     Column("content", Text, nullable=False),
     Column("created_at", Text, nullable=False),
 )
+# The claim agent's instructions, model and reasoning effort, in versions. The current
+# version is the latest one kept, and a change is based on the version then current.
+configurations = Table(
+    "configurations",
+    metadata,
+    Column("version", Integer, primary_key=True, autoincrement=True),
+    Column("instructions", Text, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("reasoning_effort", Text, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("state", Text, nullable=False),
+    Column("based_on", Integer, ForeignKey("configurations.version")),
+    Column("approved_by", Text, ForeignKey("handlers.handler_id")),
+    Column("created_at", Text, nullable=False),
+)
+# What the improver follows, in versions too.
+recipes = Table(
+    "recipes",
+    metadata,
+    Column("version", Integer, primary_key=True, autoincrement=True),
+    Column("recipe", Text, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("approved_by", Text, ForeignKey("handlers.handler_id")),
+    Column("created_at", Text, nullable=False),
+)
+settings = Table(
+    "settings",
+    metadata,
+    Column("name", Text, primary_key=True),
+    Column("value", Float, nullable=False),
+)
+setting_changes = Table(
+    "setting_changes",
+    metadata,
+    Column("change_id", Integer, primary_key=True, autoincrement=True),
+    Column("name", Text, ForeignKey("settings.name"), nullable=False),
+    Column("old", Float, nullable=False),
+    Column("new", Float, nullable=False),
+    Column("changed_by", Text, ForeignKey("handlers.handler_id"), nullable=False),
+    Column("changed_at", Text, nullable=False),
+)
 # A dispatch of the queue, or an evaluation of one of the labelled sets.
 runs = Table(
     "runs",
@@ -147,6 +195,8 @@ runs = Table(
     Column("claim_set", Text),
     Column("tiny", Boolean, nullable=False),
     Column("agents", Integer, nullable=False),
+    # The configuration it used, with the model as it was called.
+    Column("version", Integer, ForeignKey("configurations.version"), nullable=False),
     Column("model", Text, nullable=False),
     Column("reasoning_effort", Text, nullable=False),
     Column("status", Text, nullable=False),
@@ -171,6 +221,7 @@ model_calls = Table(
     Column("input_tokens", Integer, nullable=False),
     Column("output_tokens", Integer, nullable=False),
     Column("cost", Float, nullable=False),
+    Column("seconds", Float, nullable=False),
     Column("created_at", Text, nullable=False),
 )
 # Each stretch of the agent's work on a claim. A wait for a sign-off falls between two.
@@ -302,11 +353,13 @@ def seed(db: Connection) -> None:
         [
             {"name": "company", "body": files["company.json"]},
             {"name": "plans", "body": files["plans.json"]},
+            {"name": "models", "body": files["models.json"]},
             {"name": "policy_wording", "body": files["policy_wording.md"]},
             {"name": "claims_manual", "body": files["claims_manual.md"]},
         ],
     )
     seed_answers(db, files)
+    seed_improvement(db, files)
 
 
 def seed_answers(db: Connection, files: dict[str, str]) -> None:
@@ -335,6 +388,28 @@ def seed_answers(db: Connection, files: dict[str, str]) -> None:
                 for answer in json.loads(files[file])
             ],
         )
+
+
+def seed_improvement(db: Connection, files: dict[str, str]) -> None:
+    """Load version 1 of the claim agent's configuration and of the improver's recipe,
+    and the settings a handler can change."""
+    first = {"reason": "The first version, as our team wrote it.", "created_at": now()}
+    texts = {
+        name: (INSTRUCTIONS / f"{name}.md").read_text(encoding="utf-8")
+        for name in ("claim", "recipe")
+    }
+    db.execute(
+        insert(configurations).values(
+            instructions=texts["claim"], state="kept", **FIRST_MODEL, **first
+        )
+    )
+    db.execute(insert(recipes).values(recipe=texts["recipe"], **first))
+    limit = json.loads(files["company.json"])["payout_approval_limit"]
+    values = {"approval_limit": limit, **json.loads(files["improvement.json"])}
+    db.execute(
+        insert(settings),
+        [{"name": name, "value": value} for name, value in values.items()],
+    )
 
 
 def init() -> None:

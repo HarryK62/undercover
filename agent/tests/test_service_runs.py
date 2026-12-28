@@ -1,14 +1,17 @@
+import itertools
 import threading
 import time
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import api, harness, service
-from agent.tests.stubs import calls, decision
+from agent.tests.stubs import StubModel, calls, decision
 from backend import agent_service
+from backend.tests.test_configuration import add_version
 from backend.tests.tokens import DANA
 
 # Before the fixture that stops the service getting ready when a test starts it.
@@ -47,7 +50,7 @@ def held_dispatch(monkeypatch):
         return finish.wait(10)
 
     monkeypatch.setattr(service, "dispatch", dispatch)
-    monkeypatch.setattr(service, "graphs", lambda: None)
+    monkeypatch.setattr(service, "graphs", lambda version=None: None)
     yield finish
     finish.set()
 
@@ -69,7 +72,7 @@ def test_a_second_start_is_refused(api_client, agent, held_dispatch):
 
 
 def test_a_dispatch_that_breaks_is_stopped_and_lets_go(api_client, agent, monkeypatch):
-    def broken():
+    def broken(version):
         raise KeyError("OPENROUTER_API_KEY")
 
     monkeypatch.setattr(service, "graphs", broken)
@@ -94,7 +97,7 @@ def test_a_sign_off_is_paid_during_a_dispatch(
     llm = calls(decision("approve", 3750), reply="Waiting.")
     graph = harness.claim_graph(llm, saver)
     harness.work_claim("CLM-1003", graph, None)
-    monkeypatch.setattr(service, "graphs", lambda: lambda: graph)
+    monkeypatch.setattr(service, "graphs", lambda version=None: lambda: graph)
     monkeypatch.setattr(agent_service, "resume_claim", service.carry_on_with)
     agent.post("/dispatches", json={"agents": 3})
     wait_for(lambda: latest(api_client))
@@ -109,9 +112,9 @@ def test_a_sign_off_is_paid_during_a_dispatch(
 def test_a_service_that_starts_marks_runs_left_running_as_stopped(
     api_client, agent, monkeypatch
 ):
-    api.create_run("dispatch", None, False, 3, harness.model_settings())
+    api.create_run("dispatch", None, False, 3)
     monkeypatch.setattr(service, "LOOK_AGAIN", 0.01)
-    monkeypatch.setattr(service, "graphs", lambda: None)
+    monkeypatch.setattr(service, "graphs", lambda version=None: None)
     up = threading.Event()
     real_stop = api.stop_open_runs
 
@@ -132,3 +135,40 @@ def test_a_service_that_starts_marks_runs_left_running_as_stopped(
     starting.join(10)
     assert service.ready.is_set()
     assert latest(api_client)["status"] == "stopped"
+
+
+def test_a_run_uses_the_version_it_recorded(api_client, agent, monkeypatch):
+    """A second version, once kept, gives the next run its instructions and model."""
+    asked = []
+
+    class Listening(StubModel):
+        def _generate(self, messages, *args, **kwargs):
+            asked.append(messages[0].text)
+            return super()._generate(messages, *args, **kwargs)
+
+    def model(used):
+        message = AIMessage(content="No decision.")
+        return Listening(messages=itertools.repeat(message))
+
+    monkeypatch.setattr(service, "built", {})
+    monkeypatch.setattr(service, "model", model)
+    monkeypatch.setattr(harness, "CLAIM_MODEL_CALLS", 1)
+    service.shared_savers.cache_clear()
+    body = {"agents": 1, "claim_set": "evaluation", "tiny": True}
+    first = api.create_run("evaluation", "evaluation", True, 1)
+    add_version(instructions="The second version.")
+    agent.post("/evaluations", json=body)
+    wait_for(
+        lambda: (
+            api_client.get("/api/evaluations").json()[0]["finished_at"]
+            and not service.running.locked()
+        )
+    )
+    run = api_client.get("/api/evaluations").json()[0]
+    assert (first["version"], run["version"]) == (1, 2)
+    assert set(asked) == {"The second version."}
+
+    asked.clear()
+    harness.work_claim("EV1-CLM-1015", service.graphs(1)(), 1)
+    assert asked[0].startswith("You are the UnderCover Agent")
+    service.shared_savers.cache_clear()

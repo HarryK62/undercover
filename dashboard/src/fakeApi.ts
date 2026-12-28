@@ -11,6 +11,7 @@ import type {
   Handler,
   Policy,
   Step,
+  Version,
 } from "./api";
 import { SignedInHandler } from "./handler";
 
@@ -89,6 +90,7 @@ export function dispatch(overrides: Partial<Dispatch> = {}): Dispatch {
   return {
     run_id: 1,
     agents: 3,
+    version: 1,
     model: "openai/gpt-6-luna",
     reasoning_effort: "low",
     status: "running",
@@ -128,6 +130,7 @@ export function evaluation(overrides: Partial<Evaluation> = {}): Evaluation {
     claim_set: "evaluation",
     tiny: false,
     agents: 25,
+    version: 1,
     model: "openai/gpt-6-luna",
     reasoning_effort: "low",
     status: "finished",
@@ -141,6 +144,7 @@ export function evaluation(overrides: Partial<Evaluation> = {}): Evaluation {
       straight_through: 0.8,
       cost_per_claim: 0.0031,
       seconds_per_claim: 21.5,
+      model_seconds_per_claim: 13.4,
     },
     claims: [evaluationClaim()],
     ...overrides,
@@ -224,4 +228,58 @@ export function claimRoutes(current: Claim, steps: Step[] = []) {
     "GET /api/policies/POL-2001": policy,
     "GET /api/customers/CUS-3001/history": history,
   } as Record<string, unknown>;
+}
+
+export function version(overrides: Partial<Version> = {}): Version {
+  return {
+    version: 1,
+    model: "openai/gpt-6-luna",
+    reasoning_effort: "low",
+    reason: "The first version, as our team wrote it.",
+    state: "kept",
+    current: true,
+    based_on: null,
+    approved_by: null,
+    created_at: "2026-12-28T10:00:00+00:00",
+    ...overrides,
+  };
+}
+
+/** The routes the configuration pages need, with a second version rolled back. */
+export function configurationRoutes(): Record<string, unknown> {
+  const luna = { model: "openai/gpt-6-luna", reasoning_effort: "low" };
+  const first = {
+    version: 1,
+    instructions: "You are the UnderCover Agent.",
+    ...luna,
+  };
+  const path = "GET /api/configuration/versions";
+  return {
+    "GET /api/configuration/current": first,
+    [path]: [
+      version({
+        version: 2,
+        reason: "Adds a rule for repeat claims.",
+        state: "rolled_back",
+        current: false,
+        based_on: 1,
+        approved_by: "Dana Whitfield",
+      }),
+      version(),
+    ],
+    [`${path}/1`]: first,
+    [`${path}/2`]: { ...first, version: 2, instructions: "The new text." },
+    [`${path}/2/diff`]: {
+      version: 2,
+      based_on: 1,
+      before: luna,
+      after: { ...luna, reasoning_effort: "medium" },
+      lines: [
+        { kind: "removed", text: "You are the UnderCover Agent." },
+        { kind: "added", text: "The new text." },
+        { kind: "gap", text: "" },
+        { kind: "same", text: "The end." },
+      ],
+    },
+  };
 }

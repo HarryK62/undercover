@@ -176,21 +176,21 @@ Both are named in the brief. `openrouter` is already there, and the chart and th
 - [x] `vitest`: a page shows the sign-in form without a session; a wrong password shows a message that says what to do; a 401 on an action returns to the sign-in page; Marcus sees why he can't sign off in place of the button.
 - [x] End to end: every spec signs in through the stand-in, which answers the browser's cross-origin checks, and the sign-off spec shows Dana's name on the claim.
 - [x] In the browser with real Supabase: Dana and Marcus each sign in, reload and stay signed in, and sign out. The built files contain neither `HANDLER_PASSWORD` nor its value.
-- [ ] `npm run check` passes in a worktree without `.env`.
+- [x] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 2: the configuration in versions, and Settings
 
 The tables and seeding for versions, recipes and settings; `data/improvement.json`, `data/models.json` and `backend/instructions/recipe.md` with the lab's first recipe; claim agents built from their run's version; the Configuration page in place of Instructions; the Settings page with the appearance.
 
-- [ ] After seeding, version 1 has the text of `claim.md`, `openai/gpt-6-luna` and `low`, and recipe 1 matches the lab's `RECIPE`.
-- [ ] Tests: a dispatch and an evaluation each record the current version; with a second version kept, the stub model receives that version's instructions and the run records its model; a run on an older version still uses that one, and both share one pool of connections.
-- [ ] Tests: `get_configuration` returns exactly its four fields, and `test_the_agent_cant_read_the_scoreboard` still passes, extended to the new operations.
-- [ ] A test of the diff: one line added and one removed come back as such, and a version based on version 1 is compared with version 1 when version 2 was rolled back.
-- [ ] Tests: raising the limit from $1,000 to $2,000 leaves a $1,500 approval already recorded waiting, and the next $1,500 approval is paid without a sign-off. The counts in `test_round_trips.py` don't change. `test_the_limit_comes_from_the_company_settings` sets the limit in the settings instead of the company file, and still checks that the limit is followed.
-- [ ] Tests: a change records the handler, the time, and the old and new values; Marcus gets 403; an accuracy floor of 1.2, a negative noise and 0 or 26 agents at once get 422.
-- [ ] With `MODEL_NAME` set, a test finds it the only model allowed, at `default` and a price of 0.
-- [ ] End to end: change the spending limit through the confirmation dialog and see it after a reload; switch the theme, reload, and it stays.
-- [ ] In the browser: the Configuration and Settings pages in light and dark mode, and Settings as Marcus, read only with the reason.
+- [x] After seeding, version 1 has the text of `claim.md`, `openai/gpt-6-luna` and `low`, and recipe 1 matches the lab's `RECIPE`.
+- [x] Tests: a dispatch and an evaluation each record the current version; with a second version kept, the stub model receives that version's instructions and the run records its model; a run on an older version still uses that one, and both share one pool of connections.
+- [x] Tests: `get_configuration` returns exactly its four fields, and `test_the_agent_cant_read_the_scoreboard` still passes, extended to the new operations.
+- [x] A test of the diff: one line added and one removed come back as such, and a version based on version 1 is compared with version 1 when version 2 was rolled back.
+- [x] Tests: raising the limit from $1,000 to $2,000 leaves a $1,500 approval already recorded waiting, and the next $1,500 approval is paid without a sign-off. The counts in `test_round_trips.py` don't change. `test_the_limit_comes_from_the_company_settings` sets the limit in the settings instead of the company file, and still checks that the limit is followed.
+- [x] Tests: a change records the handler, the time, and the old and new values; Marcus gets 403; an accuracy floor of 1.2, a negative noise and 0 or 26 agents at once get 422.
+- [x] With `MODEL_NAME` set, a test finds it the only model allowed, at `default` and a price of 0.
+- [x] End to end: change the spending limit through the confirmation dialog and see it after a reload; switch the theme, reload, and it stays.
+- [x] In the browser: the Configuration and Settings pages in light and dark mode, and Settings as Marcus, read only with the reason.
 - [ ] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 3: the judge

@@ -11,8 +11,6 @@ from agent import api, dispatcher, harness
 from agent.dispatcher import dispatch
 from agent.tests.stubs import calls, decision, timeouts
 
-LUNA = {"model": "openai/gpt-6-luna", "reasoning_effort": "low"}
-
 
 def no_graph() -> Any:
     """For a stub that stands in for the harness, and never looks at its graph."""
@@ -38,7 +36,7 @@ def swarm(monkeypatch, saver=None, **models):
 
 
 def run(graphs, agents=25):
-    run_id = api.create_run("dispatch", None, False, agents, LUNA)
+    run_id = api.create_run("dispatch", None, False, agents)["run_id"]
     return run_id, dispatch(graphs, agents, run_id, [])
 
 
@@ -121,7 +119,7 @@ def test_a_claim_that_stays_busy_is_left_in_progress(api_client, monkeypatch):
     left = claim(api_client, "CLM-1001")
     assert (left["status"], left["attempts"]) == ("in_progress", 1)
     assert claim(api_client, "CLM-1002")["status"] == "decided"
-    run_id = api.create_run("dispatch", None, False, 3, LUNA)
+    run_id = api.create_run("dispatch", None, False, 3)["run_id"]
     assert "CLM-1001" in api.list_run_claims(run_id)
     assert "CLM-1002" not in api.list_run_claims(run_id)
 
@@ -213,7 +211,7 @@ def test_cli_works_the_claims_named(api_client, monkeypatch):
     claim_llm = calls(
         decision("decline", 0), "Declined.", decision("decline", 0), reply="Declined."
     )
-    monkeypatch.setattr(cli, "model", lambda: claim_llm)
+    monkeypatch.setattr(cli, "model", lambda used: claim_llm)
     cli.main(["CLM-1005", "CLM-1006"])
     worked = statuses(api_client)
     assert [k for k, v in worked.items() if v == "decided"] == ["CLM-1005", "CLM-1006"]

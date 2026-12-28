@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from functools import cache
 from http import HTTPStatus
-from typing import Literal
+from typing import Any, Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
@@ -19,10 +19,10 @@ from agent import api
 from agent.dispatcher import dispatch
 from agent.harness import (
     ClaimGraph,
+    Saver,
     claim_graphs,
     continue_claim,
     model,
-    model_settings,
     savers,
 )
 
@@ -38,16 +38,33 @@ ready = threading.Event()
 LOOK_AGAIN = 1.0
 
 
+# What compiles the claim graph of each version used since the service started.
+built: dict[int, Callable[[], ClaimGraph]] = {}
+
+
 @cache
-def build() -> Callable[[], ClaimGraph]:
-    return claim_graphs(model(), savers())
+def shared_savers() -> Callable[[], Saver]:
+    """The checkpointers, built once, so the process has one pool of connections."""
+    return savers()
 
 
-def graphs() -> Callable[[], ClaimGraph]:
-    """Return what compiles a graph for each claim run, built once, so the process
-    has one pool of connections. A build that fails is tried again next time."""
+def graphs(version: int | None = None) -> Callable[[], ClaimGraph]:
+    """Return what compiles a version's graph for each claim run, built once. A build
+    that fails is tried again next time. A claim that a handler signed off has only
+    its payment left, which is the same in every version, so it asks for none."""
     with building:
-        return build()
+        if version is None and built:
+            return next(iter(built.values()))
+        if version in built:
+            return built[version]
+        used = (
+            api.get_configuration(version)
+            if version
+            else api.get_current_configuration()
+        )
+        made = claim_graphs(model(used), used["instructions"], shared_savers())
+        built[used["version"]] = made
+        return made
 
 
 def get_ready() -> None:
@@ -107,13 +124,10 @@ class EvaluationIn(DispatchIn):
     tiny: bool
 
 
-def create_run(body: DispatchIn | EvaluationIn) -> int:
-    model_used = model_settings()
+def create_run(body: DispatchIn | EvaluationIn) -> dict[str, Any]:
     if isinstance(body, EvaluationIn):
-        return api.create_run(
-            "evaluation", body.claim_set, body.tiny, body.agents, model_used
-        )
-    return api.create_run("dispatch", None, False, body.agents, model_used)
+        return api.create_run("evaluation", body.claim_set, body.tiny, body.agents)
+    return api.create_run("dispatch", None, False, body.agents)
 
 
 def work_run(body: DispatchIn | EvaluationIn) -> None:
@@ -122,9 +136,10 @@ def work_run(body: DispatchIn | EvaluationIn) -> None:
     try:
         # A run whose end couldn't be recorded, as the backend was down.
         api.stop_open_runs()
-        run_id = create_run(body)
+        run = create_run(body)
+        run_id = run["run_id"]
         try:
-            finished = dispatch(graphs(), body.agents, run_id, [])
+            finished = dispatch(graphs(run["version"]), body.agents, run_id, [])
         except Exception:
             log.exception(f"Run {run_id} failed")
             finished = False

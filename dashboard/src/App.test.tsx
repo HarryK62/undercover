@@ -11,6 +11,7 @@ import { post } from "./api";
 import { signIn, signOut } from "./auth";
 import {
   claimRoutes,
+  configurationRoutes,
   claim,
   dana,
   Reply,
@@ -51,11 +52,11 @@ it("shows the queue by default", async () => {
   ).toBe("page");
 });
 
-it("opens a claim and the instructions from the address", async () => {
+it("opens a claim and the configuration from the address", async () => {
   serve({
     "GET /api/me": dana,
     "GET /api/claims": [summary()],
-    "GET /api/instructions": { text: "You are the UnderCover Agent." },
+    ...configurationRoutes(),
     ...claimRoutes(claim()),
   });
   render(<App />);
@@ -66,20 +67,20 @@ it("opens a claim and the instructions from the address", async () => {
     await screen.findByText("My flight home from Rome was canceled."),
   ).toBeDefined();
 
-  go("#/instructions");
+  go("#/configuration");
   expect(
     await screen.findByText("You are the UnderCover Agent."),
   ).toBeDefined();
   expect(
     screen
-      .getByRole("link", { name: "Agent instructions" })
+      .getByRole("link", { name: "Configuration" })
       .getAttribute("aria-current"),
   ).toBe("page");
 });
 
-it("shows an error when the instructions can't load", async () => {
+it("shows an error when the configuration can't load", async () => {
   serve({ "GET /api/me": dana });
-  window.location.hash = "#/instructions";
+  window.location.hash = "#/configuration";
   render(<App />);
   expect(await screen.findByText("Not found")).toBeDefined();
 });

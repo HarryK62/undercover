@@ -31,7 +31,7 @@ def pay(client, claim_id, amount):
 
 
 def test_instructions(client):
-    text = client.get("/api/instructions").json()["text"]
+    text = client.get("/api/configuration/current").json()["instructions"]
     assert text.startswith("You are the UnderCover Agent")
     assert "read_section" in text
     assert "calculate_payout" in text
@@ -287,6 +287,7 @@ def test_a_model_call_is_recorded_with_its_steps(client):
         "input_tokens": 1200,
         "output_tokens": 80,
         "cost": 0.0004,
+        "seconds": 1.5,
         "steps": [{"kind": "reply", "content": "Approved."}],
     }
     path = "/api/claims/CLM-1001/model-calls"

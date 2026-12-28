@@ -57,7 +57,7 @@ it("shows each claim of the current dispatch and where it stands", async () => {
   ]);
   expect(screen.getByText("Current dispatch")).toBeDefined();
   expect(
-    screen.getByText(/3 at once, openai\/gpt-6-luna, low reasoning/),
+    screen.getByText(/3 at once, version 1, openai\/gpt-6-luna, low reasoning/),
   ).toBeDefined();
 });
 
@@ -67,7 +67,7 @@ it("shows the summary, the cost and the time once it has finished", async () => 
       status: "finished",
       agents: 1,
       model: "openrouter/free",
-      reasoning_effort: "none",
+      reasoning_effort: "default",
       finished_at: "2026-12-28T10:02:05.400+00:00",
       cost: 0.0312,
       claims: [worked()],
@@ -90,7 +90,7 @@ it("shows the summary, the cost and the time once it has finished", async () => 
   expect(screen.getByText("2 min 5 s")).toBeDefined();
   expect(screen.getByText("$0.0312")).toBeDefined();
   expect(
-    screen.getByText(/1 claim at a time, openrouter\/free\./),
+    screen.getByText(/1 claim at a time, version 1, openrouter\/free\./),
   ).toBeDefined();
   expect(screen.getByText("$2,240.00")).toBeDefined();
   expect(screen.getByText("CLM-1008").getAttribute("href")).toBe(

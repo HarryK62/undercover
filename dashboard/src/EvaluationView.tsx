@@ -35,6 +35,8 @@ function Measures({
       <dd className="mono">{modelCost(scores.cost_per_claim)}</dd>
       <dt>Time per claim</dt>
       <dd className="mono">{duration(scores.seconds_per_claim)}</dd>
+      <dt>Model&apos;s time per claim</dt>
+      <dd className="mono">{duration(scores.model_seconds_per_claim)}</dd>
       {time && (
         <>
           <dt>Time for the run</dt>
@@ -116,8 +118,8 @@ export function EvaluationView({ runId }: Readonly<{ runId: string }>) {
         back={{ href: "#/scoreboard", label: "the scoreboard" }}
       >
         {runLabels[evaluation.status]}. {setName(evaluation)},{" "}
-        {claimsAtOnce(evaluation.agents)}, {modelName(evaluation)}. Started{" "}
-        {when(evaluation.started_at)}.
+        {claimsAtOnce(evaluation.agents)}, version {evaluation.version},{" "}
+        {modelName(evaluation)}. Started {when(evaluation.started_at)}.
       </PageHeader>
       {scores && <Measures scores={scores} time={runTime(evaluation)} />}
       <div className="panel">

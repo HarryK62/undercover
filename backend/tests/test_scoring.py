@@ -31,14 +31,26 @@ def test_a_claims_score(agent, handler, right, cost):
 def test_a_whole_evaluation_matches_one_worked_out_by_hand():
     declined = Answer("decline", 0)
     claims = [
-        Scored(Answer("decline", 0), APPROVED, cost=0.001, seconds=10),
-        Scored(Answer("approve", 2240), declined, cost=0.002, seconds=20),
-        Scored(Answer("refer", 0), APPROVED, cost=0.003, seconds=30),
-        Scored(Answer("approve", 380), APPROVED, cost=0.004, seconds=40),
-        Scored(Answer("approve", 419), APPROVED, cost=0.005, seconds=50),
-        Scored(answer(None, None), declined, cost=0, seconds=0),
-        Scored(Answer("decline", 0), declined, cost=0.006, seconds=60),
-        Scored(answer(None, None), Answer("refer", 0), cost=0.007, seconds=30),
+        Scored(Answer("decline", 0), APPROVED, cost=0.001, seconds=10, model_seconds=1),
+        Scored(
+            Answer("approve", 2240), declined, cost=0.002, seconds=20, model_seconds=2
+        ),
+        Scored(Answer("refer", 0), APPROVED, cost=0.003, seconds=30, model_seconds=3),
+        Scored(
+            Answer("approve", 380), APPROVED, cost=0.004, seconds=40, model_seconds=4
+        ),
+        Scored(
+            Answer("approve", 419), APPROVED, cost=0.005, seconds=50, model_seconds=5
+        ),
+        Scored(answer(None, None), declined, cost=0, seconds=0, model_seconds=0),
+        Scored(Answer("decline", 0), declined, cost=0.006, seconds=60, model_seconds=6),
+        Scored(
+            answer(None, None),
+            Answer("refer", 0),
+            cost=0.007,
+            seconds=30,
+            model_seconds=3,
+        ),
     ]
     scores = score(claims)
     # Right decisions: 380, 419, the decline and the undecided referral.
@@ -48,3 +60,4 @@ def test_a_whole_evaluation_matches_one_worked_out_by_hand():
     assert scores.straight_through == 5 / 8
     assert scores.cost_per_claim == pytest.approx(0.0035)
     assert scores.seconds_per_claim == 30
+    assert scores.model_seconds_per_claim == 3

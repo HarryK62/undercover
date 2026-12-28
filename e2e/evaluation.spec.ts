@@ -32,8 +32,6 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
         claim_set: "evaluation",
         tiny: true,
         agents: 5,
-        model: "openai/gpt-6-luna",
-        reasoning_effort: "low",
       },
     })
   ).json()) as { run_id: number };
@@ -53,6 +51,7 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
         input_tokens: 900,
         output_tokens: 60,
         cost: 0.005,
+        seconds: 3,
         steps: [{ kind: "reply", content: "Done." }],
       },
     });

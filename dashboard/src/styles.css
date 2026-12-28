@@ -7,14 +7,14 @@
   --midnight: #073b4c;
   --sea-mist: #cdd8db;
 
-  --page: #f0f4f5;
-  --panel: #ffffff;
-  --ink: var(--midnight);
-  --muted: #4d6b76;
-  --rule: #e2eaec;
-  --link: var(--cerulean);
-  --paid: #04795b;
-  --error: #c41e45;
+  --page: light-dark(#f0f4f5, #04232e);
+  --panel: light-dark(#ffffff, #000000);
+  --ink: light-dark(var(--midnight), var(--sea-mist));
+  --muted: light-dark(#4d6b76, #8fa9b1);
+  --rule: light-dark(#e2eaec, #12333e);
+  --link: light-dark(var(--cerulean), #5cc4e6);
+  --paid: light-dark(#04795b, #5ff0c6);
+  --error: light-dark(#c41e45, #ff7d9b);
 
   color-scheme: light dark;
   font-family: "Instrument Sans", system-ui, sans-serif;
@@ -24,17 +24,13 @@
   background: var(--page);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #04232e;
-    --panel: #000000;
-    --ink: var(--sea-mist);
-    --muted: #8fa9b1;
-    --rule: #12333e;
-    --link: #5cc4e6;
-    --paid: #5ff0c6;
-    --error: #ff7d9b;
-  }
+/* The appearance a handler chose; without one it follows the computer. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 body {
@@ -187,12 +183,14 @@ tfoot td {
 }
 
 .badge-waiting,
+.badge-under_test,
 .count-waiting .number {
   background: var(--cerulean);
   color: #ffffff;
 }
 
 .badge-in_progress,
+.badge-rolled_back,
 .count-in_progress .number {
   background: var(--coral);
 }
@@ -203,11 +201,14 @@ tfoot td {
 }
 
 .badge-decided,
+.badge-current,
+.badge-kept,
 .count-decided .number {
   background: var(--sea-green);
 }
 
 .badge-needs_handler,
+.badge-stopped,
 .count-needs_handler .number {
   background: var(--raspberry);
   color: #ffffff;
@@ -498,4 +499,130 @@ button.secondary {
 .sign-in input {
   color: var(--ink);
   background: var(--page);
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.wide {
+  max-width: 32rem;
+}
+
+.diff {
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.diff li {
+  position: relative;
+  min-height: 1.5em;
+  padding: 0.1rem 0.75rem 0.1rem 2rem;
+}
+
+.diff .mark {
+  position: absolute;
+  left: 0.75rem;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-weight: 600;
+}
+
+.diff-added {
+  background: color-mix(in srgb, var(--sea-green) 20%, var(--panel));
+}
+
+.diff-removed {
+  background: color-mix(in srgb, var(--raspberry) 16%, var(--panel));
+}
+
+.diff-gap {
+  color: var(--muted);
+}
+
+dialog {
+  box-sizing: border-box;
+  width: min(34rem, 90vw);
+  padding: 1.5rem;
+  border: none;
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--panel);
+}
+
+dialog::backdrop {
+  background: rgb(4 35 46 / 60%);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.changes {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.setting {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.setting input {
+  width: 6.5rem;
+  text-align: right;
+  color: var(--ink);
+  background: var(--page);
+}
+
+.setting input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.setting input:read-only {
+  background: none;
+  border-color: transparent;
+}
+
+.setting .unit {
+  width: 1rem;
+  text-align: left;
+}
+
+.save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.notice {
+  margin: 0 0 1rem;
+  padding: 1rem 1.5rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--marigold) 22%, var(--panel));
+}
+
+fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+legend {
+  margin-bottom: 0.5rem;
 }

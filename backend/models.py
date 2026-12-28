@@ -1,6 +1,6 @@
 """The shapes the API takes and returns."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -34,6 +34,7 @@ class DecisionIn(BaseModel):
 
 
 class Decision(DecisionIn):
+    approval_limit: float
     decided_at: str
 
 
@@ -136,10 +137,6 @@ class ClaimHistory(BaseModel):
     previous_claims: list[PreviousClaim]
 
 
-class Text(BaseModel):
-    text: str
-
-
 DocumentName = Literal["wording", "manual"]
 
 
@@ -190,6 +187,7 @@ class ModelCallIn(BaseModel):
     input_tokens: int = Field(ge=0)
     output_tokens: int = Field(ge=0)
     cost: float = Field(ge=0)
+    seconds: float = Field(ge=0)
     steps: list[StepIn]
 
 
@@ -264,12 +262,15 @@ class RunIn(DispatchIn):
     kind: RunKind
     claim_set: ClaimSet | None
     tiny: bool
-    model: str
-    reasoning_effort: str
 
 
 class Run(RunIn):
+    """A run, with the version of the claim agent it used, which we choose."""
+
     run_id: int
+    version: int
+    model: str
+    reasoning_effort: str
     status: RunStatus
     started_at: str
     finished_at: str | None
@@ -324,7 +325,10 @@ class Scores(BaseModel):
     cost_of_mistakes: float
     straight_through: float
     cost_per_claim: float
+    # From start to finish, which on Supabase is mostly waiting for the database.
     seconds_per_claim: float
+    # The model's calls alone, which is what a version of the agent changes.
+    model_seconds_per_claim: float
 
 
 class EvaluationSummary(Run):
@@ -354,3 +358,114 @@ class EvaluationClaim(BaseModel):
 
 class Evaluation(EvaluationSummary):
     claims: list[EvaluationClaim]
+
+
+VersionState = Literal["under_test", "kept", "rolled_back", "stopped"]
+
+
+class Configuration(BaseModel):
+    """What a run's claim agents are built from. The agent reads this, so it holds no
+    scores."""
+
+    version: int
+    instructions: str
+    model: str
+    reasoning_effort: str
+
+
+class Version(BaseModel):
+    """A version of the claim agent, as the dashboard lists it."""
+
+    version: int
+    model: str
+    reasoning_effort: str
+    reason: str
+    state: VersionState
+    current: bool
+    based_on: int | None
+    approved_by: str | None
+    created_at: str
+
+
+class DiffLine(BaseModel):
+    kind: Literal["added", "removed", "same", "gap"]
+    text: str
+
+
+class Setup(BaseModel):
+    model: str
+    reasoning_effort: str
+
+
+class VersionDiff(BaseModel):
+    """What a version changed from the one it was based on, if there was one."""
+
+    version: int
+    based_on: int | None
+    before: Setup | None
+    after: Setup
+    lines: list[DiffLine]
+
+
+class Recipe(BaseModel):
+    version: int
+    recipe: str
+    reason: str
+    approved_by: str | None
+    created_at: str
+
+
+class RecipeDiff(BaseModel):
+    version: int
+    based_on: int | None
+    lines: list[DiffLine]
+
+
+class AllowedModel(BaseModel):
+    """A model the claim agent may use, with its prices in dollars per million
+    tokens."""
+
+    model: str
+    reasoning_efforts: list[str]
+    input_price: float
+    output_price: float
+
+
+Share = Annotated[float, Field(ge=0, le=1)]
+Grade = Annotated[float, Field(ge=0, le=3)]
+Growth = Annotated[float, Field(ge=0, le=10)]
+
+
+class Settings(BaseModel):
+    """What a senior handler can change. Accuracy and the grade are compared as a
+    difference, cost and time as a share of the old value."""
+
+    approval_limit: float = Field(gt=0, le=1_000_000)
+    accuracy_floor: Share
+    grade_floor: Grade
+    accuracy_noise: Share
+    grade_noise: Grade
+    cost_noise: Share
+    time_noise: Share
+    accuracy_tolerance: Share
+    grade_tolerance: Grade
+    cost_tolerance: Growth
+    time_tolerance: Growth
+    round_limit: float = Field(gt=0, le=100)
+    agents: int = Field(ge=1, le=25)
+
+
+class SettingChange(BaseModel):
+    name: str
+    old: float
+    new: float
+    changed_by: str
+    changed_at: str
+
+
+class SettingsView(BaseModel):
+    """The settings, their latest changes and the models allowed."""
+
+    settings: Settings
+    changes: list[SettingChange]
+    models: list[AllowedModel]

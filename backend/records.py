@@ -20,7 +20,7 @@ class Records:
     customers: Bodies
     plans: Bodies
     handlers: Bodies
-    # The policy wording, the claims manual, and the plans and company files.
+    # The policy wording, the claims manual, and the plans, models and company files.
     documents: dict[str, str]
 
 

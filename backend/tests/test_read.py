@@ -81,7 +81,10 @@ def test_seed_reads_only_the_seed_files(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "read_text", spy)
     db.init()
     data = db.DATA.resolve()
-    assert {p.relative_to(data).as_posix() for p in opened} == set(db.SEED_FILES)
+    ours = {(db.INSTRUCTIONS / name).resolve() for name in ("claim.md", "recipe.md")}
+    assert ours < set(opened)
+    seeds = {p.relative_to(data).as_posix() for p in set(opened) - ours}
+    assert seeds == set(db.SEED_FILES)
 
 
 def test_queue_holds_no_security_claim(client):
@@ -144,4 +147,4 @@ def test_the_seed_command_prints_what_it_loaded(tmp_path, monkeypatch, capsys):
     seed.main()
     printed = capsys.readouterr().out.splitlines()
     assert printed.count("claims: 25") == 2
-    assert "documents: 4" in printed
+    assert "documents: 5" in printed

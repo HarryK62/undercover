@@ -1,0 +1,52 @@
+"""What the operations share: a connection for each request, and how they refuse."""
+
+from collections.abc import AsyncIterator, Iterator
+from http import HTTPStatus
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request
+from sqlalchemy import Connection
+
+from backend import db
+
+
+async def turn(request: Request) -> AsyncIterator[None]:
+    """Wait for a turn to use the database, before taking a thread. FastAPI runs
+    requests on 40 threads. If requests waited for a connection on those, a busy
+    dispatch would fill them, and the requests holding the connections would have no
+    thread to finish on."""
+    async with request.app.state.turns:
+        yield
+
+
+Turn = Annotated[None, Depends(turn)]
+
+
+def get_db(_: Turn) -> Iterator[Connection]:
+    """Yield a connection for one request, committing if it succeeds."""
+    with db.session() as database:
+        yield database
+
+
+def get_autocommit_db(_: Turn) -> Iterator[Connection]:
+    """Yield a connection in autocommit, for a request that only reads or that
+    writes with one statement: on Supabase a transaction's `BEGIN` and `COMMIT` would
+    each cost a round trip. The pool puts the connection back as it was."""
+    with db.engine().connect() as database:
+        yield database.execution_options(isolation_level="AUTOCOMMIT")
+
+
+Db = Annotated[Connection, Depends(get_db)]
+# For operations that only read.
+Read = Annotated[Connection, Depends(get_autocommit_db)]
+# For operations that write without a transaction: with one statement, or with two
+# that needn't be saved together.
+Autocommit = Annotated[Connection, Depends(get_autocommit_db)]
+
+
+def not_found(what: str) -> HTTPException:
+    return HTTPException(HTTPStatus.NOT_FOUND, f"{what} not found")
+
+
+def conflict(message: str) -> HTTPException:
+    return HTTPException(HTTPStatus.CONFLICT, message)

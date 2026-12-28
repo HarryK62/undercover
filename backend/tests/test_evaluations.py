@@ -100,6 +100,7 @@ def test_the_scoreboard_scores_an_evaluation_once_it_ends(client):
             "input_tokens": 900,
             "output_tokens": 60,
             "cost": 0.01,
+            "seconds": 5,
             "steps": [],
         },
     )
@@ -128,6 +129,7 @@ def test_the_scoreboard_scores_an_evaluation_once_it_ends(client):
         "straight_through": 0.8,
         "cost_per_claim": 0.002,
         "seconds_per_claim": 4,
+        "model_seconds_per_claim": 1,
     }
     del ended["claims"]
     assert client.get("/api/evaluations").json() == [ended]

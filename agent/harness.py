@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -53,7 +54,6 @@ ClaimGraph = CompiledStateGraph[Any, ClaimContext, Any, Any]
 Saver = BaseCheckpointSaver[Any]
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "openai/gpt-6-luna"
 MODEL_TIMEOUT = 120
 # Retries for a failed model call, or a backend call that fails on the network,
 # with backoff from this many seconds.
@@ -137,22 +137,15 @@ class ClaimsInHand:
 in_hand = ClaimsInHand()
 
 
-def model_settings() -> dict[str, str]:
-    """The model in MODEL_NAME, with no reasoning effort set, or GPT-6 Luna at low."""
-    name = os.getenv("MODEL_NAME")
-    if name:
-        return {"model": name, "reasoning_effort": "none"}
-    return {"model": DEFAULT_MODEL, "reasoning_effort": "low"}
-
-
-def model() -> ChatOpenAI:
-    """Return the claim agent's model, on OpenRouter."""
-    settings = model_settings()
+def model(configuration: dict[str, Any]) -> ChatOpenAI:
+    """Return a configuration's model, on OpenRouter. The effort `default` is a
+    model's own, for a free model that may have no levels."""
+    effort = configuration["reasoning_effort"]
     return ChatOpenAI(
-        model=settings["model"],
+        model=configuration["model"],
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
-        reasoning_effort=None if os.getenv("MODEL_NAME") else "low",
+        reasoning_effort=None if effort == "default" else effort,
         timeout=MODEL_TIMEOUT,
         # The graph and the dispatcher retry, so the client doesn't retry as well.
         max_retries=0,
@@ -270,9 +263,9 @@ def model_steps(message: AIMessage) -> list[api.Step]:
 class ClaimNodes:
     """The claim graph's nodes that call the model and the tools."""
 
-    def __init__(self, llm: BaseChatModel) -> None:
+    def __init__(self, llm: BaseChatModel, instructions: str) -> None:
         self.model_with_tools = llm.bind_tools(CLAIM_TOOLS)
-        self.system_message = SystemMessage(api.get_instructions())
+        self.system_message = SystemMessage(instructions)
         self.tool_node = ToolNode(CLAIM_TOOLS, handle_tool_errors=refusal)
 
     def agent(
@@ -283,13 +276,16 @@ class ClaimNodes:
         calls = state.get("model_calls", 0)
         if calls >= CLAIM_MODEL_CALLS:
             raise TooManyModelCalls(f"The agent made {calls} model calls")
+        started = time.monotonic()
         message = self.model_with_tools.invoke(
             [self.system_message, *state["messages"]]
         )
+        seconds = time.monotonic() - started
         api.record_model_call(
             runtime.context.claim_id,
             runtime.context.run_id,
             message.response_metadata.get("token_usage", {}),
+            seconds,
             model_steps(message),
         )
         return {"messages": [message], "model_calls": calls + 1}
@@ -352,11 +348,11 @@ def after_agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
 
 
 def claim_graphs(
-    llm: BaseChatModel, new_saver: Callable[[], Saver]
+    llm: BaseChatModel, instructions: str, new_saver: Callable[[], Saver]
 ) -> Callable[[], ClaimGraph]:
     """Build the claim graph once, and return a function that compiles it for one
     claim run, with a checkpointer of its own."""
-    nodes = ClaimNodes(llm)
+    nodes = ClaimNodes(llm, instructions)
     builder = StateGraph(ClaimState, context_schema=ClaimContext)
     builder.add_node("agent", nodes.agent, retry_policy=retry(model_failed))
     builder.add_node("tools", nodes.tools, retry_policy=retry(httpx.TransportError))
@@ -374,8 +370,9 @@ def claim_graphs(
 
 
 def claim_graph(llm: BaseChatModel, saver: Saver) -> ClaimGraph:
-    """Build the claim graph for one claim run."""
-    return claim_graphs(llm, lambda: saver)()
+    """Build the current version's claim graph for one claim run."""
+    instructions = api.get_current_configuration()["instructions"]
+    return claim_graphs(llm, instructions, lambda: saver)()
 
 
 def describe(error: Exception) -> str:

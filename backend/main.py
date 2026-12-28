@@ -11,15 +11,14 @@ from contextlib import (
 )
 from dataclasses import dataclass, replace
 from http import HTTPStatus
-from pathlib import Path
 from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from sqlalchemy import Connection, RowMapping, Table, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from backend import agent_service, db, records, runs
+from backend import agent_service, db, records, routes, runs
 from backend.auth import SignedIn
 from backend.models import (
     Claim,
@@ -53,11 +52,11 @@ from backend.models import (
     StepIn,
     StepsIn,
     Stopped,
-    Text,
     WorkPeriod,
 )
 from backend.payout import Rules, calculate
 from backend.records import Known, Records
+from backend.requests import Autocommit, Db, Read, conflict, not_found
 
 # A claim that fails this many times is left for a handler.
 MAX_ATTEMPTS = 2
@@ -67,8 +66,6 @@ DOCUMENTS = {
     "wording": ("policy_wording", "Policy wording"),
     "manual": ("claims_manual", "Claims manual"),
 }
-
-INSTRUCTIONS = Path(__file__).resolve().parent / "instructions" / "claim.md"
 
 
 def turns_for(connections: int) -> AbstractAsyncContextManager[None]:
@@ -87,48 +84,7 @@ async def lifespan(backend: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
-
-
-async def turn(request: Request) -> AsyncIterator[None]:
-    """Wait for a turn to use the database, before taking a thread. FastAPI runs
-    requests on 40 threads. If requests waited for a connection on those, a busy
-    dispatch would fill them, and the requests holding the connections would have no
-    thread to finish on."""
-    async with request.app.state.turns:
-        yield
-
-
-Turn = Annotated[None, Depends(turn)]
-
-
-def get_db(_: Turn) -> Iterator[Connection]:
-    """Yield a connection for one request, committing if it succeeds."""
-    with db.session() as database:
-        yield database
-
-
-def get_autocommit_db(_: Turn) -> Iterator[Connection]:
-    """Yield a connection in autocommit, for a request that only reads or that
-    writes with one statement: on Supabase a transaction's `BEGIN` and `COMMIT` would
-    each cost a round trip. The pool puts the connection back as it was."""
-    with db.engine().connect() as database:
-        yield database.execution_options(isolation_level="AUTOCOMMIT")
-
-
-Db = Annotated[Connection, Depends(get_db)]
-# For operations that only read.
-Read = Annotated[Connection, Depends(get_autocommit_db)]
-# For operations that write without a transaction: with one statement, or with two
-# that needn't be saved together.
-Autocommit = Annotated[Connection, Depends(get_autocommit_db)]
-
-
-def not_found(what: str) -> HTTPException:
-    return HTTPException(HTTPStatus.NOT_FOUND, f"{what} not found")
-
-
-def conflict(message: str) -> HTTPException:
-    return HTTPException(HTTPStatus.CONFLICT, message)
+app.include_router(routes.router)
 
 
 def money(amount: float) -> str:
@@ -174,8 +130,8 @@ def record_payment(
 
 @dataclass(frozen=True)
 class Record:
-    """A claim as stored, with its decision, payment and sign-off, and the
-    approval limit: everything a claim's reply needs."""
+    """A claim as stored, with its decision, payment and sign-off, and the approval
+    limit it is held to: the one it was decided under, or today's."""
 
     row: dict[str, Any]
     decision: Decision | None
@@ -204,14 +160,14 @@ def read_claim(database: Connection, claim_id: str) -> Record:
     """Read a claim with everything its reply needs in one query: on Supabase each
     query is a round trip."""
     c, d, p, s = db.claims, db.decisions, db.payments, db.sign_offs
-    company = (
-        select(db.documents.c.body)
-        .where(db.documents.c.name == "company")
+    limit = (
+        select(db.settings.c.value)
+        .where(db.settings.c.name == "approval_limit")
         .scalar_subquery()
     )
     row = (
         database.execute(
-            select(c, *joined(d), *joined(p), *joined(s), company.label("company"))
+            select(c, *joined(d), *joined(p), *joined(s), limit.label("limit"))
             .select_from(
                 c.outerjoin(d, d.c.claim_id == c.c.claim_id)
                 .outerjoin(p, p.c.claim_id == c.c.claim_id)
@@ -224,12 +180,13 @@ def read_claim(database: Connection, claim_id: str) -> Record:
     )
     if not row:
         raise not_found(f"Claim {claim_id}")
+    decision = part(row, d, Decision)
     return Record(
         row={column.name: row[column.name] for column in c.c},
-        decision=part(row, d, Decision),
+        decision=decision,
         payment=part(row, p, Payment),
         sign_off=part(row, s, SignOff),
-        limit=json.loads(row["company"])["payout_approval_limit"],
+        limit=decision.approval_limit if decision else row["limit"],
     )
 
 
@@ -447,12 +404,6 @@ def get_me(handler: SignedIn) -> Handler:
     return handler
 
 
-@app.get("/api/instructions", operation_id="get_instructions")
-def get_instructions() -> Text:
-    """Get the claim agent's instructions."""
-    return Text(text=INSTRUCTIONS.read_text(encoding="utf-8"))
-
-
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
 def start_claim(claim_id: str, database: Db) -> Claim:
     """Count a new attempt at a claim, on a new thread, before the agent works it."""
@@ -558,6 +509,7 @@ def record_decision(claim_id: str, decision: DecisionIn, database: Db) -> Claim:
         )
     made = Decision(
         **{**decision.model_dump(), "payout": round(decision.payout, 2)},
+        approval_limit=record.limit,
         decided_at=db.now(),
     )
     database.execute(insert(db.decisions).values(claim_id=claim_id, **dict(made)))
@@ -575,10 +527,12 @@ def work_out_payout(
     claim_id: str, body: PayoutIn, database: Read, known: Known
 ) -> Payout:
     """Work out the payout on an approved claim with UnderCover's payout rules."""
-    claim = json.loads(claim_row(database, claim_id)["body"])
-    policy = known.policies[claim["policy_id"]]
+    record = read_claim(database, claim_id)
+    policy = known.policies[json.loads(record.row["body"])["policy_id"]]
     rules = Rules(
-        json.loads(known.documents["plans"]), json.loads(known.documents["company"])
+        json.loads(known.documents["plans"]),
+        json.loads(known.documents["company"]),
+        record.limit,
     )
     return calculate(policy, body.benefit, body.lines, body.paid_by_others, rules)
 

@@ -48,7 +48,7 @@ it("lists the evaluations with every measure", async () => {
     "$3,591.00",
     "80%",
     "$0.0031",
-    "21.5 s",
+    "21.5 smodel 13.4 s",
     "1 min 5 s",
   ]);
   expect(

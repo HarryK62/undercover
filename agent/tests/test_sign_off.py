@@ -95,7 +95,7 @@ def test_a_sign_off_while_the_agent_is_away_is_paid_by_the_next_dispatch(
     assert claim(api_client)["status"] == "in_progress"
 
     never = calls(reply="Never asked.")
-    graphs = harness.claim_graphs(never, lambda: saver)
+    graphs = harness.claim_graphs(never, "Instructions.", lambda: saver)
     assert dispatch(graphs, agents=1, run_id=None, claims=["CLM-1003"])
     paid = claim(api_client)
     assert (paid["status"], paid["payment"]["signed_off_by"]) == ("decided", "HND-01")
@@ -200,17 +200,40 @@ def test_a_claim_signed_off_as_its_graph_pauses_is_left_for_the_resume(api_clien
     assert claim(api_client)["payment"]["amount"] == 3750.0
 
 
-def test_the_service_builds_its_graph_once(monkeypatch):
+@pytest.fixture
+def nothing_built(monkeypatch):
+    """The service as it starts, with its models and checkpointers stubbed."""
+    monkeypatch.setattr(service, "built", {})
+    monkeypatch.setattr(service, "model", lambda used: used["model"])
+    monkeypatch.setattr(service, "savers", object)
+    service.shared_savers.cache_clear()
+    yield
+    service.shared_savers.cache_clear()
+
+
+def test_the_service_builds_each_versions_graph_once(monkeypatch, nothing_built):
+    versions = {
+        n: {"version": n, "model": f"model-{n}", "instructions": f"Version {n}."}
+        for n in (1, 2)
+    }
     built = []
-    service.build.cache_clear()
-    monkeypatch.setattr(service, "model", lambda: "model")
-    monkeypatch.setattr(service, "savers", lambda: "savers")
-    monkeypatch.setattr(
-        service, "claim_graphs", lambda llm, savers: built.append((llm, savers)) or "g"
-    )
-    assert service.graphs() == service.graphs() == "g"
-    assert built == [("model", "savers")]
-    service.build.cache_clear()
+
+    def build(llm, instructions, savers):
+        built.append((llm, instructions, savers))
+        return lambda: instructions
+
+    monkeypatch.setattr(api, "get_current_configuration", lambda: versions[1])
+    monkeypatch.setattr(api, "get_configuration", versions.get)
+    monkeypatch.setattr(service, "claim_graphs", build)
+    assert service.graphs() is service.graphs(1) is service.graphs()
+    assert service.graphs(2) is service.graphs(2)
+    assert service.graphs(2)() == "Version 2."
+    assert [made[:2] for made in built] == [
+        ("model-1", "Version 1."),
+        ("model-2", "Version 2."),
+    ]
+    # One pool of connections for them all.
+    assert built[0][2] is built[1][2]
 
 
 def test_the_service_builds_its_graph_as_it_starts(api_client, monkeypatch):
@@ -231,26 +254,22 @@ def test_the_service_builds_its_graph_as_it_starts(api_client, monkeypatch):
 
 
 def test_a_graph_that_fails_to_build_at_start_is_built_by_the_first_resume(
-    api_client, monkeypatch
+    api_client, monkeypatch, nothing_built
 ):
     graph, _ = held(InMemorySaver())
     builds = iter([OSError("Supabase is down"), graph])
 
-    def build(llm, savers):
+    def build(llm, instructions, savers):
         built = next(builds)
         if isinstance(built, Exception):
             raise built
         return lambda: built
 
-    service.build.cache_clear()
-    monkeypatch.setattr(service, "model", lambda: "model")
-    monkeypatch.setattr(service, "savers", lambda: "savers")
     monkeypatch.setattr(service, "claim_graphs", build)
     get_ready()
     monkeypatch.setattr(agent_service, "resume_claim", service.carry_on_with)
     sign_off(api_client)
     assert claim(api_client)["payment"]["amount"] == 3750.0
-    service.build.cache_clear()
 
 
 class CountingSaver(InMemorySaver):

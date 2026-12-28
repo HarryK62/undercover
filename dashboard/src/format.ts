@@ -4,7 +4,9 @@ import type {
   EvaluationSummary,
   Run,
   RunStatus,
+  Setup,
   Status,
+  VersionState,
 } from "./api";
 
 const dollars = new Intl.NumberFormat("en-US", {
@@ -27,6 +29,13 @@ export const statusLabels: Record<Status, string> = {
 export const runLabels: Record<RunStatus, string> = {
   running: "Running",
   finished: "Finished",
+  stopped: "Stopped",
+};
+
+export const versionLabels: Record<VersionState, string> = {
+  under_test: "Under test",
+  kept: "Kept",
+  rolled_back: "Rolled back",
   stopped: "Stopped",
 };
 
@@ -82,8 +91,9 @@ export function claimsAtOnce(agents: number): string {
   return agents === 1 ? "1 claim at a time" : `${String(agents)} at once`;
 }
 
-export function modelName(run: Run): string {
-  return run.reasoning_effort === "none"
+/** A model with its reasoning effort, unless that is the model's own. */
+export function modelName(run: Setup): string {
+  return run.reasoning_effort === "default"
     ? run.model
     : `${run.model}, ${run.reasoning_effort} reasoning`;
 }

@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
 
-from backend import db, scoring
+from backend import configuration, db, scoring
 from backend.models import (
     Dispatch,
     DispatchClaim,
@@ -20,11 +20,14 @@ from backend.models import (
 )
 
 
-def totals(table: Table, amount: str) -> Any:
-    """Each run's total for each of its claims, failed attempts included."""
+def totals(table: Table, **amounts: str) -> Any:
+    """Each run's totals for each of its claims, failed attempts included, under the
+    names given."""
     return (
         select(
-            table.c.run_id, table.c.claim_id, func.sum(table.c[amount]).label(amount)
+            table.c.run_id,
+            table.c.claim_id,
+            *(func.sum(table.c[c]).label(name) for name, c in amounts.items()),
         )
         .group_by(table.c.run_id, table.c.claim_id)
         .subquery()
@@ -88,9 +91,15 @@ def copy_claims(database: Connection, body: RunIn, run_id: int) -> list[str]:
 
 
 def create(database: Connection, body: RunIn) -> Run:
-    """Create a run with the claims it will work: the queue's, or for an evaluation
-    copies of its set's."""
-    values = {**body.model_dump(), "status": "running", "started_at": db.precise_now()}
+    """Create a run of the current version with the claims it will work: the queue's,
+    or for an evaluation copies of its set's."""
+    used = configuration.current(database)
+    values = {
+        **body.model_dump(),
+        **used.model_dump(include={"version", "model", "reasoning_effort"}),
+        "status": "running",
+        "started_at": db.precise_now(),
+    }
     run_id = database.execute(
         insert(db.runs).values(**values).returning(db.runs.c.run_id)
     ).scalar_one()
@@ -162,7 +171,10 @@ def latest_dispatch(database: Connection) -> Dispatch | None:
     """Read the latest dispatch and its claims in one query, since the queue page
     asks for it every few seconds."""
     r, m, c, d = db.runs, db.run_claims, db.claims, db.decisions
-    costs, times = totals(db.model_calls, "cost"), totals(db.work_periods, "seconds")
+    costs, times = (
+        totals(db.model_calls, cost="cost", model_seconds="seconds"),
+        totals(db.work_periods, seconds="seconds"),
+    )
     latest = (
         select(func.max(r.c.run_id)).where(r.c.kind == "dispatch").scalar_subquery()
     )
@@ -217,7 +229,10 @@ def evaluation_rows(
     group them by evaluation, newest first."""
     r, m, c, d = db.runs, db.run_claims, db.claims, db.decisions
     h = db.handler_decisions
-    costs, times = totals(db.model_calls, "cost"), totals(db.work_periods, "seconds")
+    costs, times = (
+        totals(db.model_calls, cost="cost", model_seconds="seconds"),
+        totals(db.work_periods, seconds="seconds"),
+    )
     rows = database.execute(
         select(
             *run_columns(),
@@ -226,6 +241,7 @@ def evaluation_rows(
             h.c.decision.label("handler_decision"),
             h.c.payout.label("handler_payout"),
             func.coalesce(costs.c.cost, 0).label("cost"),
+            func.coalesce(costs.c.model_seconds, 0).label("model_seconds"),
             func.coalesce(times.c.seconds, 0).label("seconds"),
             *more,
         )
@@ -252,6 +268,7 @@ def scored(row: RowMapping) -> scoring.Scored:
         handler=scoring.Answer(row["handler_decision"], row["handler_payout"]),
         cost=row["cost"],
         seconds=row["seconds"],
+        model_seconds=row["model_seconds"],
     )
 
 

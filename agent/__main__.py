@@ -10,6 +10,7 @@ import sys
 from dotenv import load_dotenv
 from langfuse import get_client
 
+from agent import api
 from agent.dispatcher import dispatch
 from agent.harness import claim_graphs, model, savers
 
@@ -18,7 +19,9 @@ def main(args: list[str]) -> None:
     parser = argparse.ArgumentParser(prog="uv run -m agent")
     parser.add_argument("claim_ids", nargs="+", help="claims to work, such as CLM-1001")
     claims = parser.parse_args(args).claim_ids
-    dispatch(claim_graphs(model(), savers()), agents=1, run_id=None, claims=claims)
+    used = api.get_current_configuration()
+    graphs = claim_graphs(model(used), used["instructions"], savers())
+    dispatch(graphs, agents=1, run_id=None, claims=claims)
 
 
 if __name__ == "__main__":

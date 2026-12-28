@@ -69,3 +69,17 @@ def signed_in(
 
 
 SignedIn = Annotated[Handler, Depends(signed_in)]
+
+
+def senior(handler: SignedIn) -> Handler:
+    """A handler who can approve over the limit, or a refusal that says why."""
+    if not handler.can_approve_over_limit:
+        raise HTTPException(
+            HTTPStatus.FORBIDDEN,
+            f"{handler.name} can't do this. It takes a handler who can sign off "
+            "payouts over the limit.",
+        )
+    return handler
+
+
+Senior = Annotated[Handler, Depends(senior)]

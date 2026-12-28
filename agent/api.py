@@ -66,8 +66,12 @@ def get_section(document: DocumentName, number: str) -> dict[str, Any]:
     return _call("GET", f"/documents/{document}/sections/{number}")
 
 
-def get_instructions() -> str:
-    return _call("GET", "/instructions")["text"]
+def get_current_configuration() -> dict[str, Any]:
+    return _call("GET", "/configuration/current")
+
+
+def get_configuration(version: int) -> dict[str, Any]:
+    return _call("GET", f"/configuration/versions/{version}")
 
 
 def start_claim(claim_id: str) -> dict[str, Any]:
@@ -86,6 +90,7 @@ def record_model_call(
     claim_id: str,
     run_id: int | None,
     usage: dict[str, Any],
+    seconds: float,
     steps: list[Step],
 ) -> list[dict[str, Any]]:
     body = {
@@ -93,6 +98,7 @@ def record_model_call(
         "input_tokens": usage.get("prompt_tokens", 0),
         "output_tokens": usage.get("completion_tokens", 0),
         "cost": usage.get("cost") or 0,
+        "seconds": seconds,
         "steps": steps,
     }
     return _call("POST", f"/claims/{claim_id}/model-calls", body)
@@ -137,10 +143,9 @@ def create_run(
     claim_set: str | None,
     tiny: bool,
     agents: int,
-    model: dict[str, str],
-) -> int:
+) -> dict[str, Any]:
     body = {"kind": kind, "claim_set": claim_set, "tiny": tiny, "agents": agents}
-    return _call("POST", "/runs", body | model)["run_id"]
+    return _call("POST", "/runs", body)
 
 
 def list_run_claims(run_id: int) -> list[str]:

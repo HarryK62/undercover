@@ -28,8 +28,6 @@ test("the queue follows a dispatch to its summary", async ({
         claim_set: null,
         tiny: false,
         agents: 5,
-        model: "openai/gpt-6-luna",
-        reasoning_effort: "low",
       },
     })
   ).json()) as { run_id: number };
@@ -47,6 +45,7 @@ test("the queue follows a dispatch to its summary", async ({
       input_tokens: 900,
       output_tokens: 60,
       cost: 0.0021,
+      seconds: 3,
       steps: [{ kind: "reply", content: "Declined." }],
     },
   });

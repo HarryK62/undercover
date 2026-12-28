@@ -26,6 +26,7 @@ class Scored:
     handler: Answer
     cost: float
     seconds: float
+    model_seconds: float
 
 
 def answer(decision: DecisionKind | None, payout: float | None) -> Answer:
@@ -62,4 +63,5 @@ def score(claims: list[Scored]) -> Scores:
         straight_through=fmean(c.agent.decision != "refer" for c in claims),
         cost_per_claim=fmean(c.cost for c in claims),
         seconds_per_claim=fmean(c.seconds for c in claims),
+        model_seconds_per_claim=fmean(c.model_seconds for c in claims),
     )

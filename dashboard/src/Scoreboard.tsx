@@ -72,7 +72,8 @@ function Row({ evaluation }: Readonly<{ evaluation: EvaluationSummary }>) {
       <td>
         {setName(evaluation)}
         <div className="muted small">
-          {modelName(evaluation)}, {evaluation.agents} at once
+          Version {evaluation.version}, {modelName(evaluation)},{" "}
+          {evaluation.agents} at once
         </div>
       </td>
       <td>{runLabels[evaluation.status]}</td>
@@ -81,7 +82,14 @@ function Row({ evaluation }: Readonly<{ evaluation: EvaluationSummary }>) {
       <td className="amount">{scores && money(scores.cost_of_mistakes)}</td>
       <td className="amount">{scores && percent(scores.straight_through)}</td>
       <td className="amount">{scores && modelCost(scores.cost_per_claim)}</td>
-      <td className="amount">{scores && duration(scores.seconds_per_claim)}</td>
+      <td className="amount">
+        {scores && duration(scores.seconds_per_claim)}
+        {scores && (
+          <div className="muted small">
+            model {duration(scores.model_seconds_per_claim)}
+          </div>
+        )}
+      </td>
       <td className="amount">{runTime(evaluation)}</td>
     </tr>
   );

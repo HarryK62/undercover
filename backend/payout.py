@@ -24,16 +24,18 @@ BENEFIT_MAXIMUM: dict[Benefit, str] = {
 
 
 class Rules:
-    """The plans, add-ons and company settings the rules read."""
+    """What the rules read: the plans, add-ons, company settings and approval limit."""
 
-    def __init__(self, plans: dict[str, Any], company: dict[str, Any]) -> None:
+    def __init__(
+        self, plans: dict[str, Any], company: dict[str, Any], approval_limit: float
+    ) -> None:
         self.plans = {plan["plan"]: plan for plan in plans["plans"]}
         add_ons = {add_on["add_on"]: add_on for add_on in plans["add_ons"]}
         self.electronics_plus_limit = add_ons["electronics_plus"][
             "electronics_per_item_limit"
         ]
         self.deductible_benefits = plans["deductible_applies_to"]
-        self.approval_limit = company["payout_approval_limit"]
+        self.approval_limit = approval_limit
         self.meal_allowance = company["meal_allowance_without_receipts"]["amount"]
 
 

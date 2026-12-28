@@ -117,14 +117,11 @@ export interface Step {
   created_at: string;
 }
 
-export interface Text {
-  text: string;
-}
-
 /** What a dispatch and an evaluation both record. */
 export interface Run {
   run_id: number;
   agents: number;
+  version: number;
   model: string;
   reasoning_effort: string;
   status: RunStatus;
@@ -167,6 +164,7 @@ export interface Scores {
   straight_through: number;
   cost_per_claim: number;
   seconds_per_claim: number;
+  model_seconds_per_claim: number;
 }
 
 export interface EvaluationSummary extends Run {
@@ -194,6 +192,82 @@ export interface EvaluationClaim {
 
 export interface Evaluation extends EvaluationSummary {
   claims: EvaluationClaim[];
+}
+
+export interface Configuration {
+  version: number;
+  instructions: string;
+  model: string;
+  reasoning_effort: string;
+}
+
+export type VersionState = "under_test" | "kept" | "rolled_back" | "stopped";
+
+export interface Version {
+  version: number;
+  model: string;
+  reasoning_effort: string;
+  reason: string;
+  state: VersionState;
+  current: boolean;
+  based_on: number | null;
+  approved_by: string | null;
+  created_at: string;
+}
+
+export interface DiffLine {
+  kind: "added" | "removed" | "same" | "gap";
+  text: string;
+}
+
+export interface Setup {
+  model: string;
+  reasoning_effort: string;
+}
+
+export interface VersionDiff {
+  version: number;
+  based_on: number | null;
+  before: Setup | null;
+  after: Setup;
+  lines: DiffLine[];
+}
+
+export interface AllowedModel {
+  model: string;
+  reasoning_efforts: string[];
+  input_price: number;
+  output_price: number;
+}
+
+export type SettingName =
+  | "approval_limit"
+  | "accuracy_floor"
+  | "grade_floor"
+  | "accuracy_noise"
+  | "grade_noise"
+  | "cost_noise"
+  | "time_noise"
+  | "accuracy_tolerance"
+  | "grade_tolerance"
+  | "cost_tolerance"
+  | "time_tolerance"
+  | "round_limit"
+  | "agents";
+export type Settings = Record<SettingName, number>;
+
+export interface SettingChange {
+  name: SettingName;
+  old: number;
+  new: number;
+  changed_by: string;
+  changed_at: string;
+}
+
+export interface SettingsView {
+  settings: Settings;
+  changes: SettingChange[];
+  models: AllowedModel[];
 }
 
 async function read<T>(response: Response): Promise<T> {
@@ -236,5 +310,12 @@ export async function getMe(): Promise<Handler> {
 export async function post<T>(path: string, body: object): Promise<T> {
   return read<T>(
     await signed(path, { method: "POST", body: JSON.stringify(body) }),
+  );
+}
+
+/** Replace a record as the signed-in handler. */
+export async function put<T>(path: string, body: object): Promise<T> {
+  return read<T>(
+    await signed(path, { method: "PUT", body: JSON.stringify(body) }),
   );
 }

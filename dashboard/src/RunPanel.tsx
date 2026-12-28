@@ -74,7 +74,8 @@ function DispatchDetails({ dispatch }: Readonly<{ dispatch: Dispatch }>) {
     <>
       <p className="muted small">
         {runLabels[dispatch.status]}. Started {when(dispatch.started_at)},{" "}
-        {claimsAtOnce(dispatch.agents)}, {modelName(dispatch)}. Model cost{" "}
+        {claimsAtOnce(dispatch.agents)}, version {dispatch.version},{" "}
+        {modelName(dispatch)}. Model cost{" "}
         <span className="mono">{modelCost(dispatch.cost)}</span>
         {time && (
           <>

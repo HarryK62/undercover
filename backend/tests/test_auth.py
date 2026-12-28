@@ -14,6 +14,7 @@ ACTIONS = [
     ("POST", "/api/claims/CLM-1001/sign-off"),
     ("POST", "/api/dispatches"),
     ("POST", "/api/evaluations"),
+    ("PUT", "/api/settings"),
 ]
 
 

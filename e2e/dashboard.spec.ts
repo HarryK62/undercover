@@ -67,9 +67,9 @@ test("a handler's sign-off reaches the agent", async ({ page, request }) => {
     .toContain("POST /claims/CLM-1003/resume");
 });
 
-test("the agent's instructions are shown read only", async ({ page }) => {
+test("the claim agent's current version is shown", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "Agent instructions" }).click();
+  await page.getByRole("link", { name: "Configuration" }).click();
   await expect(page.getByText(/You are the UnderCover Agent/)).toBeVisible();
 });
 

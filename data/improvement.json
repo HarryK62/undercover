@@ -1,0 +1,14 @@
+{
+  "accuracy_floor": 0.6,
+  "grade_floor": 1.0,
+  "accuracy_noise": 0.1,
+  "grade_noise": 0.15,
+  "cost_noise": 0.15,
+  "time_noise": 0.15,
+  "accuracy_tolerance": 0.1,
+  "grade_tolerance": 0.15,
+  "cost_tolerance": 1.0,
+  "time_tolerance": 0.25,
+  "round_limit": 0.5,
+  "agents": 25
+}

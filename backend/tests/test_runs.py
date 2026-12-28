@@ -29,8 +29,6 @@ def dispatch(client, **changes):
         "claim_set": None,
         "tiny": False,
         "agents": 3,
-        "model": "openai/gpt-6-luna",
-        "reasoning_effort": "low",
     }
     return client.post("/api/runs", json=body | changes)
 

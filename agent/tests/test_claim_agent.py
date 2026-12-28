@@ -203,21 +203,18 @@ def test_the_backend_is_reached_by_ip_address():
     assert api.backend().base_url.host == "127.0.0.1"
 
 
-def test_model_name(monkeypatch):
+def test_the_model_comes_from_the_configuration(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.delenv("MODEL_NAME", raising=False)
-    default = harness.model()
-    assert default.model_name == "openai/gpt-6-luna"
-    assert default.reasoning_effort == "low"
-    monkeypatch.setenv("MODEL_NAME", "openrouter/free")
-    assert harness.model().model_name == "openrouter/free"
-    assert harness.model().reasoning_effort is None
+    luna = harness.model({"model": "openai/gpt-6-luna", "reasoning_effort": "none"})
+    assert (luna.model_name, luna.reasoning_effort) == ("openai/gpt-6-luna", "none")
+    free = harness.model({"model": "openrouter/free", "reasoning_effort": "default"})
+    assert (free.model_name, free.reasoning_effort) == ("openrouter/free", None)
 
 
 def test_a_missing_key_stops_before_any_claim_is_started(api_client, monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     with pytest.raises(KeyError):
-        harness.model()
+        harness.model(api.get_current_configuration())
     assert claim(api_client)["status"] == "waiting"
 
 

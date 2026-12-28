@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>UnderCover Claims</title>
+    <script>
+      // Before anything is drawn, so a dark page never flashes white.
+      document.documentElement.dataset.theme =
+        localStorage.getItem("undercover-theme") ?? "system";
+    </script>
     <link rel="icon" href="data:," />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
