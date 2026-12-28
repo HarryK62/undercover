@@ -170,9 +170,12 @@ def record_call(database: Connection, claim_id: str, call: ModelCallIn) -> bool:
     columns = db.model_calls.c
     row = [literal(value, columns[name].type) for name, value in values.items()]
     saved = database.execute(
-        insert(db.model_calls).from_select(list(values), select(*row).where(~ended))
+        insert(db.model_calls)
+        .from_select(list(values), select(*row).where(~ended))
+        # The row itself, since on Postgres an insert has no count of its rows.
+        .returning(db.model_calls.c.call_id)
     )
-    return saved.rowcount == 1
+    return saved.first() is not None
 
 
 def to_grade(database: Connection, run_id: int) -> list[Explanation]:
