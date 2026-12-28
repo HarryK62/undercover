@@ -1,6 +1,6 @@
 # Process
 
-`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend (port 8000), the agent's service (port 8002) and the dashboard (port 5173). It needs `.env`, which points the backend and the agent at Supabase. `npm run seed` drops our tables on Supabase and loads them again from `data/`, which starts the queue again, clears the agent's checkpoints, and takes the configuration, the recipe and the settings back to version 1 with no rounds; stop `npm run dev` first, and start it again afterwards, as the backend keeps the policies and documents in memory.
+`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend (port 8000), the agent's service (port 8002) and the dashboard (port 5173). It needs `.env`, which points the backend and the agent at Supabase. `npm run seed` drops our tables on Supabase and loads them again from `data/`, which starts the queue again, clears the agent's checkpoints, and takes the configuration, the recipe and the settings back to version 1 with no rounds; it saves the results so far in `saved_tests/` and asks first. Stop `npm run dev` before it, or it refuses, and start it again afterwards, as the backend keeps the policies and documents in memory and the agent's service keeps the versions it has loaded.
 
 `npm run check` runs every check:
 

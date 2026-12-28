@@ -38,7 +38,7 @@ The claims pilot is built, from `docs/PLAN.md`, the agent's harness, from `docs/
 
 - `uv sync` and `npm install`: install everything.
 - `npm run dev`: start the backend on port 8000, the agent's service on port 8002 and the dashboard on http://localhost:5173. Needs `.env`.
-- `npm run seed`: start the database again from the seed data, on Supabase if `DATABASE_URL` is in `.env`. This also clears the agent's checkpoints, so stop `npm run dev` first and start it again afterwards.
+- `npm run seed`: start the database again from the seed data, on Supabase if `DATABASE_URL` is in `.env`. This also clears the agent's checkpoints. It refuses while `npm run dev` is running, shows what the database holds, asks you to type `reset`, and first saves the settings, the queue's answers, and every evaluation, round, version and recipe to a new file in `saved_tests/`, named after the time in UTC. Git ignores that folder. `npm run seed -- --yes` doesn't ask, and `--no-save` saves nothing, which is the way to reset a database whose tables are from an earlier version of the code. Handlers' sign-ins and Langfuse's traces are left as they are.
 - `uv run -m agent CLM-1001`: work the claims named, outside any dispatch. Needs the backend running and `OPENROUTER_API_KEY` in `.env`; set `MODEL_NAME=openrouter/free` to run free.
 - `npm run check`: every check.
 
