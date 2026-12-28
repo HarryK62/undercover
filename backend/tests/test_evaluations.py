@@ -15,15 +15,15 @@ def evaluate(client, claim_set="evaluation", tiny=True):
 
 
 def evaluation(client, run_id=1):
-    return client.get(f"/api/evaluations/{run_id}").json()
+    return client.get(f"/api/evaluations/{run_id}", headers=DANA).json()
 
 
 def test_no_evaluations_yet(client):
-    assert client.get("/api/evaluations").json() == []
-    assert client.get("/api/evaluations/1").status_code == 404
+    assert client.get("/api/evaluations", headers=DANA).json() == []
+    assert client.get("/api/evaluations/1", headers=DANA).status_code == 404
     dispatch(client)
-    assert client.get("/api/evaluations").json() == []
-    assert client.get("/api/evaluations/1").status_code == 404
+    assert client.get("/api/evaluations", headers=DANA).json() == []
+    assert client.get("/api/evaluations/1", headers=DANA).status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -38,7 +38,7 @@ def test_no_evaluations_yet(client):
 def test_an_evaluation_works_copies_and_leaves_the_queue(
     client, claim_set, tiny, count
 ):
-    before = client.get("/api/claims").json()
+    before = client.get("/api/claims", headers=DANA).json()
     run_id = evaluate(client, claim_set, tiny)
     copies = client.get(f"/api/runs/{run_id}/claims").json()
     assert len(copies) == count
@@ -47,7 +47,7 @@ def test_an_evaluation_works_copies_and_leaves_the_queue(
     dates = [client.get(f"/api/claims/{c}").json()["submitted_on"] for c in copies]
     assert dates == sorted(dates)
     start(client, copies[0])
-    assert client.get("/api/claims").json() == before
+    assert client.get("/api/claims", headers=DANA).json() == before
     finish(client, run_id)
     next_run = dispatch(client).json()["run_id"]
     queue = client.get(f"/api/runs/{next_run}/claims").json()
@@ -135,7 +135,7 @@ def test_the_scoreboard_scores_an_evaluation_once_it_ends(client):
         "model_seconds_per_claim": 1,
     }
     del ended["claims"]
-    assert client.get("/api/evaluations").json() == [ended]
+    assert client.get("/api/evaluations", headers=DANA).json() == [ended]
 
 
 def test_a_stopped_evaluation_shows_as_stopped_newest_first(client):
@@ -143,7 +143,7 @@ def test_a_stopped_evaluation_shows_as_stopped_newest_first(client):
     start(client, "EV1-CLM-1015")
     client.post("/api/runs/stop")
     evaluate(client, "held_out")
-    shown = client.get("/api/evaluations").json()
+    shown = client.get("/api/evaluations", headers=DANA).json()
     assert [(e["run_id"], e["status"]) for e in shown] == [
         (2, "running"),
         (1, "stopped"),

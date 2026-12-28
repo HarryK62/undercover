@@ -379,10 +379,6 @@ async function read<T>(response: Response): Promise<T> {
   return body as T;
 }
 
-export async function get<T>(path: string): Promise<T> {
-  return read<T>(await fetch(path));
-}
-
 /** Send a request as the signed-in handler. If the backend no longer accepts the
  * sign-in, sign out, which brings back the sign-in page. */
 async function signed(path: string, init: RequestInit): Promise<Response> {
@@ -398,8 +394,13 @@ async function signed(path: string, init: RequestInit): Promise<Response> {
   return response;
 }
 
+/** Read a record as the signed-in handler. */
+export async function get<T>(path: string): Promise<T> {
+  return read<T>(await signed(path, {}));
+}
+
 export async function getMe(): Promise<Handler> {
-  return read<Handler>(await signed("/api/me", {}));
+  return get<Handler>("/api/me");
 }
 
 /** Take an action as the signed-in handler. */

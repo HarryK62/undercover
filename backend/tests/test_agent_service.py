@@ -32,4 +32,4 @@ def test_a_service_that_isnt_running_is_said_so(client, service):
     reply = client.post("/api/dispatches", json={"agents": 3}, headers=DANA)
     assert reply.status_code == 503
     assert "isn't running" in reply.json()["detail"]
-    assert client.get("/api/dispatches/latest").json() is None
+    assert client.get("/api/dispatches/latest", headers=DANA).json() is None

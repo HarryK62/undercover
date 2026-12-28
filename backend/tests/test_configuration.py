@@ -6,6 +6,7 @@ from sqlalchemy import insert
 from backend import db
 from backend.configuration import diff_lines
 from backend.tests.test_runs import dispatch
+from backend.tests.tokens import DANA
 
 LUNA = {"model": "openai/gpt-6-luna", "reasoning_effort": "low"}
 
@@ -36,13 +37,13 @@ def test_version_1_is_the_claim_agent_as_it_was(client):
     assert current(client) == first
     # The agent reads this too, so it holds nothing else, such as a score.
     assert client.get("/api/configuration/versions/1").json() == first
-    (listed,) = client.get("/api/configuration/versions").json()
+    (listed,) = client.get("/api/configuration/versions", headers=DANA).json()
     assert (listed["state"], listed["current"]) == ("kept", True)
     assert (listed["based_on"], listed["approved_by"]) == (None, None)
 
 
 def test_recipe_1_is_the_labs(client):
-    (first,) = client.get("/api/recipes").json()
+    (first,) = client.get("/api/recipes", headers=DANA).json()
     assert first["version"] == 1
     assert first["recipe"].startswith("1. Call read_results to see how the current")
     assert first["recipe"].endswith("the last step of the new recipe.\n")
@@ -53,7 +54,7 @@ def test_the_current_version_is_the_latest_kept(client):
     add_version("rolled_back", based_on=2)
     add_version("under_test", based_on=2)
     assert current(client)["version"] == 2
-    listed = client.get("/api/configuration/versions").json()
+    listed = client.get("/api/configuration/versions", headers=DANA).json()
     assert [(v["version"], v["current"]) for v in listed] == [
         (4, False),
         (3, False),
@@ -73,7 +74,7 @@ def test_a_version_is_compared_with_the_one_it_was_based_on(client):
     lines = old.splitlines()
     changed = "\n".join(["Added.", *lines[1:]]) + "\n"
     add_version("kept", instructions=changed, reasoning_effort="medium")
-    diff = client.get("/api/configuration/versions/3/diff").json()
+    diff = client.get("/api/configuration/versions/3/diff", headers=DANA).json()
     assert (diff["version"], diff["based_on"]) == (3, 1)
     assert (diff["before"], diff["after"]) == (
         LUNA,
@@ -83,7 +84,7 @@ def test_a_version_is_compared_with_the_one_it_was_based_on(client):
         {"kind": "removed", "text": lines[0]},
         {"kind": "added", "text": "Added."},
     ]
-    first = client.get("/api/configuration/versions/1/diff").json()
+    first = client.get("/api/configuration/versions/1/diff", headers=DANA).json()
     assert (first["based_on"], first["before"], first["lines"]) == (None, None, [])
 
 
@@ -108,15 +109,15 @@ def test_recipes_are_compared_with_the_one_before(client):
                 created_at=db.now(),
             )
         )
-    listed = client.get("/api/recipes").json()
+    listed = client.get("/api/recipes", headers=DANA).json()
     assert [(r["version"], r["approved_by"]) for r in listed] == [
         (2, "Dana Whitfield"),
         (1, None),
     ]
-    diff = client.get("/api/recipes/2/diff").json()
+    diff = client.get("/api/recipes/2/diff", headers=DANA).json()
     assert diff["based_on"] == 1
     assert {"kind": "added", "text": "1. Read."} in diff["lines"]
-    assert client.get("/api/recipes/1/diff").json()["lines"] == []
+    assert client.get("/api/recipes/1/diff", headers=DANA).json()["lines"] == []
 
 
 @pytest.mark.parametrize(
@@ -124,18 +125,18 @@ def test_recipes_are_compared_with_the_one_before(client):
     ["configuration/versions/9", "configuration/versions/9/diff", "recipes/9/diff"],
 )
 def test_an_unknown_version_is_not_found(client, path):
-    assert client.get(f"/api/{path}").status_code == 404
+    assert client.get(f"/api/{path}", headers=DANA).status_code == 404
 
 
 def test_model_name_is_the_only_model_allowed(client, monkeypatch):
-    models = client.get("/api/settings").json()["models"]
+    models = client.get("/api/settings", headers=DANA).json()["models"]
     assert models == json.loads(db.read("models.json"))
     assert {"openai/gpt-6-luna"} < {m["model"] for m in models}
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
     free = {"model": "openrouter/free", "reasoning_effort": "default"}
     assert current(client).items() >= free.items()
     assert dispatch(client).json().items() >= free.items()
-    assert client.get("/api/settings").json()["models"] == [
+    assert client.get("/api/settings", headers=DANA).json()["models"] == [
         {
             "model": "openrouter/free",
             "reasoning_efforts": ["default"],

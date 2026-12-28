@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT, AGENT_PORT } from "./e2e/agent";
+import { AGENT, AGENT_PORT, API_KEY } from "./e2e/agent";
 import { AUTH, AUTH_PORT, PASSWORD } from "./e2e/auth";
 
 // Where the stand-in for the judge listens.
@@ -48,6 +48,7 @@ export default defineConfig({
       env: {
         UNDERCOVER_DB: database,
         UNDERCOVER_AGENT: AGENT,
+        UNDERCOVER_API_KEY: API_KEY,
         VITE_SUPABASE_URL: AUTH,
         OPENROUTER_ORIGIN: JUDGE,
         OPENROUTER_API_KEY: "a-key",

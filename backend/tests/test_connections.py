@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from backend import db, main
+from backend.tests.tokens import AGENT
 
 
 @pytest.fixture
@@ -24,7 +25,9 @@ def four_connections(client, monkeypatch):
 async def ask_at_once(count):
     main.app.state.turns = main.turns_for(db.POOL_SIZE)
     transport = httpx.ASGITransport(app=main.app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test", headers=AGENT
+    ) as client:
         asked = [client.get("/api/claims/CLM-1001") for _ in range(count)]
         return await asyncio.gather(*asked)
 

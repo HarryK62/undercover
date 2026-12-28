@@ -30,7 +30,7 @@ def create(client):
 
 
 def shown(client, round_id=1):
-    return client.get(f"/api/rounds/{round_id}").json()
+    return client.get(f"/api/rounds/{round_id}", headers=DANA).json()
 
 
 def view(client, round_id=1):
@@ -69,7 +69,7 @@ def close(client, round_id=1, stage="finished", note=None):
 
 
 def set_limit(client, limit):
-    settings = client.get("/api/settings").json()["settings"]
+    settings = client.get("/api/settings", headers=DANA).json()["settings"]
     body = settings | {"round_limit": limit}
     assert client.put("/api/settings", json=body, headers=DANA).status_code == 200
 
@@ -130,12 +130,12 @@ def test_a_round_from_start_to_finish(client):
         ("approved", None, "Dana Whitfield"),
     ]
     assert all(p["decided_at"] for p in done["proposals"])
-    listed = client.get("/api/configuration/versions").json()
+    listed = client.get("/api/configuration/versions", headers=DANA).json()
     assert [(v["version"], v["round_id"], v["held_out"]["runs"]) for v in listed] == [
         (2, 1, 2),
         (1, None, 2),
     ]
-    recipes = client.get("/api/recipes").json()
+    recipes = client.get("/api/recipes", headers=DANA).json()
     assert [(r["version"], r["round_id"]) for r in recipes] == [(2, 1), (1, None)]
     # The next round follows the new recipe, and has the scores it needs.
     second = create(client).json()
@@ -155,10 +155,10 @@ def test_scores_leave_out_every_other_evaluation(client, judge):
     was, judge.reply = judge.reply, broken
     evaluate(client, "held_out", 1, wrong=20)
     judge.reply = was
-    (version,) = client.get("/api/configuration/versions").json()
+    (version,) = client.get("/api/configuration/versions", headers=DANA).json()
     assert version["held_out"] is None
     evaluate(client, "held_out", 1)
-    (version,) = client.get("/api/configuration/versions").json()
+    (version,) = client.get("/api/configuration/versions", headers=DANA).json()
     assert (version["held_out"]["runs"], version["held_out"]["accuracy"]) == (1, 1)
 
 
@@ -371,7 +371,10 @@ def test_a_round_stopped_before_its_verdict_leaves_the_current_version(client, w
     )
     assert stopped["verdict"] == (None if waiting else "stopped")
     assert current(client)["version"] == 1
-    states = [v["state"] for v in client.get("/api/configuration/versions").json()]
+    states = [
+        v["state"]
+        for v in client.get("/api/configuration/versions", headers=DANA).json()
+    ]
     assert states == (["kept"] if waiting else ["stopped", "kept"])
     assert client.post("/api/rounds/1/stop", headers=DANA).status_code == 409
     if waiting:
@@ -448,7 +451,7 @@ def test_a_restart_leaves_a_waiting_round_and_a_verdict(client):
 
 def test_a_round_keeps_its_settings(client):
     first_evaluations(client, wrong=5)
-    settings = client.get("/api/settings").json()["settings"]
+    settings = client.get("/api/settings", headers=DANA).json()["settings"]
     body = settings | {"accuracy_floor": 1, "round_limit": 0.01}
     client.put("/api/settings", json=body, headers=DANA)
     approved_change(client)
@@ -483,7 +486,7 @@ def test_the_limit_spent_after_the_verdict_leaves_the_verdict(client):
     close(client)
     done = shown(client)
     assert (done["verdict"], done["note"]) == ("kept", "The round spent its limit.")
-    assert len(client.get("/api/recipes").json()) == 1
+    assert len(client.get("/api/recipes", headers=DANA).json()) == 1
 
 
 def test_evaluations_need_a_version_under_test(client):
@@ -508,8 +511,8 @@ def test_with_a_model_of_your_own_nothing_is_estimated(client, monkeypatch):
 
 
 def test_no_such_round(client):
-    assert client.get("/api/rounds").json() == []
-    assert client.get("/api/rounds/7").status_code == 404
+    assert client.get("/api/rounds", headers=DANA).json() == []
+    assert client.get("/api/rounds/7", headers=DANA).status_code == 404
     assert post(client, "/rounds/7/settle").status_code == 404
 
 
@@ -534,4 +537,4 @@ def test_handlers_actions_go_to_the_agents_service(client, service):
         ),
     ]
     # The backend recorded nothing of its own.
-    assert client.get("/api/rounds").json() == []
+    assert client.get("/api/rounds", headers=DANA).json() == []

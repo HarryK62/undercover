@@ -39,11 +39,11 @@ def finish(client, run_id, status="finished"):
 
 
 def latest(client):
-    return client.get("/api/dispatches/latest").json()
+    return client.get("/api/dispatches/latest", headers=DANA).json()
 
 
 def test_no_dispatch_yet(client):
-    response = client.get("/api/dispatches/latest")
+    response = client.get("/api/dispatches/latest", headers=DANA)
     assert response.status_code == 200
     assert response.json() is None
 
@@ -91,7 +91,7 @@ def test_the_summary_is_built_from_the_records(client):
 
 
 def test_a_dispatch_with_nothing_to_work(client):
-    for c in client.get("/api/claims").json():
+    for c in client.get("/api/claims", headers=DANA).json():
         start(client, c["claim_id"])
         decide(client, c["claim_id"], "decline", 0)
     finish(client, dispatch(client).json()["run_id"])
@@ -123,7 +123,7 @@ def test_a_claim_failing_twice_is_left_for_a_handler(client):
     claim = release(client).json()
     assert (claim["status"], claim["attempts"]) == ("needs_handler", 2)
     assert start(client).status_code == 409
-    steps = client.get("/api/claims/CLM-1001/steps").json()
+    steps = client.get("/api/claims/CLM-1001/steps", headers=DANA).json()
     assert [(s["kind"], s["content"]) for s in steps] == [
         ("error", "The model timed out"),
         ("error", "The model timed out"),
@@ -143,7 +143,7 @@ def test_a_run_leaves_claims_in_progress_for_the_agent_to_carry_on(client):
     claim = client.get("/api/claims/CLM-1001").json()
     assert (claim["status"], claim["attempts"]) == ("in_progress", 1)
     assert claim["thread_id"] == thread_id
-    assert client.get("/api/claims/CLM-1001/steps").json() == []
+    assert client.get("/api/claims/CLM-1001/steps", headers=DANA).json() == []
 
 
 def test_a_claim_is_never_decided_twice(client):

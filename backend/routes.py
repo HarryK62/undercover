@@ -4,7 +4,7 @@ settings."""
 from fastapi import APIRouter
 
 from backend import configuration, db, runs, settings
-from backend.auth import Senior
+from backend.auth import AGENT_OR_HANDLER, HANDLER, Senior
 from backend.models import (
     Averages,
     Configuration,
@@ -21,13 +21,19 @@ from backend.requests import Db, Read, not_found
 router = APIRouter(prefix="/api")
 
 
-@router.get("/configuration/current", operation_id="get_current_configuration")
+@router.get(
+    "/configuration/current",
+    operation_id="get_current_configuration",
+    dependencies=AGENT_OR_HANDLER,
+)
 def get_current_configuration(database: Read) -> Configuration:
     """Get the version of the claim agent that dispatches and evaluations use."""
     return configuration.current(database)
 
 
-@router.get("/configuration/versions", operation_id="list_versions")
+@router.get(
+    "/configuration/versions", operation_id="list_versions", dependencies=HANDLER
+)
 def list_versions(database: Read, known: Known) -> list[Version]:
     """List the claim agent's versions, newest first."""
     held_out: dict[int, list[Averages]] = {}
@@ -36,7 +42,11 @@ def list_versions(database: Read, known: Known) -> list[Version]:
     return configuration.versions(database, known, held_out)
 
 
-@router.get("/configuration/versions/{version}", operation_id="get_configuration")
+@router.get(
+    "/configuration/versions/{version}",
+    operation_id="get_configuration",
+    dependencies=AGENT_OR_HANDLER,
+)
 def get_configuration(version: int, database: Read) -> Configuration:
     """Get one version of the claim agent."""
     found = configuration.version(database, version)
@@ -45,7 +55,11 @@ def get_configuration(version: int, database: Read) -> Configuration:
     return found
 
 
-@router.get("/configuration/versions/{version}/diff", operation_id="get_version_diff")
+@router.get(
+    "/configuration/versions/{version}/diff",
+    operation_id="get_version_diff",
+    dependencies=HANDLER,
+)
 def get_version_diff(version: int, database: Read) -> VersionDiff:
     """Get what a version changed from the one it was based on."""
     found = configuration.version_diff(database, version)
@@ -54,13 +68,15 @@ def get_version_diff(version: int, database: Read) -> VersionDiff:
     return found
 
 
-@router.get("/recipes", operation_id="list_recipes")
+@router.get("/recipes", operation_id="list_recipes", dependencies=HANDLER)
 def list_recipes(database: Read, known: Known) -> list[Recipe]:
     """List the versions of the improver's recipe, newest first."""
     return configuration.recipes(database, known)
 
 
-@router.get("/recipes/{version}/diff", operation_id="get_recipe_diff")
+@router.get(
+    "/recipes/{version}/diff", operation_id="get_recipe_diff", dependencies=HANDLER
+)
 def get_recipe_diff(version: int, database: Read) -> RecipeDiff:
     """Get what a version of the recipe changed from the one before."""
     found = configuration.recipe_diff(database, version)
@@ -69,7 +85,7 @@ def get_recipe_diff(version: int, database: Read) -> RecipeDiff:
     return found
 
 
-@router.get("/settings", operation_id="get_settings")
+@router.get("/settings", operation_id="get_settings", dependencies=HANDLER)
 def get_settings(database: Read, known: Known) -> SettingsView:
     """Get the settings, their latest changes and the models allowed."""
     return settings.view(database, known)

@@ -1,5 +1,6 @@
 """The UnderCover backend's API: one function for each operation the agent uses."""
 
+import os
 from http import HTTPStatus
 from typing import Any, Literal, TypedDict
 
@@ -9,6 +10,8 @@ import httpx
 BACKEND_URL = "http://127.0.0.1:8000"
 # With 25 claims at once, a request may wait a while for its turn on the database.
 TIMEOUT = 120
+# The key that tells the backend a request is from the agent's side.
+KEY = "UNDERCOVER_API_KEY"
 
 DecisionKind = Literal["approve", "decline", "refer"]
 DocumentName = Literal["wording", "manual"]
@@ -46,9 +49,13 @@ def call(
     params: dict[str, str] | None = None,
 ) -> Any:
     """Send one request to the backend and return its JSON, or raise Refused or
-    Stopped."""
+    Stopped. The key is read each time, as a process may load `.env` after it
+    imports this."""
+    headers = {"X-API-Key": os.environ.get(KEY, "")}
     with backend() as client:
-        response = client.request(method, f"/api{path}", json=body, params=params)
+        response = client.request(
+            method, f"/api{path}", json=body, params=params, headers=headers
+        )
     if response.is_error:
         status, detail = response.status_code, response.json()["detail"]
         if status == HTTPStatus.GONE:
@@ -77,7 +84,7 @@ def search_documents(query: str) -> list[dict[str, Any]]:
     return call("GET", "/documents/search", params={"query": query})
 
 
-def get_section(document: DocumentName, number: str) -> dict[str, Any]:
+def read_section(document: DocumentName, number: str) -> dict[str, Any]:
     return call("GET", f"/documents/{document}/sections/{number}")
 
 
@@ -142,7 +149,7 @@ def record_decision(
     return call("POST", f"/claims/{claim_id}/decision", body)
 
 
-def work_out_payout(
+def calculate_payout(
     claim_id: str, benefit: str, lines: list[dict[str, Any]], paid_by_others: float
 ) -> dict[str, Any]:
     body = {"benefit": benefit, "lines": lines, "paid_by_others": paid_by_others}

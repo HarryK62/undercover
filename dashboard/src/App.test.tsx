@@ -120,10 +120,12 @@ it("asks for a sign-in, says when one is wrong, and lets the handler out", async
   fillIn("right");
   expect(await screen.findByText("Claims queue")).toBeDefined();
   expect(screen.getByText("Dana Whitfield")).toBeDefined();
-  const me = fetched.mock.calls.find(([path]) => path === "/api/me");
-  expect(new Headers(me?.[1]?.headers).get("Authorization")).toBe(
-    "Bearer a-token",
-  );
+  for (const read of ["/api/me", "/api/claims"]) {
+    const call = fetched.mock.calls.find(([path]) => path === read);
+    expect(new Headers(call?.[1]?.headers).get("Authorization")).toBe(
+      "Bearer a-token",
+    );
+  }
 
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   expect(await screen.findByLabelText("Password")).toBeDefined();

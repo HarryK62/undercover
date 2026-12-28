@@ -29,7 +29,7 @@ from backend import (
     routes,
     runs,
 )
-from backend.auth import SignedIn
+from backend.auth import AGENT, AGENT_OR_HANDLER, HANDLER, SignedIn
 from backend.judge import Graded
 from backend.models import (
     Claim,
@@ -311,7 +311,7 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/api/claims", operation_id="list_claims")
+@app.get("/api/claims", operation_id="list_claims", dependencies=HANDLER)
 def list_claims(database: Read) -> list[ClaimSummary]:
     """List every claim in the queue, in queue order, with where it stands."""
     c, cu, d = db.claims, db.customers, db.decisions
@@ -340,13 +340,19 @@ def list_claims(database: Read) -> list[ClaimSummary]:
     ]
 
 
-@app.get("/api/claims/{claim_id}", operation_id="get_claim")
+@app.get(
+    "/api/claims/{claim_id}", operation_id="get_claim", dependencies=AGENT_OR_HANDLER
+)
 def get_claim(claim_id: str, database: Read) -> Claim:
     """Get one claim in full, with its decision and payment if it has them."""
     return build_claim(database, claim_id)
 
 
-@app.get("/api/policies/{policy_id}", operation_id="get_policy")
+@app.get(
+    "/api/policies/{policy_id}",
+    operation_id="get_policy",
+    dependencies=AGENT_OR_HANDLER,
+)
 def get_policy(policy_id: str, known: Known) -> Policy:
     """Get one policy, with the limits of its plan."""
     policy = known.policies.get(policy_id)
@@ -357,7 +363,11 @@ def get_policy(policy_id: str, known: Known) -> Policy:
     )
 
 
-@app.get("/api/customers/{customer_id}/history", operation_id="get_claim_history")
+@app.get(
+    "/api/customers/{customer_id}/history",
+    operation_id="get_claim_history",
+    dependencies=AGENT_OR_HANDLER,
+)
 def get_claim_history(customer_id: str, known: Known) -> ClaimHistory:
     """Get a customer's earlier claims, without their contact details."""
     customer = known.customers.get(customer_id)
@@ -366,7 +376,7 @@ def get_claim_history(customer_id: str, known: Known) -> ClaimHistory:
     return ClaimHistory.model_validate(customer)
 
 
-@app.get("/api/documents", operation_id="get_contents")
+@app.get("/api/documents", operation_id="get_contents", dependencies=AGENT)
 def get_contents(known: Known) -> list[Contents]:
     """List the numbered sections of the policy wording and the claims manual."""
     return [
@@ -384,7 +394,7 @@ def get_contents(known: Known) -> list[Contents]:
     ]
 
 
-@app.get("/api/documents/search", operation_id="search_documents")
+@app.get("/api/documents/search", operation_id="search_documents", dependencies=AGENT)
 def search_documents(
     query: Annotated[str, Query(min_length=1)], known: Known
 ) -> list[SectionMatch]:
@@ -407,8 +417,12 @@ def search_documents(
     return matches
 
 
-@app.get("/api/documents/{document_name}/sections/{number}", operation_id="get_section")
-def get_section(document_name: str, number: str, known: Known) -> Section:
+@app.get(
+    "/api/documents/{document_name}/sections/{number}",
+    operation_id="read_section",
+    dependencies=AGENT,
+)
+def read_section(document_name: str, number: str, known: Known) -> Section:
     """Read one numbered section of the policy wording or the claims manual."""
     for section in sections(known, document_name):
         if section.number == number:
@@ -416,7 +430,7 @@ def get_section(document_name: str, number: str, known: Known) -> Section:
     raise not_found(f"Section {number} of the {document_name}")
 
 
-@app.get("/api/handlers", operation_id="list_handlers")
+@app.get("/api/handlers", operation_id="list_handlers", dependencies=HANDLER)
 def list_handlers(known: Known) -> list[Handler]:
     """List the claims handlers who can sign off payouts."""
     return [Handler.model_validate(handler) for handler in known.handlers.values()]
@@ -428,7 +442,9 @@ def get_me(handler: SignedIn) -> Handler:
     return handler
 
 
-@app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
+@app.post(
+    "/api/claims/{claim_id}/start", operation_id="start_claim", dependencies=AGENT
+)
 def start_claim(claim_id: str, database: Db) -> Claim:
     """Count a new attempt at a claim, on a new thread, before the agent works it."""
     record = read_claim(database, claim_id)
@@ -447,7 +463,9 @@ def start_claim(claim_id: str, database: Db) -> Claim:
     return claim_of(replace(record, row={**record.row, **started}))
 
 
-@app.post("/api/claims/{claim_id}/release", operation_id="release_claim")
+@app.post(
+    "/api/claims/{claim_id}/release", operation_id="release_claim", dependencies=AGENT
+)
 def release_claim(claim_id: str, body: ReleaseIn, database: Db) -> Claim:
     """Put a claim whose attempt failed back in the queue, or leave it for a handler."""
     status = claim_row(database, claim_id)["status"]
@@ -457,14 +475,20 @@ def release_claim(claim_id: str, body: ReleaseIn, database: Db) -> Claim:
     return build_claim(database, claim_id)
 
 
-@app.post("/api/claims/{claim_id}/steps", operation_id="record_steps")
+@app.post(
+    "/api/claims/{claim_id}/steps", operation_id="record_steps", dependencies=AGENT
+)
 def record_steps(claim_id: str, body: StepsIn, database: Autocommit) -> list[Step]:
     """Record steps the agent took on a claim, in order."""
     with known(f"Claim {claim_id}"):
         return add_steps(database, claim_id, body.steps)
 
 
-@app.post("/api/claims/{claim_id}/model-calls", operation_id="record_model_call")
+@app.post(
+    "/api/claims/{claim_id}/model-calls",
+    operation_id="record_model_call",
+    dependencies=AGENT,
+)
 def record_model_call(
     claim_id: str, body: ModelCallIn, database: Autocommit
 ) -> list[Step]:
@@ -476,7 +500,7 @@ def record_model_call(
         return add_steps(database, claim_id, body.steps)
 
 
-@app.post("/api/claims/{claim_id}/work", operation_id="record_work")
+@app.post("/api/claims/{claim_id}/work", operation_id="record_work", dependencies=AGENT)
 def record_work(claim_id: str, period: WorkPeriod, database: Autocommit) -> WorkPeriod:
     """Record a stretch of the agent's work on a claim, once it has ended."""
     with known(f"Claim {claim_id} or run {period.run_id}"):
@@ -486,7 +510,9 @@ def record_work(claim_id: str, period: WorkPeriod, database: Autocommit) -> Work
     return period
 
 
-@app.get("/api/claims/{claim_id}/steps", operation_id="list_steps")
+@app.get(
+    "/api/claims/{claim_id}/steps", operation_id="list_steps", dependencies=HANDLER
+)
 def list_steps(claim_id: str, database: Read) -> list[Step]:
     """List the steps the agent took on a claim, oldest first."""
     claim_row(database, claim_id)
@@ -498,7 +524,11 @@ def list_steps(claim_id: str, database: Read) -> list[Step]:
     return [Step.model_validate(dict(r)) for r in rows]
 
 
-@app.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
+@app.post(
+    "/api/claims/{claim_id}/decision",
+    operation_id="record_decision",
+    dependencies=AGENT,
+)
 def record_decision(claim_id: str, decision: DecisionIn, database: Db) -> Claim:
     """Record a decision on a claim in progress: approve, decline or refer."""
     record = read_claim(database, claim_id)
@@ -543,8 +573,10 @@ def record_decision(claim_id: str, decision: DecisionIn, database: Db) -> Claim:
     return claim_of(with_status(record, status, decision=made))
 
 
-@app.post("/api/claims/{claim_id}/payout", operation_id="work_out_payout")
-def work_out_payout(
+@app.post(
+    "/api/claims/{claim_id}/payout", operation_id="calculate_payout", dependencies=AGENT
+)
+def calculate_payout(
     claim_id: str, body: PayoutIn, database: Read, known: Known
 ) -> Payout:
     """Work out the payout on an approved claim with UnderCover's payout rules."""
@@ -558,7 +590,9 @@ def work_out_payout(
     return calculate(policy, body.benefit, body.lines, body.paid_by_others, rules)
 
 
-@app.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
+@app.post(
+    "/api/claims/{claim_id}/payment", operation_id="pay_claim", dependencies=AGENT
+)
 def pay_claim(claim_id: str, payment: PaymentIn, database: Db) -> Claim:
     """Pay an approved claim the amount that was approved."""
     record = read_claim(database, claim_id)
@@ -621,7 +655,7 @@ def sign_off(
     return claim_of(with_status(record, "in_progress", sign_off=signed))
 
 
-@app.post("/api/runs", operation_id="create_run")
+@app.post("/api/runs", operation_id="create_run", dependencies=AGENT)
 def create_run(body: RunIn, database: Db, known: Known) -> Run:
     """Create a run for the agent's service, with the claims it will work."""
     if body.round_id is None or body.claim_set is None:
@@ -631,13 +665,15 @@ def create_run(body: RunIn, database: Db, known: Known) -> Run:
     return runs.create(database, body, used)
 
 
-@app.get("/api/runs/{run_id}/claims", operation_id="list_run_claims")
+@app.get(
+    "/api/runs/{run_id}/claims", operation_id="list_run_claims", dependencies=AGENT
+)
 def list_run_claims(run_id: int, database: Read) -> list[str]:
     """List the ids of a run's claims, in the order it works them."""
     return runs.claim_ids(database, run_id)
 
 
-@app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
+@app.post("/api/runs/{run_id}/finish", operation_id="finish_run", dependencies=AGENT)
 async def finish_run(run_id: int, body: FinishIn, request: Request) -> Stopped:
     """Mark a running run as finished, once the judge has graded it, or as stopped."""
     graded = Graded({})
@@ -654,7 +690,7 @@ async def finish_run(run_id: int, body: FinishIn, request: Request) -> Stopped:
     return Stopped(stopped=ended)
 
 
-@app.post("/api/runs/stop", operation_id="stop_open_runs")
+@app.post("/api/runs/stop", operation_id="stop_open_runs", dependencies=AGENT)
 def stop_open_runs(database: Db) -> Stopped:
     """Mark every run still running as stopped, as the agent's service starts, and
     every round it was working on."""
@@ -671,7 +707,9 @@ def start_dispatch(body: DispatchIn, _: SignedIn) -> DispatchIn:
     return body
 
 
-@app.get("/api/dispatches/latest", operation_id="get_latest_dispatch")
+@app.get(
+    "/api/dispatches/latest", operation_id="get_latest_dispatch", dependencies=HANDLER
+)
 def get_latest_dispatch(database: Read) -> Dispatch | None:
     """Get the latest dispatch with its claims and summary, or null before any."""
     return runs.latest_dispatch(database)
@@ -686,13 +724,15 @@ def start_evaluation(body: EvaluationIn, _: SignedIn) -> EvaluationIn:
     return body
 
 
-@app.get("/api/evaluations", operation_id="list_evaluations")
+@app.get("/api/evaluations", operation_id="list_evaluations", dependencies=HANDLER)
 def list_evaluations(database: Read) -> list[EvaluationSummary]:
     """List the evaluations, newest first, with their measures once they end."""
     return runs.list_evaluations(database)
 
 
-@app.get("/api/evaluations/{run_id}", operation_id="get_evaluation")
+@app.get(
+    "/api/evaluations/{run_id}", operation_id="get_evaluation", dependencies=HANDLER
+)
 def get_evaluation(run_id: int, database: Read) -> Evaluation:
     """Get one evaluation, with each claim beside the handler's decision."""
     found = runs.evaluation(database, run_id)

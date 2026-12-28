@@ -56,7 +56,7 @@ def test_approve_under_limit_is_decided_once_paid(client):
     assert claim["status"] == "decided"
     assert claim["payment"]["amount"] == 420.0
     assert claim["payment"]["signed_off_by"] is None
-    summary = client.get("/api/claims").json()[0]
+    summary = client.get("/api/claims", headers=DANA).json()[0]
     assert (summary["decision"], summary["payout"]) == ("approve", 420.0)
 
 
@@ -274,7 +274,7 @@ def test_steps_in_order(client):
     recorded = client.post(path, json={"steps": steps})
     assert recorded.status_code == 200
     client.post(path, json={"steps": [{"kind": "reply", "content": "Approved."}]})
-    listed = client.get(path).json()
+    listed = client.get(path, headers=DANA).json()
     assert [s["kind"] for s in listed] == ["tool_call", "tool_result", "reply"]
     assert listed[0]["step_id"] < listed[1]["step_id"] < listed[2]["step_id"]
     assert recorded.json() == listed[:2]
@@ -296,11 +296,11 @@ def test_a_model_call_is_recorded_with_its_steps(client):
     unknown_run = client.post(path, json={**call, "run_id": 99})
     assert unknown_run.status_code == 404
     # Nothing of a refused call is kept.
-    assert len(client.get("/api/claims/CLM-1001/steps").json()) == 1
+    assert len(client.get("/api/claims/CLM-1001/steps", headers=DANA).json()) == 1
 
 
 def test_records_for_an_unknown_claim(client):
-    assert client.get("/api/claims/CLM-0000/steps").status_code == 404
+    assert client.get("/api/claims/CLM-0000/steps", headers=DANA).status_code == 404
     step = {"steps": [{"kind": "reply", "content": "x"}]}
     assert client.post("/api/claims/CLM-0000/steps", json=step).status_code == 404
     work = {"run_id": None, "started_at": "2026-12-28T09:00:00+00:00", "seconds": 5}

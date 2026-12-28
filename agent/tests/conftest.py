@@ -24,6 +24,11 @@ def supabase_auth(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def api_key(monkeypatch):
+    monkeypatch.setenv("UNDERCOVER_API_KEY", tokens.API_KEY)
+
+
+@pytest.fixture(autouse=True)
 def judge(monkeypatch):
     """The judge gives every claim a B, unless a test says otherwise."""
     stub = Judge()
@@ -50,9 +55,11 @@ def service_ready(monkeypatch):
 
 @pytest.fixture
 def api_client(tmp_path, monkeypatch):
+    """What a test looks at the backend with, as Dana and with the agent's key. The
+    agent's own client has neither, so its requests must bring the key."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "test.db"))
     monkeypatch.setattr(api, "backend", lambda: TestClient(app))
     monkeypatch.setattr(harness, "RETRY_DELAY", 0)
     monkeypatch.setattr(dispatcher, "FIRST_WAIT", 0)
-    with TestClient(app) as client:
+    with TestClient(app, headers=tokens.DANA | tokens.AGENT) as client:
         yield client

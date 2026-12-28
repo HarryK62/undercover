@@ -4,6 +4,7 @@ handler has decided on its proposal, and with a claim a handler has signed off.
 """
 
 import logging
+import os
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
@@ -109,12 +110,18 @@ def get_ready() -> None:
     """Mark any run a stopped process left running as stopped, once the backend is
     up. Then build the claim graph, opening the checkpointer's pool, so the first
     claim doesn't wait for it."""
+    warned = False
     while True:
         try:
             api.stop_open_runs()
             break
-        except (httpx.TransportError, api.Refused):
-            time.sleep(LOOK_AGAIN)
+        except httpx.TransportError:
+            pass
+        except api.Refused as refused:
+            if refused.status == HTTPStatus.UNAUTHORIZED and not warned:
+                warned = True
+                log.warning(f"The backend refused {api.KEY}: is it the same there?")
+        time.sleep(LOOK_AGAIN)
     ready.set()
     try:
         graphs()
@@ -126,6 +133,11 @@ def get_ready() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if not os.environ.get(api.KEY):
+        raise RuntimeError(
+            f"{api.KEY} is missing. Add it to .env, as the backend refuses the agent "
+            "without it."
+        )
     # In the background, so the service answers at once, even when Supabase or the
     # backend is down.
     threading.Thread(target=get_ready, daemon=True).start()

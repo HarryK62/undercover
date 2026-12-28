@@ -1,14 +1,15 @@
-"""Who is taking an action. The dashboard signs handlers in with Supabase Auth and
-sends the access token it gets; we check it against the project's public keys and find
-the handler by the token's email."""
+"""Who is asking. The dashboard signs handlers in with Supabase Auth and sends the
+access token it gets; we check it against the project's public keys and find the
+handler by the token's email. The agent's side sends a key we share with it."""
 
 import os
+import secrets
 from functools import cache
 from http import HTTPStatus
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from backend.models import Handler
@@ -83,3 +84,36 @@ def senior(handler: SignedIn) -> Handler:
 
 
 Senior = Annotated[Handler, Depends(senior)]
+
+
+def has_key(request: Request) -> bool:
+    """Whether a request carries the agent's key. It is read from the request, since a
+    header declared as a parameter would become an input of the agent's tools."""
+    key = os.environ.get("UNDERCOVER_API_KEY")
+    sent = request.headers.get("X-API-Key", "")
+    return bool(key) and secrets.compare_digest(sent.encode(), key.encode())
+
+
+def agent_key(request: Request) -> None:
+    """Let only the agent's side through."""
+    if not has_key(request):
+        raise HTTPException(HTTPStatus.UNAUTHORIZED, "This needs the agent's API key")
+
+
+def key_or_handler(
+    request: Request,
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
+    ],
+    known: Known,
+) -> None:
+    """Let the agent's side or a signed-in handler through."""
+    if not has_key(request):
+        signed_in(credentials, known)
+
+
+# An operation names one of these in its decorator, so it is checked before the
+# request takes a turn on the database.
+AGENT = [Depends(agent_key)]
+AGENT_OR_HANDLER = [Depends(key_or_handler)]
+HANDLER = [Depends(signed_in)]

@@ -6,6 +6,7 @@ from sqlalchemy import text
 
 from backend import db, saved, seed
 from backend.tests.evaluations import evaluate
+from backend.tests.tokens import DANA
 
 
 @pytest.fixture(autouse=True)
@@ -40,11 +41,11 @@ def answer(monkeypatch, reply):
 
 
 def evaluations(client):
-    return len(client.get("/api/evaluations").json())
+    return len(client.get("/api/evaluations", headers=DANA).json())
 
 
 def test_a_reset_saves_the_results_and_starts_again(used, folder, monkeypatch, capsys):
-    before = used.get("/api/evaluations").json()
+    before = used.get("/api/evaluations", headers=DANA).json()
     answer(monkeypatch, " Reset ")
     seed.command([])
     (path,) = folder.iterdir()
@@ -57,8 +58,13 @@ def test_a_reset_saves_the_results_and_starts_again(used, folder, monkeypatch, c
     assert results["versions"][0]["instructions"].startswith("You are")
     assert results["recipes"][0]["version"] == 1
     assert evaluations(used) == 0
-    assert used.get("/api/settings").json()["settings"]["accuracy_floor"] == 0.6
-    assert {c["status"] for c in used.get("/api/claims").json()} == {"waiting"}
+    assert (
+        used.get("/api/settings", headers=DANA).json()["settings"]["accuracy_floor"]
+        == 0.6
+    )
+    assert {c["status"] for c in used.get("/api/claims", headers=DANA).json()} == {
+        "waiting"
+    }
     shown = capsys.readouterr().out
     assert "Dispatches and evaluations: 1" in shown
     assert "25 claims waiting" in shown

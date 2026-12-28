@@ -88,7 +88,10 @@ it("starts a round once it is confirmed, and says what is in the way", async () 
   renderAs(dana, <Improvement />);
   await screen.findByText("There are no rounds yet.");
   click("Start a round");
-  expect(fetched).not.toHaveBeenCalledWith("/api/rounds", expect.anything());
+  expect(fetched).not.toHaveBeenCalledWith(
+    "/api/rounds",
+    expect.objectContaining({ method: "POST" }),
+  );
   click("Start round");
   expect((await screen.findByRole("alert")).textContent).toBe(busy);
   routes["POST /api/rounds"] = null;

@@ -23,6 +23,8 @@ JWKS = {
         }
     ]
 }
+API_KEY = "the-tests-api-key"
+AGENT = {"X-API-Key": API_KEY}
 EMAILS = {h["handler_id"]: h["email"] for h in json.loads(db.read("handlers.json"))}
 
 

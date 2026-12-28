@@ -26,14 +26,14 @@ def change(client, headers=DANA, **changes):
 
 
 def test_the_settings_start_with_the_labs_values(client):
-    view = client.get("/api/settings").json()
+    view = client.get("/api/settings", headers=DANA).json()
     assert (view["settings"], view["changes"]) == (FIRST, [])
 
 
 def test_a_change_records_who_made_it_and_when(client):
     changed = change(client, round_limit=0.75, agents=10).json()
     assert changed["settings"] == FIRST | {"round_limit": 0.75, "agents": 10}
-    assert changed == client.get("/api/settings").json()
+    assert changed == client.get("/api/settings", headers=DANA).json()
     assert {(c["name"], c["old"], c["new"]) for c in changed["changes"]} == {
         ("round_limit", 0.5, 0.75),
         ("agents", 25, 10),
@@ -49,7 +49,7 @@ def test_only_a_senior_handler_changes_a_setting(client):
     refused = change(client, headers=MARCUS, agents=10)
     assert refused.status_code == 403
     assert "Marcus Oyelaran can't do this" in refused.json()["detail"]
-    assert client.get("/api/settings").json()["settings"] == FIRST
+    assert client.get("/api/settings", headers=DANA).json()["settings"] == FIRST
 
 
 @pytest.mark.parametrize(

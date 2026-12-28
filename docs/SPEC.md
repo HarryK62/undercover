@@ -51,6 +51,7 @@ One round is open at a time, a handler can stop it, and it never spends more tha
 ## Rules
 
 - Every page needs a signed-in handler. The backend checks who takes each action and records them.
+- The agent identifies itself to the backend with a key. Without it, nobody can record a decision, make a payment or read a claim, unless they are a signed-in handler looking at the dashboard. The key never lets the agent do what only a handler may.
 - A payout over the approval limit, $1,000 unless it is changed in the settings, needs a sign-off by a handler who may approve over the limit. The same handlers start and stop rounds, decide on proposals and change settings. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay.
 - Decisions follow the policy wording, and the claims manual for what the wording does not settle, such as a third claim within 12 months, losses to wild animals and meals without receipts. The agent looks up the sections it needs, as a handler does, and the claim page shows what it read.
 - Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them. The improver sees them for the evaluation set only, and of the held-out set it sees only the scores.

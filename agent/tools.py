@@ -107,7 +107,7 @@ def read_section(
     document: api.DocumentName, section: str
 ) -> tuple[str, tuple[api.StepKind, str]]:
     """Read one section of the wording or the manual by number, as ("manual", "9")."""
-    found = api.get_section(document, section)
+    found = api.read_section(document, section)
     read = f"{DOCUMENT_TITLES[document]}: {found['title']}"
     return f"{read}\n\n{found['text']}", ("read", read)
 
@@ -132,7 +132,7 @@ def calculate_payout(
         The calculation, the payout and whether it needs a handler's sign-off
     """
     return json.dumps(
-        api.work_out_payout(
+        api.calculate_payout(
             runtime.context.claim_id,
             benefit,
             [line.model_dump() for line in lines],

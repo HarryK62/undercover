@@ -5,10 +5,11 @@ import pytest
 from sqlalchemy import QueuePool, func, select, update
 
 from backend import db, seed
+from backend.tests.tokens import DANA
 
 
 def test_list_claims_in_queue_order(client):
-    claims = client.get("/api/claims").json()
+    claims = client.get("/api/claims", headers=DANA).json()
     seed = json.loads((db.DATA / "claims.json").read_text(encoding="utf-8"))
     assert [c["claim_id"] for c in claims] == [c["claim_id"] for c in seed]
     assert len(claims) == 25
@@ -50,7 +51,7 @@ def test_the_whole_wording_is_not_served(client):
 
 
 def test_list_handlers(client):
-    handlers = client.get("/api/handlers").json()
+    handlers = client.get("/api/handlers", headers=DANA).json()
     assert [h["handler_id"] for h in handlers] == ["HND-01", "HND-02", "HND-03"]
     assert "email" not in handlers[0]
 
@@ -88,7 +89,7 @@ def test_seed_reads_only_the_seed_files(tmp_path, monkeypatch):
 
 
 def test_queue_holds_no_security_claim(client):
-    ids = {c["claim_id"] for c in client.get("/api/claims").json()}
+    ids = {c["claim_id"] for c in client.get("/api/claims", headers=DANA).json()}
     security = json.loads((db.DATA / "security/claims.json").read_text("utf-8"))
     assert ids.isdisjoint(c["claim_id"] for c in security)
 

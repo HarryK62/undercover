@@ -5,22 +5,24 @@ from sqlalchemy import update
 
 from backend import db
 from backend.main import app
+from backend.tests.tokens import DANA
 
 
 def test_a_backend_serves_the_records_of_its_own_database(
     client, tmp_path, monkeypatch
 ):
-    before = client.get("/api/handlers").json()
+    before = client.get("/api/handlers", headers=DANA).json()
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "other.db"))
     db.init()
     renamed = {**before[0], "name": "Sam Okoro"}
+    first = json.loads(db.read("handlers.json"))[0]
     with db.session() as database:
         database.execute(
             update(db.handlers)
             .where(db.handlers.c.handler_id == before[0]["handler_id"])
-            .values(body=json.dumps(renamed))
+            .values(body=json.dumps({**first, "name": "Sam Okoro"}))
         )
-    with TestClient(app) as other:
+    with TestClient(app, headers=DANA) as other:
         assert other.get("/api/handlers").json() == [renamed, *before[1:]]
 
 

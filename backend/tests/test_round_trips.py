@@ -123,7 +123,7 @@ def test_every_read_runs_without_a_transaction(client, sent):
         "/api/dispatches/latest",
         "/api/documents",
     ):
-        assert client.get(path).status_code == 200
+        assert client.get(path, headers=DANA).status_code == 200
     assert sent.autocommit
     assert all(sent.autocommit)
     assert sent.commits == 0
@@ -177,7 +177,7 @@ def test_what_never_changes_is_read_from_memory(client, sent):
         "/api/documents/manual/sections/7",
         "/api/documents/search?query=animal",
     ):
-        assert client.get(path).status_code == 200
+        assert client.get(path, headers=DANA).status_code == 200
     assert sent.statements == []
     assert sent.commits == 0
 

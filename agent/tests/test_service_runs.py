@@ -11,6 +11,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent import api, harness, service
 from agent.tests.stubs import StubModel, calls, decision
 from backend import agent_service
+from backend.tests import tokens
 from backend.tests.test_configuration import add_version
 from backend.tests.tokens import DANA
 
@@ -135,6 +136,40 @@ def test_a_service_that_starts_marks_runs_left_running_as_stopped(
     starting.join(10)
     assert service.ready.is_set()
     assert latest(api_client)["status"] == "stopped"
+
+
+def test_the_service_wont_start_without_the_key(monkeypatch):
+    monkeypatch.delenv("UNDERCOVER_API_KEY")
+    with (
+        pytest.raises(RuntimeError, match="UNDERCOVER_API_KEY is missing"),
+        TestClient(service.app),
+    ):
+        pass
+
+
+def test_a_key_the_backend_refuses_is_logged_once(api_client, monkeypatch, caplog):
+    monkeypatch.setattr(service, "LOOK_AGAIN", 0)
+    monkeypatch.setattr(service, "graphs", lambda version=None: None)
+    replies = iter([401, 401, 200])
+
+    def stop():
+        status = next(replies)
+        if status == 401:
+            raise api.Refused("Error 401", status)
+
+    monkeypatch.setattr(api, "stop_open_runs", stop)
+    get_ready()
+    assert caplog.text.count("The backend refused UNDERCOVER_API_KEY") == 1
+
+
+def test_a_key_set_after_the_modules_load_is_sent(api_client, monkeypatch):
+    """The command line loads `.env` after it imports the agent's modules."""
+    monkeypatch.delenv("UNDERCOVER_API_KEY")
+    with pytest.raises(api.Refused) as refused:
+        api.get_claim("CLM-1001")
+    assert refused.value.status == 401
+    monkeypatch.setenv("UNDERCOVER_API_KEY", tokens.API_KEY)
+    assert api.get_claim("CLM-1001")["claim_id"] == "CLM-1001"
 
 
 def test_a_run_uses_the_version_it_recorded(api_client, agent, monkeypatch):

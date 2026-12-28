@@ -26,6 +26,11 @@ def supabase_auth(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def api_key(monkeypatch):
+    monkeypatch.setenv("UNDERCOVER_API_KEY", tokens.API_KEY)
+
+
+@pytest.fixture(autouse=True)
 def judge(monkeypatch):
     """The judge gives every claim a B, unless a test says otherwise."""
     stub = Judge()
@@ -45,8 +50,9 @@ def told(monkeypatch):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
+    """A client with the agent's key. A test of a handler's operation signs in."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "test.db"))
-    with TestClient(app) as test_client:
+    with TestClient(app, headers=tokens.AGENT) as test_client:
         yield test_client
 
 
