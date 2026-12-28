@@ -1,6 +1,6 @@
 # Status
 
-The claims pilot is built, from `docs/PLAN.md`, the agent's harness, from `docs/PLAN_HARNESS.md`, durable state, from `docs/PLAN_DURABLE.md`, and fewer round trips to Supabase between a sign-off and its payment, from `docs/PLAN_ROUND_TRIPS.md`. Every phase of each is done. Loading a claim's checkpoint once per resume, from `docs/PLAN_STATE_LOAD.md`, is done too. The swarm, from `docs/PLAN_SWARM.md`, is being built: the dispatcher has replaced the queue agent and is started from the queue page, the Scoreboard runs and scores evaluations, and the live runs below are done. The database speedup, from `docs/PLAN_DB_SPEED.md`, is done. The improver, from `docs/PLAN_IMPROVE.md`, is being built: handlers now sign in, the claim agent's configuration is kept in versions, a senior handler can change the settings, and a judge grades the agent's explanations.
+The claims pilot is built, from `docs/PLAN.md`, the agent's harness, from `docs/PLAN_HARNESS.md`, durable state, from `docs/PLAN_DURABLE.md`, and fewer round trips to Supabase between a sign-off and its payment, from `docs/PLAN_ROUND_TRIPS.md`. Every phase of each is done. Loading a claim's checkpoint once per resume, from `docs/PLAN_STATE_LOAD.md`, is done too. The swarm, from `docs/PLAN_SWARM.md`, is done. The database speedup, from `docs/PLAN_DB_SPEED.md`, is done. The improver, from `docs/PLAN_IMPROVE.md`, is done, with its live rounds below.
 
 ## What's built
 
@@ -46,7 +46,36 @@ On Windows, stopping `npm run dev` can leave the backend's worker process runnin
 
 ## Last run
 
-On 28 December 2026, on Supabase, after one reseed, with GPT-6 Luna at low reasoning effort:
+### The improver's live rounds
+
+On 28 December 2026, on Supabase, after a second reseed, which cleared the runs in the sections below. The claim agent and the improver both ran on GPT-6 Luna, with 25 claim agents at once.
+
+| Round | Tried | Held-out accuracy | Held-out grade | Model's time per claim | Verdict | Cost |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5 | Version 3 | 88% to 94% | 1.44 to 1.53 | 12.9 to 15.2 s | rolled back | $0.1869 |
+| 6 | Version 4 | 88% to 90% | 1.44 to 1.41 | 12.9 to 13.3 s | rolled back | $0.0906 |
+
+- **Neither change was kept,** because nothing improved by more than the noise, so version 1 is still current. In round 5 the first proposal was rejected with a reason and the next one followed it. Both rounds' new recipes were approved, and round 6 followed the first of them.
+- **Rounds 1, 2 and 4 were stopped by two faults, both fixed:** the service and a round set up the checkpointer's tables at once on a new database, and Postgres gives no row count for an insert, so every model call looked refused. The tests run on SQLite, where neither happens. Round 3, version 2 and recipe 2 don't exist: a check that was rolled back used those numbers.
+- **Dispatch:** 25 claims at N=25 in 149 s for $0.0302, with no error steps. 22 were decided and three waited for a sign-off. Marcus was refused a sign-off and a change of setting, on the page and through the API. Dana signed off CLM-1008 and it was paid 8 seconds later. CLM-1003 and CLM-1011 still wait.
+- **Langfuse:** each round's improver traces are in one session. Langfuse Cloud removed `GET /api/public/traces` on 16 November 2026, so read `GET /api/public/v2/observations` instead.
+- **Cost:** $0.31 recorded for all of it, $0.007 of that the judge. A few calls refused in rounds 2 and 4 weren't recorded.
+
+How far two held-out evaluations of the same version differed:
+
+| Measure | Version 1 | Version 3 | Version 4 | Noise | Tolerance |
+| --- | --- | --- | --- | --- | --- |
+| Accuracy | 0 points | 4 points | 12 points | 10 points | 10 points |
+| Judge's grade | 0.01 | 0.12 | 0.09 | 0.15 | 0.15 |
+| Cost per claim | 2% | 2% | 3% | 15% | 100% |
+| Model's time per claim | 3% | 5% | 10% | 15% | 25% |
+| Whole time per claim | 5% | 2% | 3% | not compared | not compared |
+
+Version 4's two runs differed by more than the noise setting for accuracy. The rule compares averages of two runs, which vary less than single runs do. The cost of mistakes also varied a lot, $100 and $1,600 for version 3, and the rule doesn't look at it.
+
+### The swarm
+
+On 28 December 2026, on Supabase, after the first reseed, with GPT-6 Luna at low reasoning effort:
 
 | Run | N | Claims | Ended | Run time | Sum of claims' times | Average per claim | Model cost |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -80,5 +109,5 @@ The same day, after `docs/PLAN_DB_SPEED.md`, with a round trip still at 565 ms a
 
 ### Not met
 
-- **A sign-off is paid in 6 seconds, not five.** What is left is about 11 round trips, so it depends on the distance to Supabase, in Ireland. At the 250 ms a round trip took on 26 December it should be about 3 seconds.
+- **A sign-off is paid in 6 to 8 seconds, not five.** What is left is about 11 round trips, so it depends on the distance to Supabase, in Ireland. At the 250 ms a round trip took on 26 December it should be about 3 seconds.
 - **A claim still takes about three times as long at N=25 as at N=3.** The claims still wait for the database, now for the checkpointer's connections as well as the backend's.
