@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { get } from "./api";
+import { errorText } from "./errors";
 
 export interface Resource<T> {
   data: T | null;
@@ -34,9 +35,7 @@ export function useResource<T>(
           },
           (reason: unknown) => {
             if (live) {
-              setError(
-                reason instanceof Error ? reason.message : String(reason),
-              );
+              setError(errorText(reason));
             }
           },
         )

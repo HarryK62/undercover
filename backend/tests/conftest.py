@@ -3,15 +3,24 @@ from collections.abc import Iterator
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from jwt import PyJWKClient
 
 from backend import agent_service
 from backend.main import app
+from backend.tests import tokens
 
 
 @pytest.fixture(autouse=True)
 def no_supabase(monkeypatch):
     """The tests never reach Supabase, whatever is in the environment."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def supabase_auth(monkeypatch):
+    """The project's public keys are the tests' own, and nothing is fetched."""
+    monkeypatch.setenv("VITE_SUPABASE_URL", tokens.SUPABASE)
+    monkeypatch.setattr(PyJWKClient, "fetch_data", lambda self: tokens.JWKS)
 
 
 @pytest.fixture(autouse=True)

@@ -2,13 +2,21 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CLAIM_POLL_MS, ClaimView, PAYING_POLL_MS } from "./ClaimView";
-import { claim, claimRoutes, Reply, serve, step } from "./fakeApi";
+import {
+  claim,
+  claimRoutes,
+  dana,
+  marcus,
+  renderAs,
+  Reply,
+  serve,
+  step,
+} from "./fakeApi";
 
 afterEach(() => {
   cleanup();
@@ -26,7 +34,7 @@ const approved = {
 
 it("shows a waiting claim in full", async () => {
   serve(claimRoutes(claim()));
-  render(<ClaimView claimId="CLM-1001" />);
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
   expect(
     await screen.findByText("My flight home from Rome was canceled."),
   ).toBeDefined();
@@ -64,7 +72,7 @@ it("shows the decision, the payment and the agent's steps", async () => {
       step(3, "reply", "Approved for $420.00."),
     ]),
   );
-  render(<ClaimView claimId="CLM-1001" />);
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
   expect(await screen.findByText("Covered by Trip Delay.")).toBeDefined();
   expect(screen.getByText("Approved")).toBeDefined();
   expect(screen.getByText("Policy section: 3. Trip Delay")).toBeDefined();
@@ -85,18 +93,12 @@ it("signs off a payout over the limit, then follows the agent paying it", async 
     step(1, "reply", "Waiting for sign-off."),
   ]);
   const fetchMock = serve(routes);
-  render(<ClaimView claimId="CLM-1001" />);
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
   expect(
     await screen.findByText(/The payout of \$1,250.00 is over/),
   ).toBeDefined();
   const button = screen.getByRole<HTMLButtonElement>("button", {
     name: "Sign off",
-  });
-  expect(button.disabled).toBe(true);
-
-  await screen.findByRole("option", { name: "Dana Whitfield" });
-  fireEvent.change(screen.getByLabelText("Handler"), {
-    target: { value: "HND-01" },
   });
   const signOff = {
     handler_id: "HND-01",
@@ -120,7 +122,7 @@ it("signs off a payout over the limit, then follows the agent paying it", async 
   expect(screen.getByText("In progress")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
   const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
-  expect(post?.[1]?.body).toBe('{"handler_id":"HND-01"}');
+  expect(post?.[1]?.body).toBe("{}");
 
   routes["GET /api/claims/CLM-1001"] = {
     ...signedOff,
@@ -166,12 +168,8 @@ it("shows why a sign-off was refused", async () => {
     detail: "Claim CLM-1001 is decided, not waiting for sign-off",
   });
   serve(routes);
-  render(<ClaimView claimId="CLM-1001" />);
-  await screen.findByRole("option", { name: "Dana Whitfield" });
-  fireEvent.change(screen.getByLabelText("Handler"), {
-    target: { value: "HND-01" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Sign off" }));
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Sign off" }));
   expect(
     await screen.findByText(
       "Claim CLM-1001 is decided, not waiting for sign-off",
@@ -185,7 +183,7 @@ it("follows the agent while it works, then stops polling", async () => {
     step(1, "tool_call", "get_claim({})"),
   ]);
   const fetchMock = serve(routes);
-  render(<ClaimView claimId="CLM-1001" />);
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
   expect(await screen.findByText("get_claim({})")).toBeDefined();
   expect(screen.getByText("In progress")).toBeDefined();
 
@@ -227,7 +225,7 @@ it("looks every half second while a signed-off claim waits for its payment", asy
     step(1, "reply", "Waiting for sign-off."),
   ]);
   const fetchMock = serve(routes);
-  render(<ClaimView claimId="CLM-1001" />);
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
   expect(await screen.findByText(/The agent is paying it\./)).toBeDefined();
   const reads = () =>
     fetchMock.mock.calls.filter(([url]) => url === "/api/claims/CLM-1001")
@@ -274,7 +272,7 @@ it("says when a customer has no earlier claims", async () => {
     previous_claims: [],
   };
   serve(routes);
-  render(<ClaimView claimId="CLM-1001" />);
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
   expect(await screen.findByText("No earlier claims.")).toBeDefined();
 });
 
@@ -284,7 +282,7 @@ it("shows an error for an unknown claim", async () => {
       detail: "Claim CLM-0000 not found",
     }),
   });
-  render(<ClaimView claimId="CLM-0000" />);
+  renderAs(dana, <ClaimView claimId="CLM-0000" />);
   expect(await screen.findByText("Claim CLM-0000 not found")).toBeDefined();
 });
 
@@ -296,7 +294,7 @@ it("lists what the agent read and shows an error step", async () => {
       step(3, "error", "TimeoutError: The model timed out"),
     ]),
   );
-  render(<ClaimView claimId="CLM-1001" />);
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
   const reads = (
     await screen.findByRole("heading", { name: "What the agent read" })
   ).parentElement;
@@ -316,7 +314,7 @@ it("lists what the agent read and shows an error step", async () => {
 
 it("says when the agent hasn't looked anything up", async () => {
   serve(claimRoutes(claim(), [step(1, "tool_call", "get_claim({})")]));
-  render(<ClaimView claimId="CLM-1001" />);
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
   expect(
     await screen.findByText("The agent hasn't looked anything up yet."),
   ).toBeDefined();
@@ -329,7 +327,7 @@ it("offers sign-off on an unpaid approval left for a handler", async () => {
       [step(1, "error", "TimeoutError: The model timed out")],
     ),
   );
-  render(<ClaimView claimId="CLM-1001" />);
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
   expect(
     await screen.findByText(/approved \$420.00 but couldn't pay it/),
   ).toBeDefined();
@@ -343,7 +341,7 @@ it("offers no sign-off on a claim left for a handler without an approval", async
       step(1, "error", "TimeoutError: The model timed out"),
     ]),
   );
-  render(<ClaimView claimId="CLM-1001" />);
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
   expect(await screen.findByText("Left for a handler")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
 });
@@ -361,7 +359,7 @@ it.each(["awaiting_signoff", "needs_handler"] as const)(
         [step(1, "reply", "Waiting for sign-off.")],
       ),
     );
-    render(<ClaimView claimId="CLM-1001" />);
+    renderAs(dana, <ClaimView claimId="CLM-1001" />);
     expect(await screen.findByText(/nobody signs it off/)).toBeDefined();
     expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
     expect(
@@ -371,3 +369,23 @@ it.each(["awaiting_signoff", "needs_handler"] as const)(
     ).toBe("#/evaluations/3");
   },
 );
+
+it("tells a handler why they can't sign off a payout over the limit", async () => {
+  const held = claim({
+    status: "awaiting_signoff",
+    decision: { ...approved, payout: 1250 },
+    needs_sign_off: true,
+  });
+  serve(claimRoutes(held));
+  renderAs(marcus, <ClaimView claimId="CLM-1001" />);
+  expect(
+    await screen.findByText(/You can't sign it off, because your role/),
+  ).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
+});
+
+it("lets any handler sign off a payout under the limit", async () => {
+  serve(claimRoutes(claim({ status: "needs_handler", decision: approved })));
+  renderAs(marcus, <ClaimView claimId="CLM-1001" />);
+  expect(await screen.findByRole("button", { name: "Sign off" })).toBeDefined();
+});

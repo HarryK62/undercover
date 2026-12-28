@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { post } from "./api";
+import { errorText } from "./errors";
 
 const MOST_AGENTS = 25;
 
@@ -33,8 +34,7 @@ export function StartRun({
         onStarted();
       },
       (reason: unknown) => {
-        const text = reason instanceof Error ? reason.message : String(reason);
-        setNote({ text, failed: true });
+        setNote({ text: errorText(reason), failed: true });
       },
     );
   };

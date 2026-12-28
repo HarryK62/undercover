@@ -8,6 +8,10 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    env: {
+      VITE_SUPABASE_URL: "http://supabase.test",
+      VITE_SUPABASE_PUBLISHABLE_KEY: "a-publishable-key",
+    },
     coverage: {
       include: ["src/**"],
       exclude: ["src/main.tsx"],

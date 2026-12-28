@@ -1,3 +1,6 @@
+from backend.tests.tokens import DANA, PRIYA
+
+
 def start(client, claim_id="CLM-1001"):
     return client.post(f"/api/claims/{claim_id}/start")
 
@@ -169,9 +172,7 @@ def test_a_handler_signs_off_an_approval_left_for_them(client):
     release(client)
     start(client)
     assert release(client).json()["status"] == "needs_handler"
-    claim = client.post(
-        "/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-03"}
-    ).json()
+    claim = client.post("/api/claims/CLM-1001/sign-off", headers=PRIYA).json()
     assert claim["status"] == "in_progress"
     assert claim["thread_id"] is None
     paid = client.post("/api/claims/CLM-1001/payment", json={"amount": 300}).json()
@@ -183,7 +184,5 @@ def test_sign_off_needs_an_unpaid_approval(client):
     for _ in range(2):
         start(client)
         release(client)
-    response = client.post(
-        "/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-01"}
-    )
+    response = client.post("/api/claims/CLM-1001/sign-off", headers=DANA)
     assert response.status_code == 409

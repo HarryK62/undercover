@@ -1,3 +1,5 @@
+import { auth, signOut } from "./auth";
+
 export type Status =
   "waiting" | "in_progress" | "awaiting_signoff" | "decided" | "needs_handler";
 export type DecisionKind = "approve" | "decline" | "refer";
@@ -211,12 +213,28 @@ export async function get<T>(path: string): Promise<T> {
   return read<T>(await fetch(path));
 }
 
+/** Send a request as the signed-in handler. If the backend no longer accepts the
+ * sign-in, sign out, which brings back the sign-in page. */
+async function signed(path: string, init: RequestInit): Promise<Response> {
+  const { data } = await auth.getSession();
+  const response = await fetch(path, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${data.session?.access_token ?? ""}`,
+    },
+  });
+  if (response.status === 401) await signOut();
+  return response;
+}
+
+export async function getMe(): Promise<Handler> {
+  return read<Handler>(await signed("/api/me", {}));
+}
+
+/** Take an action as the signed-in handler. */
 export async function post<T>(path: string, body: object): Promise<T> {
   return read<T>(
-    await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+    await signed(path, { method: "POST", body: JSON.stringify(body) }),
   );
 }

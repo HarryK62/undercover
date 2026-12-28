@@ -9,6 +9,7 @@ from agent import api, harness, service
 from agent.dispatcher import dispatch
 from agent.tests.stubs import calls, decision
 from backend import agent_service, main
+from backend.tests.tokens import signed_in
 
 # Before the fixture that stops the service getting ready when a test starts it.
 get_ready = service.get_ready
@@ -20,7 +21,7 @@ def claim(client, claim_id="CLM-1003"):
 
 def sign_off(client, claim_id="CLM-1003", handler_id="HND-01"):
     return client.post(
-        f"/api/claims/{claim_id}/sign-off", json={"handler_id": handler_id}
+        f"/api/claims/{claim_id}/sign-off", headers=signed_in(handler_id)
     ).json()
 
 

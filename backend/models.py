@@ -203,10 +203,6 @@ class PaymentIn(BaseModel):
     amount: float = Field(gt=0)
 
 
-class SignOffIn(BaseModel):
-    handler_id: str
-
-
 class ReleaseIn(BaseModel):
     error: str = Field(min_length=1)
 

@@ -1,9 +1,16 @@
 import { useEffect, useState } from "react";
+import type { Handler } from "./api";
+import { getMe } from "./api";
+import { auth, signOut } from "./auth";
 import { ClaimView } from "./ClaimView";
+import { errorText } from "./errors";
 import { EvaluationView } from "./EvaluationView";
+import { SignedInHandler } from "./handler";
 import { Instructions } from "./Instructions";
+import { Pending } from "./Page";
 import { Queue } from "./Queue";
 import { Scoreboard } from "./Scoreboard";
+import { SignIn } from "./SignIn";
 
 const PAGES = [
   { hash: "#/", name: "Queue" },
@@ -30,9 +37,8 @@ function Page({ hash }: Readonly<{ hash: string }>) {
   return <Queue />;
 }
 
-export function App() {
+function useHash(): string {
   const [hash, setHash] = useState(window.location.hash);
-
   useEffect(() => {
     const onChange = () => {
       setHash(window.location.hash);
@@ -43,14 +49,46 @@ export function App() {
       window.removeEventListener("hashchange", onChange);
     };
   }, []);
+  return hash;
+}
 
+/** The id of the signed-in user, null when nobody is, or undefined until we know. */
+function useUser(): string | null | undefined {
+  const [user, setUser] = useState<string | null>();
+  useEffect(() => {
+    const { data } = auth.onAuthStateChange((_, session) => {
+      setUser(session?.user.id ?? null);
+    });
+    return () => {
+      data.subscription.unsubscribe();
+    };
+  }, []);
+  return user;
+}
+
+function SignOutButton() {
   return (
-    <>
+    <button
+      type="button"
+      className="secondary"
+      onClick={() => {
+        void signOut();
+      }}
+    >
+      Sign out
+    </button>
+  );
+}
+
+function Dashboard({ handler }: Readonly<{ handler: Handler }>) {
+  const hash = useHash();
+  return (
+    <SignedInHandler value={handler}>
       <header className="header">
         <a className="brand" href="#/">
           UnderCover <span className="tagline">Claims</span>
         </a>
-        <nav>
+        <nav aria-label="Pages">
           {PAGES.map((page) => (
             <a
               key={page.hash}
@@ -61,10 +99,43 @@ export function App() {
             </a>
           ))}
         </nav>
+        <div className="who">
+          <div>
+            {handler.name}
+            <div className="muted small">{handler.role}</div>
+          </div>
+          <SignOutButton />
+        </div>
       </header>
       <main>
         <Page hash={hash} />
       </main>
-    </>
+    </SignedInHandler>
   );
+}
+
+/** Look up the handler behind a sign-in, then show the dashboard. */
+function SignedIn() {
+  const [handler, setHandler] = useState<Handler | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    getMe().then(setHandler, (reason: unknown) => {
+      setError(errorText(reason));
+    });
+  }, []);
+  if (handler) return <Dashboard handler={handler} />;
+  return (
+    <main className="sign-in">
+      <div className="panel">
+        <Pending error={error} />
+        {error && <SignOutButton />}
+      </div>
+    </main>
+  );
+}
+
+export function App() {
+  const user = useUser();
+  if (user === undefined) return null;
+  return user === null ? <SignIn /> : <SignedIn key={user} />;
 }

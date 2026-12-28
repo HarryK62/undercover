@@ -1,3 +1,6 @@
+import { render } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { createElement } from "react";
 import { vi } from "vitest";
 import type {
   Claim,
@@ -5,9 +8,11 @@ import type {
   Dispatch,
   Evaluation,
   EvaluationClaim,
+  Handler,
   Policy,
   Step,
 } from "./api";
+import { SignedInHandler } from "./handler";
 
 /** A response with a status other than 200. */
 export class Reply {
@@ -172,14 +177,36 @@ export const history = {
   ],
 };
 
-export const handlers = [
-  {
-    handler_id: "HND-01",
-    name: "Dana Whitfield",
-    role: "Senior Claims Handler",
-    can_approve_over_limit: true,
-  },
-];
+export const dana: Handler = {
+  handler_id: "HND-01",
+  name: "Dana Whitfield",
+  role: "Senior Claims Handler",
+  can_approve_over_limit: true,
+};
+
+export const marcus: Handler = {
+  handler_id: "HND-02",
+  name: "Marcus Oyelaran",
+  role: "Claims Handler",
+  can_approve_over_limit: false,
+};
+
+/** Show a page as it looks to a signed-in handler. */
+export function renderAs(handler: Handler, page: ReactNode) {
+  return render(createElement(SignedInHandler, { value: handler }, page));
+}
+
+/** What Supabase Auth sends back for a sign-in. */
+export const session = {
+  access_token: "a-token",
+  token_type: "bearer",
+  expires_in: 3600,
+  expires_at: 4102444800,
+  refresh_token: "a-refresh-token",
+  user: { id: "user-1", aud: "authenticated", email: "dana@example.com" },
+};
+
+export const SIGN_IN = `POST ${import.meta.env.VITE_SUPABASE_URL}/auth/v1/token?grant_type=password`;
 
 export function step(
   step_id: number,
@@ -196,6 +223,5 @@ export function claimRoutes(current: Claim, steps: Step[] = []) {
     "GET /api/claims/CLM-1001/steps": steps,
     "GET /api/policies/POL-2001": policy,
     "GET /api/customers/CUS-3001/history": history,
-    "GET /api/handlers": handlers,
   } as Record<string, unknown>;
 }

@@ -4,6 +4,7 @@ import pytest
 
 from backend import db
 from backend.tests.test_runs import decide, dispatch, finish, start
+from backend.tests.tokens import DANA
 
 TINY = ["CLM-1015", "CLM-1021", "CLM-1007", "CLM-1017", "CLM-1020"]
 
@@ -75,9 +76,7 @@ def test_a_copy_over_the_limit_cant_be_signed_off(client, told):
     start(client, "EV1-CLM-1015")
     held = decide(client, "EV1-CLM-1015", "approve", 2000).json()
     assert held["status"] == "awaiting_signoff"
-    reply = client.post(
-        "/api/claims/EV1-CLM-1015/sign-off", json={"handler_id": "HND-01"}
-    )
+    reply = client.post("/api/claims/EV1-CLM-1015/sign-off", headers=DANA)
     assert reply.status_code == 409
     assert "a copy made for an evaluation" in reply.json()["detail"]
     assert client.get("/api/claims/EV1-CLM-1015").json() == held
@@ -150,8 +149,10 @@ def test_a_stopped_evaluation_shows_as_stopped_newest_first(client):
 def test_an_evaluation_is_started_with_its_set_and_n(client, service):
     sent, _ = service
     body = {"agents": 5, "claim_set": "held_out", "tiny": True}
-    reply = client.post("/api/evaluations", json=body)
+    reply = client.post("/api/evaluations", json=body, headers=DANA)
     assert (reply.status_code, reply.json()) == (202, body)
     assert sent == [("http://127.0.0.1:8002/evaluations", body)]
-    wrong = client.post("/api/evaluations", json={**body, "claim_set": "queue"})
+    wrong = client.post(
+        "/api/evaluations", json={**body, "claim_set": "queue"}, headers=DANA
+    )
     assert wrong.status_code == 422

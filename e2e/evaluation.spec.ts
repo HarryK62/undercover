@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { AGENT } from "./agent";
+import { expect, test } from "./test";
 
 test("starting an evaluation reaches the agent with the set and N", async ({
   page,

@@ -9,6 +9,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent import api, harness, service
 from agent.tests.stubs import calls, decision
 from backend import agent_service
+from backend.tests.tokens import DANA
 
 # Before the fixture that stops the service getting ready when a test starts it.
 get_ready = service.get_ready
@@ -97,7 +98,7 @@ def test_a_sign_off_is_paid_during_a_dispatch(
     monkeypatch.setattr(agent_service, "resume_claim", service.carry_on_with)
     agent.post("/dispatches", json={"agents": 3})
     wait_for(lambda: latest(api_client))
-    api_client.post("/api/claims/CLM-1003/sign-off", json={"handler_id": "HND-01"})
+    api_client.post("/api/claims/CLM-1003/sign-off", headers=DANA)
     assert latest(api_client)["status"] == "running"
     paid = api_client.get("/api/claims/CLM-1003").json()
     assert paid["payment"]["amount"] == 3750.0

@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
 import { AGENT } from "./agent";
+import { DANA, MARCUS } from "./auth";
+import { expect, signIn, test } from "./test";
 
 test("the queue shows every claim", async ({ page }) => {
   await page.goto("/");
@@ -41,7 +42,16 @@ test("a handler's sign-off reaches the agent", async ({ page, request }) => {
 
   await page.goto("/#/claims/CLM-1003");
   await expect(page.getByText("Waiting for sign-off")).toBeVisible();
-  await page.getByLabel("Handler").selectOption({ label: "Dana Whitfield" });
+  // Marcus can't sign off a payout over the limit, and the page says why.
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await signIn(page, MARCUS);
+  await page.goto("/#/claims/CLM-1003");
+  await expect(page.getByText("You can't sign it off")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign off" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await signIn(page, DANA);
+  await page.goto("/#/claims/CLM-1003");
   await page.getByRole("button", { name: "Sign off" }).click();
   await expect(
     page.getByText(/^Signed off by HND-01 at .* The agent is paying it\.$/),

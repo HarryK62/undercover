@@ -1,18 +1,18 @@
 import type { Text } from "./api";
+import { PageHeader, Pending } from "./Page";
 import { useResource } from "./useResource";
 
 export function Instructions() {
   const { data, error } = useResource<Text>("/api/instructions", null);
   return (
     <section>
-      <h1>Agent instructions</h1>
-      <p className="muted">
+      <PageHeader title="Agent instructions">
         What the UnderCover Agent is told before it works a claim. Read only.
-      </p>
+      </PageHeader>
       {data ? (
         <pre className="panel instructions">{data.text}</pre>
       ) : (
-        <p className={error ? "error" : "muted"}>{error ?? "Loading…"}</p>
+        <Pending error={error} />
       )}
     </section>
   );

@@ -1,5 +1,6 @@
 import type { ClaimSummary, Status } from "./api";
 import { decisionLabels, label, money, statusLabels } from "./format";
+import { PageHeader, Pending } from "./Page";
 import { RunPanel } from "./RunPanel";
 import { StatusBadge } from "./StatusBadge";
 import { useResource } from "./useResource";
@@ -20,24 +21,28 @@ export function Queue() {
   );
 
   if (claims === null) {
-    return <p className={error ? "error" : "muted"}>{error ?? "Loading…"}</p>;
+    return <Pending error={error} />;
   }
 
   return (
     <section>
-      <div className="title-row">
-        <h1>Claims queue</h1>
-        <ul className="counts" aria-label="Claims by status">
-          {STATUSES.map((status) => (
-            <li key={status} className={`count count-${status}`}>
-              <span className="number">
-                {claims.filter((c) => c.status === status).length}
-              </span>{" "}
-              {statusLabels[status]}
-            </li>
-          ))}
-        </ul>
-      </div>
+      <PageHeader
+        title="Claims queue"
+        aside={
+          <ul className="counts" aria-label="Claims by status">
+            {STATUSES.map((status) => (
+              <li key={status} className={`count count-${status}`}>
+                <span className="number">
+                  {claims.filter((c) => c.status === status).length}
+                </span>{" "}
+                {statusLabels[status]}
+              </li>
+            ))}
+          </ul>
+        }
+      >
+        Every claim our customers have sent in, and how far each has got.
+      </PageHeader>
       <RunPanel pollMs={QUEUE_POLL_MS} />
       <div className="panel">
         <table>

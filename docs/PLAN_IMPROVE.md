@@ -4,28 +4,40 @@ This plan builds what `docs/IMPROVE.md` asks for: handlers who sign in, the clai
 
 SIDENOTE: For consistency with the course, please read `labs/week2day5.ipynb` and build the judge, the configuration's versions and the improver in the same style as the lab. Where the lab and this brief differ, follow the brief. Include this sidenote in your plan too.
 
-## Before phase 1: the swarm
+## Checked against the code on 28 December 2026
 
-`docs/IMPROVE.md` builds on the dispatcher, evaluations and the Scoreboard from `docs/SWARM.md`, which this repo doesn't have yet. We build the swarm here first, from `docs/PLAN_SWARM.md`, and this plan starts when that one is done. It relies on:
+I wrote this plan before the swarm (`docs/PLAN_SWARM.md`) and the database speedup (`docs/PLAN_DB_SPEED.md`). Both are now built, and I've checked the plan against them. Nothing here is built yet. The phases are the same. What changed:
 
-- `agent/dispatcher.py`, and the one harness function its worker calls
-- `backend/agent_service.py`, and `start_dispatch` and `start_evaluation`
-- runs that record their set, N, model, reasoning effort, cost and time, with a result for each claim
-- evaluations that work copies of the claims, and tables for the held-out claims and the handlers' decisions
-- the one-run lock in `agent/service.py`
+- **Handlers' emails are already stored,** in each handler's record, and in memory. No new column.
+- **`backend/records.py` keeps handlers and `company.json` in memory.** Finding the handler for a token costs no query. The approval limit becomes a setting, so it can no longer come from there: it's read with the claim, in the same query, as now.
+- **The claim graph is built once for the whole process, with its instructions.** It has to be built for each run's version instead, on the same pool of connections.
+- **A stopped round would make the dispatcher loop.** When `start_claim` is refused, `attempt` puts the claim back as `waiting`, and the dispatcher works a waiting claim again, without end. The plan now has a refusal of its own for this.
+- **`finish_run` holds a turn on the database for the whole request.** It has to let go of it while the judge works.
+- **`agent/api.py` waits 120 seconds, not 30,** so grading fits easily.
+- **The cost is known:** about $0.0012 a claim, at most $0.0017, so the $0.50 limit is enough. See the risks.
+- **Time per claim measures our database more than the agent.** See the decision below.
 
-I'll correct any name here that differs once the swarm is in, and put its measured cost per claim beside the $0.50 limit.
+`docs/CODE_STANDARDS.md` now has 9 rules. Where the brief cites rules 7, 13 and 14, this build follows and updates rules 7 (one module for each way out), 8 (the agent's parts) and 9 (instructions state goals).
 
-The brief cites rules 7, 13 and 14 of `docs/CODE_STANDARDS.md`, which has 6. `docs/PLAN_SWARM.md` proposes the few that are needed, and this build follows those.
+## Decision
+
+**The rule compares the model's time per claim,** not the whole time as the brief says. Agreed on 28 December 2026. In the product the whole time is mostly waiting for the database, which depends on Supabase's region and the day. The same configuration, on the same 25 claims at N=25:
+
+| | Whole time per claim | Model's time per claim |
+| --- | --- | --- |
+| Evaluation 4, before the speedup | 377 s | 13.5 s |
+| Evaluation 6, after it | 129 s | 13.4 s |
+
+The harness times each model call, the backend stores it with the call, and the rule and the time settings use the total for each claim. The Scoreboard goes on showing the whole time, with the model's time beside it.
 
 ## Approach
 
 ### Sign-in
 
-- **The backend checks a token; it never sees a password.** The dashboard signs in with `signInWithPassword` and sends the access token as a bearer token with each action. A new module, `backend/auth.py`, checks it with `PyJWKClient` and the audience `authenticated`, accepting only asymmetric algorithms (your project signs with ES256, as your lab run shows). It then finds the handler by the token's email.
+- **The backend checks a token; it never sees a password.** The dashboard signs in with `signInWithPassword` and sends the access token as a bearer token with each action. A new module, `backend/auth.py`, checks it with `PyJWKClient` and the audience `authenticated`, accepting only asymmetric algorithms (your project signs with ES256, as your lab run shows). It then finds the handler by the token's email, among the records in memory.
 - **Two FastAPI dependencies carry the rule.** `SignedIn` gives the handler or refuses with 401. `Senior` builds on it and refuses with 403, saying why, when the handler can't approve over the limit. An action takes one or the other in its signature, so a missing check is easy to see.
-- **The key lookup gets a 5 second timeout.** PyJWT's default is 30 seconds, and it holds a lock while it fetches, so one slow fetch would hold up every action.
-- **`handler_id` leaves the sign-off's body.** The handler comes from the token only.
+- **The key lookup gets a 5 second timeout.** PyJWT's default is 30 seconds, and it holds a lock while it fetches, so one slow fetch would hold up every action. The check runs before the request takes a turn on the database, so a slow fetch never holds a connection.
+- **`handler_id` leaves the sign-off's body.** The handler comes from the token only. `list_handlers` stays, to show the names of who proposed, approved and signed off.
 - **`.env` reaches Vite through the process.** `dev:dashboard` becomes `node --env-file=.env node_modules/vite/bin/vite.js dashboard`. Vite reads `VITE_` names from its own environment, which I checked in its source, so `vite.config.ts` needs no `envDir`, and the unit and end-to-end tests can't pick up `.env` by accident. Names without `VITE_` never reach the browser.
 
 ### Versions and settings
@@ -34,10 +46,11 @@ The brief cites rules 7, 13 and 14 of `docs/CODE_STANDARDS.md`, which has 6. `do
 - **A diff compares a version with the one it was based on.** If version 2 is rolled back, version 3 starts from version 1, and comparing it with version 2 would show changes nobody made. The page names both versions.
 - **The backend works out diffs** with `difflib.unified_diff`, returned as typed lines (added, removed, unchanged), so one dashboard component shows versions, recipes and proposals.
 - **The agent's operation holds no scores.** `get_configuration` returns only the version, instructions, model and reasoning effort. The dashboard's `list_versions` has the scores, and `agent/api.py` has no function for it.
-- **The approval limit is saved on each decision.** A new limit applies to decisions recorded after it, so `record_decision` stores the limit it used, and `needs_sign_off`, `pay_claim` and `sign_off` read it from there. Otherwise raising the limit would release payouts already waiting.
+- **A run's claim agents are built from its version.** `create_run` picks the current version, or the one under test, and returns it with the run, so the service no longer names a model. The service builds that version's graph on the process's one pool of connections. A claim left in progress by an earlier dispatch carries on with the version of the run that picks it up. A claim signed off only has its payment left, so its version doesn't matter.
+- **The approval limit is saved on each decision.** A new limit applies to decisions recorded after it, so `record_decision` stores the limit it used, and `needs_sign_off`, `pay_claim` and `sign_off` read it from there. Otherwise raising the limit would release payouts already waiting. The current limit is read in the claim's one query, where `company.json` is read today, so `get_claim`, `record_decision` and `work_out_payout` keep their number of round trips.
 - **Settings are one validated record, with a history** of what changed, who changed it and when. The defaults are the lab's, from a new `data/improvement.json`:
 
-| Setting | Accuracy | Grade | Cost per claim | Time per claim |
+| Setting | Accuracy | Grade | Cost per claim | Model's time per claim |
 | --- | --- | --- | --- | --- |
 | Floor | 0.6 | 1.0 | | |
 | Noise | 0.1 | 0.15 | 15% | 15% |
@@ -45,13 +58,15 @@ The brief cites rules 7, 13 and 14 of `docs/CODE_STANDARDS.md`, which has 6. `do
 
   The spending limit is $0.50 a round, the agents at once 25, and the approval limit $1,000. "Accuracy" is the lab's `accuracy`: the decision matches and the payout is within a dollar.
 - **The models allowed** are in `data/models.json`, with the lab's three models, their reasoning efforts and numeric prices.
-- **`MODEL_NAME`** is applied in one place in the backend. When it's set, that model at `default` is the only one allowed, its price is 0 and the judge is off.
+- **`MODEL_NAME`** is applied in one place in the backend. When it's set, that model at `default` is the only one allowed, its price is 0 and the judge is off. Today a run on it records its effort as `none`, which becomes `default`.
 
 ### The judge
 
 - **`backend/judge.py` holds the only call to Jev,** with the lab's model, rubric and three questions. It passes `server_url` on each call and `retries=None`. Left unset, the SDK retries with backoff for up to an hour.
-- **Grading has a deadline of its own.** The SDK's 10 second timeout goes to `httpx`, which applies it to each stage of a request rather than to the whole of it. `finish_run` therefore stops waiting after 12 seconds and leaves the rest as not graded. The agent's client waits 30.
-- **No database connection is held while grading.** The backend has 4. `finish_run` reads what it needs, gives the connection back, grades in parallel, then writes every grade in one statement.
+- **Grading has a deadline of its own.** The SDK's 10 second timeout goes to `httpx`, which applies it to each stage of a request rather than to the whole of it. `finish_run` becomes an async operation that grades with the SDK's `create_async` under `asyncio.timeout(12)`, which cancels whatever is left, and those claims are not graded.
+- **No database connection, and no turn, is held while grading.** The backend has 4. `finish_run` takes a turn to read what it needs, lets go of it, grades, then takes another to write.
+- **Grades have a table of their own,** one row for each claim graded, so 25 are saved with one statement. The judge's cost goes on the run.
+- **Only finished evaluations are graded.** One cut short has claims the agent never reached, which would all be F.
 - **Not graded and F are different.** An undecided claim gets F and 0 without a call. A failed call, or a reply without probabilities, is not graded and stays out of the average.
 
 ### The rule
@@ -84,17 +99,20 @@ What happens at the edges:
 | The first evaluations are cut short by the limit | The round stops and the current version stays |
 | The limit is spent after the verdict | The verdict stands, and the round finishes with no new recipe |
 | The service restarts while the round is working | The round is marked stopped, and a verdict already given stands |
-| The service restarts while a proposal is waiting | The round is still waiting and can be approved |
+| The service restarts while a proposal is waiting | On Supabase the round is still waiting and can be approved |
+| The same without `DATABASE_URL`, where progress is only in memory | An approval finds nothing to resume, so the round is marked stopped, saying so |
 
 - **An approval names its proposal,** so an approval from an out of date page can't approve a newer one. The service takes the one-run lock first, then records the decision and the handler, answers, and resumes in the background. If the lock is taken, it refuses, says what is running, and nothing is recorded.
-- **Stopping works through the backend's refusals.** After a stop, the backend refuses to start a claim or record a model call for the round. The harness treats that refusal as the end of the claim rather than something for the model to read. Each claim agent can have one model call in hand, whose cost isn't recorded.
+- **Stopping works through the backend's refusals.** After a stop, the backend refuses to start a claim or record a model call for the round, with the status 410. `agent/api.py` raises that as `Stopped`, a refusal of its own. The harness lets it through as it does a busy provider, without releasing the claim, and the dispatcher counts the claim as not reached, so the run ends as stopped. Each claim agent can have one model call in hand, whose cost isn't recorded.
+- **The checks add no round trip to a model call.** `record_model_call` checks that the round is open in the same statement that saves the call. `start_claim` reads what the round has spent only for a round's copies.
 - **The spending limit can be passed slightly.** No claim starts once the limit is spent, but up to 25 may already be in hand and they finish. The credit limit on the OpenRouter key is the hard stop.
+- **An estimate uses the highest cost of any one claim on that model.** For three evaluations on Luna that is about $0.12 today, against about $0.09 spent.
 - **An estimate needs an earlier cost.** After a reseed no claim has one, so the first evaluation starts without an estimate, with the limit still applying to each claim.
 - **The improver's instructions** wrap the recipe and state goals. They list what our claim agent works from, which is more than the lab's sees: the manual, the customer's history and the search tools.
 
 ### The dashboard
 
-Phase 1 builds the shared parts: the page header, buttons, status badge, table styles, the confirmation dialog on the native `<dialog>`, and loading, empty and error states. Later pages then start with them, and phase 6 is a polish rather than a rebuild. The theme is a `data-theme` attribute on the page, set before the first paint. Polling keeps the last data on screen while it refreshes, so nothing jumps.
+Phase 1 builds the shared parts: the page header, buttons, status badge, table styles, the confirmation dialog on the native `<dialog>`, and loading, empty and error states. Later pages then start with them, and phase 6 is a polish rather than a rebuild. The theme is a `data-theme` attribute on the page, set before the first paint. Polling already keeps the last data on screen while it refreshes, and waits for each answer before it asks again.
 
 ### Where the lab and the brief differ
 
@@ -105,6 +123,7 @@ Phase 1 builds the shared parts: the page header, buttons, status badge, table s
 | Judge timeout | 60 seconds | 10 seconds, no retries |
 | A claim with no decision | the judge is asked | F, without asking |
 | Current version's scores | every run | whole-set evaluations that rounds ran |
+| Time compared by the rule | whole time per claim | the model's time per claim |
 
 ## The API changes
 
@@ -128,7 +147,9 @@ Phase 1 builds the shared parts: the page header, buttons, status badge, table s
 
 The agent's service gains `start_round` and `decide_proposal`. Its own writes stay open until Week 3, as the brief says.
 
-New tables: `configurations`, `recipes`, `settings`, `setting_changes`, `rounds` and `proposals`. New columns: `handlers.email`; `decisions.approval_limit`; `reason` and `reference` on the handlers' decisions; version, round and judge cost on runs; and grade, letter and the two checks on an evaluation's results.
+New tables: `configurations`, `recipes`, `settings`, `setting_changes`, `rounds`, `proposals` and `grades` (the grade, the letter and the two checks). New columns: `decisions.approval_limit`; `seconds` on model calls; `reason` and `reference` on the handlers' decisions; and version, round and judge cost on runs. `create_run`, `finish_run`, `start_claim` and `record_model_call` change as described above, and `get_instructions` goes.
+
+The new columns need a reseed, as starting the backend only adds missing tables. **So from phase 2 until the reseed in phase 6, `npm run dev` won't work on your Supabase data.** The commit before phase 2 still will.
 
 ## New dependencies
 
@@ -147,14 +168,14 @@ Both are named in the brief. `openrouter` is already there, and the chart and th
 
 ### Phase 1: handlers sign in
 
-`backend/auth.py`, the handlers' emails, the sign-in page, the signed-in handler in the header with a way to sign out, sign-off by the signed-in handler, and `can_approve_over_limit` set to `false` for Marcus Oyelaran and Priya Raman. The shared dashboard parts. The Auth stand-in for the end-to-end tests, written with `node:crypto`.
+`backend/auth.py`, the sign-in page, the signed-in handler in the header with a way to sign out, sign-off by the signed-in handler, and `can_approve_over_limit` set to `false` for Marcus Oyelaran and Priya Raman. The shared dashboard parts. The Auth stand-in for the end-to-end tests, written with `node:crypto`.
 
-- [ ] Backend tests: a valid token finds its handler. These get 401: no token, an expired one, a wrong audience, a key that isn't the project's, an `HS256` or unsigned token, and an email that isn't a handler's.
-- [ ] A test goes through every action a handler takes and finds each refused without a token. Later phases add their actions to its list.
-- [ ] Tests: Marcus's sign-off over the limit gets 403 with a reason and records nothing; Dana's records HND-01 and the time; a `handler_id` sent in the body has no effect.
-- [ ] `vitest`: a page shows the sign-in form without a session; a wrong password shows a message that says what to do; a 401 on an action returns to the sign-in page; Marcus sees why he can't sign off in place of the button.
-- [ ] End to end: every spec signs in through the stand-in, which answers the browser's cross-origin checks, and the sign-off spec shows Dana's name on the claim.
-- [ ] In the browser with real Supabase: Dana and Marcus each sign in, reload and stay signed in, and sign out. The built files contain neither `HANDLER_PASSWORD` nor its value.
+- [x] Backend tests: a valid token finds its handler. These get 401: no token, an expired one, a wrong audience, a key that isn't the project's, an `HS256` or unsigned token, and an email that isn't a handler's.
+- [x] A test goes through every action a handler takes and finds each refused without a token. Later phases add their actions to its list.
+- [x] Tests: Marcus's sign-off over the limit gets 403 with a reason and records nothing; Dana's records HND-01 and the time; a `handler_id` sent in the body has no effect. A sign-off still sends three statements in one transaction, and no database turn is held while a key is fetched.
+- [x] `vitest`: a page shows the sign-in form without a session; a wrong password shows a message that says what to do; a 401 on an action returns to the sign-in page; Marcus sees why he can't sign off in place of the button.
+- [x] End to end: every spec signs in through the stand-in, which answers the browser's cross-origin checks, and the sign-off spec shows Dana's name on the claim.
+- [x] In the browser with real Supabase: Dana and Marcus each sign in, reload and stay signed in, and sign out. The built files contain neither `HANDLER_PASSWORD` nor its value.
 - [ ] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 2: the configuration in versions, and Settings
@@ -162,10 +183,10 @@ Both are named in the brief. `openrouter` is already there, and the chart and th
 The tables and seeding for versions, recipes and settings; `data/improvement.json`, `data/models.json` and `backend/instructions/recipe.md` with the lab's first recipe; claim agents built from their run's version; the Configuration page in place of Instructions; the Settings page with the appearance.
 
 - [ ] After seeding, version 1 has the text of `claim.md`, `openai/gpt-6-luna` and `low`, and recipe 1 matches the lab's `RECIPE`.
-- [ ] Tests: a dispatch and an evaluation each record the current version; with a second version kept, the stub model receives that version's instructions and the run records its model; a run on an older version still uses that one.
+- [ ] Tests: a dispatch and an evaluation each record the current version; with a second version kept, the stub model receives that version's instructions and the run records its model; a run on an older version still uses that one, and both share one pool of connections.
 - [ ] Tests: `get_configuration` returns exactly its four fields, and `test_the_agent_cant_read_the_scoreboard` still passes, extended to the new operations.
 - [ ] A test of the diff: one line added and one removed come back as such, and a version based on version 1 is compared with version 1 when version 2 was rolled back.
-- [ ] Tests: raising the limit from $1,000 to $2,000 leaves a $1,500 approval already recorded waiting, and the next $1,500 approval is paid without a sign-off.
+- [ ] Tests: raising the limit from $1,000 to $2,000 leaves a $1,500 approval already recorded waiting, and the next $1,500 approval is paid without a sign-off. The counts in `test_round_trips.py` don't change. `test_the_limit_comes_from_the_company_settings` sets the limit in the settings instead of the company file, and still checks that the limit is followed.
 - [ ] Tests: a change records the handler, the time, and the old and new values; Marcus gets 403; an accuracy floor of 1.2, a negative noise and 0 or 26 agents at once get 422.
 - [ ] With `MODEL_NAME` set, a test finds it the only model allowed, at `default` and a price of 0.
 - [ ] End to end: change the spending limit through the confirmation dialog and see it after a reload; switch the theme, reload, and it stays.
@@ -179,7 +200,7 @@ The tables and seeding for versions, recipes and settings; `data/improvement.jso
 - [ ] Tests: probabilities of 0.4 for C, 0.35 for B and 0.25 for A give the letter C with a score of 1.85, which rounding would call B.
 - [ ] Tests: an undecided claim gets F and 0 and the judge isn't called; a claim whose call fails shows as not graded, and the average of 3, 1 and one not graded is 2.
 - [ ] A test with 25 claims and a judge that never answers finishes within 20 seconds with every claim not graded. The deadline is shortened in the test and asserted as a constant.
-- [ ] A test finds the judge called with `server_url` from the environment, a 10 second timeout and `retries=None`, and no database connection checked out during the calls.
+- [ ] A test finds the judge called with `server_url` from the environment, a 10 second timeout and `retries=None`, and no database connection or turn held during the calls.
 - [ ] Tests: the judge's cost is recorded apart from the claim agent's; with `MODEL_NAME` set the judge isn't called; `get_claim` on a copy holds no reason, reference or grade.
 - [ ] The judge's own check from the lab, once, live, for a fraction of a cent: the handler's reason on CLM-1001 gets a B or an A, and another claim's reason gets an F.
 - [ ] End to end: an evaluation played through the API with the judge's stand-in shows its average grade, a letter, both checks and a claim not graded.
@@ -189,14 +210,14 @@ The tables and seeding for versions, recipes and settings; `data/improvement.jso
 
 `backend/verdict.py`, the rounds and proposals in the backend, `agent/improver.py`, `agent/improver_api.py` and the service's part. No page yet: the tests drive rounds through the API.
 
-- [ ] Tests of the rule, with measures worked out by hand: kept on accuracy alone; kept on cost, 0.0010 to 0.0008; rolled back on a missed floor, on time 25% and a little more worse, and on nothing beyond the noise; accuracy 0.7 to 0.8 isn't an improvement; no grade is rolled back.
+- [ ] Tests of the rule, with measures worked out by hand: kept on accuracy alone; kept on cost, 0.0010 to 0.0008; rolled back on a missed floor, on the model's time 25% and a little more worse, and on nothing beyond the noise; accuracy 0.7 to 0.8 isn't an improvement; no grade is rolled back.
 - [ ] A test finds a version's scores leave out evaluations from the Scoreboard, `tiny` ones, stopped ones and ones not graded.
 - [ ] A test searches the whole of `read_results` for every held-out claim id, reason and reference and finds none, and finds the held-out scores. It has the wrong claims and the five right ones with the lowest grades, each with the two checks.
 - [ ] A full round on the stub: three first evaluations, a proposal that changes nothing while it waits, a rejection whose reason the improver receives, a second proposal approved, three evaluations, a verdict, and a recipe approved. The round's record has every field the brief lists.
 - [ ] Tests: a proposal outside the models allowed returns to the improver with no pause and no proposal recorded; an approval during a dispatch gets 409 naming the dispatch, with nothing recorded, and works afterwards; an approval of an earlier proposal gets 409.
 - [ ] Tests: evaluations that would go over the limit are refused and the version is rolled back; an evaluation cut short shows as stopped and starts no more claims; the estimate for a model with no runs uses the larger price ratio.
-- [ ] Tests: a round stopped before its verdict leaves the current version; one stopped after keeps it; nothing is recorded for a stopped round; a second round is refused while one is open; settings changed during a round don't affect it.
-- [ ] Tests: a new service on the same checkpointer resumes a waiting round, and marks a working one stopped.
+- [ ] Tests: a round stopped before its verdict leaves the current version; one stopped after keeps it; nothing is recorded for a stopped round, and its dispatcher ends, with each claim refused once and none released; a second round is refused while one is open; settings changed during a round don't affect it.
+- [ ] Tests: a new service on the same checkpointer resumes a waiting round, and marks a working one stopped. On a new, empty checkpointer, an approval marks the round stopped.
 - [ ] Tests: the cap on model calls holds across two approvals, a call's cost is counted once across a pause, and each row of the table of edges above has a test.
 - [ ] A test finds the improver has only its four tools, and that no operation in its client changes a setting, the models allowed, the sets or the judge.
 - [ ] With the Langfuse keys set, a test finds the improver's config has the round's session, and its evaluations' claims are tagged with the round and the run.
@@ -220,7 +241,7 @@ Bring the Queue, claim and Scoreboard pages up to the standard of the new ones, 
 - [ ] With your go-ahead, one `npm run seed` on Supabase. The Supabase MCP server shows 25 claims, version 1, recipe 1 and no rounds.
 - [ ] Signed in as Dana, two rounds from the Improvement page on the default model. I reject the first proposal with a reason, approve the next one, and approve the rest. Each stage shows as it happens, and afterwards the rounds show the scores before and after, the verdict and the cost.
 - [ ] The Configuration page shows the versions and their diffs. Through Langfuse's API, each round's improver traces are in one session.
-- [ ] I report how far version 1's two held-out runs differed on each measure, beside the noise and tolerance.
+- [ ] I report how far version 1's two held-out runs differed on each measure, with the whole time per claim as well as the model's, beside the noise and tolerance.
 - [ ] A dispatch at N=25 on the current version. Marcus can't sign off a waiting payout or change a setting, on the page or through the API. Dana signs off the same payout and it is paid.
 - [ ] Screenshots of every page in light and dark mode, reviewed once by a fresh subagent against `docs/BRAND.md` and point 8 of the brief, and what it finds is fixed.
 - [ ] I report what the live checks spent, against the brief's $1.
@@ -229,8 +250,9 @@ Bring the Queue, claim and Scoreboard pages up to the standard of the new ones, 
 
 ## Risks
 
-- **$0.50 may not cover the first round.** It runs six evaluations, 150 claims, so it needs a claim to cost under about $0.0033. Your lab run cost $0.0003 to $0.0006 a claim, but the product's agent makes more model calls, and this repo has no figure for it on Luna yet. The swarm's live runs will give one. If it's too high, I'll tell you before the rounds rather than change the limit.
-- **The live checks come to about 250 claims:** 150 in round 1, 75 in round 2 and 25 in the dispatch. Staying under $1 needs a claim to cost under about $0.004, before the improver and the judge.
+- **The cost should be fine.** At $0.0012 a claim, round 1's six evaluations come to about $0.18 and round 2's three to about $0.09. With the dispatch, the live checks are about 250 claims and $0.30, before the improver and the judge, against the brief's $1. A dearer model in a proposal would cost more, and the estimate refuses it if it doesn't fit.
+- **Each round is slow.** An evaluation at N=25 took 160 seconds, so the three after an approval take about 8 minutes, and round 1 about 16 in all. The page shows which one it's on. No dispatch can start during that time.
+- **Accuracy may have little room to improve.** Version 1 scored 88% and 84% on the evaluation set. If it averages 86% on the held-out set, a gain of more than the 0.1 noise means at least 49 of 50 right over two runs. Most versions would then be kept for a better grade, or a lower cost or time. The whole held-out set hasn't been run yet, so I'd keep the lab's 0.1 until version 1's two runs show how much accuracy moves. It can then be changed on the Settings page.
 - **25 claims is a small set.** One claim moves accuracy by 4 points. In your lab run version 2's two held-out runs scored 0.84 and 0.92, so a lucky version can still be kept. The brief accepts this, and the report on version 1's two runs will show how much it matters.
 - **Reading needs no sign-in at the API.** The brief asks for a check on every action and leaves the agent's calls open until Week 3. Until then anyone who can reach port 8000 can read claims and the handlers' decisions, and the service's writes, including a recorded approval, are open too. That's fine on your machine and not on the internet.
 - **The Decisions endpoint is in alpha** and may change. Only `backend/judge.py` would need to.

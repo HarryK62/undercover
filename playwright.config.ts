@@ -3,6 +3,7 @@ import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT, AGENT_PORT } from "./e2e/agent";
+import { AUTH, AUTH_PORT, PASSWORD } from "./e2e/auth";
 
 // The tests run against their own backend and dashboard, on their own ports,
 // so a running `npm run dev` and its database are never touched.
@@ -27,16 +28,29 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: `node e2e/auth-stand-in.ts ${String(AUTH_PORT)} ${PASSWORD}`,
+      url: `${AUTH}/health`,
+      reuseExistingServer: false,
+    },
+    {
       command: "uv run -m uvicorn backend.main:app --port 8001",
       url: "http://127.0.0.1:8001/api/health",
       reuseExistingServer: false,
-      env: { UNDERCOVER_DB: database, UNDERCOVER_AGENT: AGENT },
+      env: {
+        UNDERCOVER_DB: database,
+        UNDERCOVER_AGENT: AGENT,
+        VITE_SUPABASE_URL: AUTH,
+      },
     },
     {
       command: "npx vite dashboard --port 5174 --strictPort",
       url: "http://localhost:5174",
       reuseExistingServer: false,
-      env: { UNDERCOVER_API: "http://127.0.0.1:8001" },
+      env: {
+        UNDERCOVER_API: "http://127.0.0.1:8001",
+        VITE_SUPABASE_URL: AUTH,
+        VITE_SUPABASE_PUBLISHABLE_KEY: "a-publishable-key",
+      },
     },
   ],
 });

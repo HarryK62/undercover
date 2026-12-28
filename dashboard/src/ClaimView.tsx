@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Claim, ClaimHistory, Policy, Step } from "./api";
 import { decisionLabels, label, money, when } from "./format";
+import { PageHeader, Pending } from "./Page";
 import { SignOff } from "./SignOff";
 import { StatusBadge } from "./StatusBadge";
 import { Steps } from "./Steps";
@@ -13,10 +14,6 @@ export const PAYING_POLL_MS = 500;
 function pollEvery(finished: boolean, paying: boolean): number | null {
   if (finished) return null;
   return paying ? PAYING_POLL_MS : CLAIM_POLL_MS;
-}
-
-function Loading({ error }: Readonly<{ error: string | null }>) {
-  return <p className={error ? "error" : "muted"}>{error ?? "Loading…"}</p>;
 }
 
 /** The sign-off an approval is waiting for, if it is waiting for one. */
@@ -38,7 +35,7 @@ function SignOffPanel({
   const payout = money(decision.payout);
   return (
     <SignOff
-      claimId={claim.claim_id}
+      claim={claim}
       message={
         held
           ? `The payout of ${payout} is over the approval limit. It is paid when a handler signs off.`
@@ -107,7 +104,7 @@ function PolicyPanel({ policyId }: Readonly<{ policyId: string }>) {
     `/api/policies/${policyId}`,
     null,
   );
-  if (policy === null) return <Loading error={error} />;
+  if (policy === null) return <Pending error={error} />;
   return (
     <dl>
       <dt>Policy</dt>
@@ -138,7 +135,7 @@ function HistoryPanel({ customerId }: Readonly<{ customerId: string }>) {
     `/api/customers/${customerId}/history`,
     null,
   );
-  if (history === null) return <Loading error={error} />;
+  if (history === null) return <Pending error={error} />;
   if (history.previous_claims.length === 0) {
     return <p className="muted">No earlier claims.</p>;
   }
@@ -218,25 +215,26 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
   const nowPaying = claim?.sign_off != null && claim.payment === null;
   if (nowPaying !== paying) setPaying(nowPaying);
 
-  if (claim === null) return <Loading error={error} />;
+  if (claim === null) return <Pending error={error} />;
 
   return (
     <section>
-      <p>
-        {claim.evaluation_id === null ? (
-          <a href="#/">Back to the queue</a>
-        ) : (
-          <a href={`#/evaluations/${String(claim.evaluation_id)}`}>
-            Back to evaluation {claim.evaluation_id}
-          </a>
-        )}
-      </p>
-      <div className="title-row">
-        <h1>
-          <span className="mono">{claim.claim_id}</span> {claim.summary}
-        </h1>
-        <StatusBadge status={claim.status} />
-      </div>
+      <PageHeader
+        title={
+          <>
+            <span className="mono">{claim.claim_id}</span> {claim.summary}
+          </>
+        }
+        aside={<StatusBadge status={claim.status} />}
+        back={
+          claim.evaluation_id === null
+            ? { href: "#/", label: "the queue" }
+            : {
+                href: `#/evaluations/${String(claim.evaluation_id)}`,
+                label: `evaluation ${String(claim.evaluation_id)}`,
+              }
+        }
+      />
       <div className="columns">
         <div className="column">
           <ClaimDetails claim={claim} />
@@ -249,7 +247,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           <div className="panel">
             <h2>What the agent read</h2>
             {steps === null ? (
-              <p className="muted">Loading…</p>
+              <Pending error={null} />
             ) : (
               <ReadPanel steps={steps} />
             )}
@@ -257,7 +255,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           <div className="panel">
             <h2>What the agent did</h2>
             {steps === null ? (
-              <p className="muted">Loading…</p>
+              <Pending error={null} />
             ) : (
               <Steps steps={steps} />
             )}

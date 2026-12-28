@@ -13,6 +13,7 @@ import {
   statusLabels,
   when,
 } from "./format";
+import { PageHeader, Pending } from "./Page";
 import { SCOREBOARD_POLL_MS } from "./Scoreboard";
 import { useResource } from "./useResource";
 
@@ -104,21 +105,20 @@ export function EvaluationView({ runId }: Readonly<{ runId: string }>) {
     SCOREBOARD_POLL_MS,
   );
   if (evaluation === null) {
-    return <p className={error ? "error" : "muted"}>{error ?? "Loading…"}</p>;
+    return <Pending error={error} />;
   }
   const { claims, scores } = evaluation;
   const misses = claims.filter((c) => c.right === false).length;
   return (
     <section>
-      <p>
-        <a href="#/scoreboard">Back to the scoreboard</a>
-      </p>
-      <h1>Evaluation {evaluation.run_id}</h1>
-      <p className="muted">
+      <PageHeader
+        title={`Evaluation ${String(evaluation.run_id)}`}
+        back={{ href: "#/scoreboard", label: "the scoreboard" }}
+      >
         {runLabels[evaluation.status]}. {setName(evaluation)},{" "}
         {claimsAtOnce(evaluation.agents)}, {modelName(evaluation)}. Started{" "}
         {when(evaluation.started_at)}.
-      </p>
+      </PageHeader>
       {scores && <Measures scores={scores} time={runTime(evaluation)} />}
       <div className="panel">
         <h2>

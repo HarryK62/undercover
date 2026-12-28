@@ -4,8 +4,9 @@ a round trip, and the claim agents read the documents and policies all the time.
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
+from fastapi import Depends, Request
 from sqlalchemy import Connection, Table, select
 
 from backend import db
@@ -39,3 +40,10 @@ def load(database: Connection) -> Records:
         handlers=parsed(db.handlers),
         documents=bodies(db.documents),
     )
+
+
+async def known_records(request: Request) -> Records:
+    return request.app.state.records
+
+
+Known = Annotated[Records, Depends(known_records)]

@@ -1,6 +1,7 @@
 import pytest
 
 from backend import agent_service, db, main
+from backend.tests.tokens import DANA, MARCUS
 
 # The real one: the tests' fixture replaces it.
 resume_claim = agent_service.resume_claim
@@ -69,20 +70,18 @@ def test_approve_over_limit_waits_for_sign_off(client, told):
     assert "sign-off" in refused.json()["detail"]
     assert client.get(f"/api/claims/{claim_id}").json()["payment"] is None
 
-    claim = client.post(
-        f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-02"}
-    ).json()
+    claim = client.post(f"/api/claims/{claim_id}/sign-off", headers=DANA).json()
     assert claim["status"] == "in_progress"
     assert claim["payment"] is None
     assert claim["needs_sign_off"] is False
-    assert claim["sign_off"]["handler_id"] == "HND-02"
+    assert claim["sign_off"]["handler_id"] == "HND-01"
     assert told == [claim_id]
 
     paid = pay(client, claim_id, 1250).json()
     assert paid["status"] == "decided"
     assert paid["payment"] == {
         "amount": 1250.0,
-        "signed_off_by": "HND-02",
+        "signed_off_by": "HND-01",
         "signed_off_at": claim["sign_off"]["signed_off_at"],
         "paid_at": paid["payment"]["paid_at"],
     }
@@ -98,7 +97,7 @@ def test_the_sign_off_is_saved_before_the_agent_is_told(client, told, monkeypatc
             seen.append(main.build_claim(database, claim_id).sign_off)
 
     monkeypatch.setattr(agent_service, "resume_claim", look)
-    client.post(f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-01"})
+    client.post(f"/api/claims/{claim_id}/sign-off", headers=DANA)
     assert seen[0] is not None
     assert seen[0].handler_id == "HND-01"
 
@@ -107,8 +106,8 @@ def test_a_second_sign_off_is_refused(client):
     claim_id = started(client)
     decide(client, claim_id, "approve", 1250)
     path = f"/api/claims/{claim_id}/sign-off"
-    assert client.post(path, json={"handler_id": "HND-01"}).status_code == 200
-    assert client.post(path, json={"handler_id": "HND-02"}).status_code == 409
+    assert client.post(path, headers=DANA).status_code == 200
+    assert client.post(path, headers=MARCUS).status_code == 409
 
 
 def test_the_agent_is_told_at_its_address(monkeypatch):
@@ -242,31 +241,28 @@ def test_start_again_while_in_progress(client):
     started(client)
 
 
-def test_sign_off_by_unknown_handler(client):
-    claim_id = started(client)
-    decide(client, claim_id, "approve", 2000)
-    response = client.post(
-        f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-99"}
-    )
-    assert response.status_code == 404
-
-
 def test_sign_off_a_claim_not_waiting(client):
-    response = client.post(
-        "/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-01"}
-    )
+    response = client.post("/api/claims/CLM-1001/sign-off", headers=DANA)
     assert response.status_code == 409
 
 
-def test_sign_off_needs_authority(client, monkeypatch):
+def test_a_sign_off_over_the_limit_needs_authority(client, told):
     claim_id = started(client)
-    decide(client, claim_id, "approve", 2000)
-    handler = main.app.state.records.handlers["HND-03"]
-    monkeypatch.setitem(handler, "can_approve_over_limit", False)
-    response = client.post(
-        f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-03"}
+    held = decide(client, claim_id, "approve", 2000).json()
+    path = f"/api/claims/{claim_id}/sign-off"
+    # The handler comes from the sign-in, whatever the body says.
+    refused = client.post(path, headers=MARCUS, json={"handler_id": "HND-01"})
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == (
+        "Marcus Oyelaran can't sign off payouts over the limit"
     )
-    assert response.status_code == 403
+    assert client.get(f"/api/claims/{claim_id}").json() == held
+    assert told == []
+
+    signed = client.post(path, headers=DANA, json={"handler_id": "HND-02"}).json()
+    assert signed["sign_off"]["handler_id"] == "HND-01"
+    assert signed["sign_off"]["signed_off_at"]
+    assert told == [claim_id]
 
 
 def test_steps_in_order(client):

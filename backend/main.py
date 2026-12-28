@@ -20,6 +20,7 @@ from sqlalchemy import Connection, RowMapping, Table, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from backend import agent_service, db, records, runs
+from backend.auth import SignedIn
 from backend.models import (
     Claim,
     ClaimHistory,
@@ -47,7 +48,6 @@ from backend.models import (
     SectionHeading,
     SectionMatch,
     SignOff,
-    SignOffIn,
     Status,
     Step,
     StepIn,
@@ -57,7 +57,7 @@ from backend.models import (
     WorkPeriod,
 )
 from backend.payout import Rules, calculate
-from backend.records import Records
+from backend.records import Known, Records
 
 # A claim that fails this many times is left for a handler.
 MAX_ATTEMPTS = 2
@@ -115,11 +115,6 @@ def get_autocommit_db(_: Turn) -> Iterator[Connection]:
         yield database.execution_options(isolation_level="AUTOCOMMIT")
 
 
-async def known_records(request: Request) -> Records:
-    return request.app.state.records
-
-
-Known = Annotated[Records, Depends(known_records)]
 Db = Annotated[Connection, Depends(get_db)]
 # For operations that only read.
 Read = Annotated[Connection, Depends(get_autocommit_db)]
@@ -446,6 +441,12 @@ def list_handlers(known: Known) -> list[Handler]:
     return [Handler.model_validate(handler) for handler in known.handlers.values()]
 
 
+@app.get("/api/me", operation_id="get_me")
+def get_me(handler: SignedIn) -> Handler:
+    """Get the handler who is signed in, and whether they can approve over the limit."""
+    return handler
+
+
 @app.get("/api/instructions", operation_id="get_instructions")
 def get_instructions() -> Text:
     """Get the claim agent's instructions."""
@@ -611,11 +612,7 @@ def pay_claim(claim_id: str, payment: PaymentIn, database: Db) -> Claim:
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
 def sign_off(
-    claim_id: str,
-    body: SignOffIn,
-    database: Db,
-    known: Known,
-    tasks: BackgroundTasks,
+    claim_id: str, handler: SignedIn, database: Db, tasks: BackgroundTasks
 ) -> Claim:
     """Sign off an approved payout waiting for a handler; the agent then pays it."""
     record = read_claim(database, claim_id)
@@ -625,9 +622,6 @@ def sign_off(
             f"Claim {claim_id} is a copy made for an evaluation, "
             "so nobody can sign it off"
         )
-    handler = known.handlers.get(body.handler_id)
-    if handler is None:
-        raise not_found(f"Handler {body.handler_id}")
     if (
         status not in {"awaiting_signoff", "needs_handler"}
         or decision is None
@@ -636,12 +630,12 @@ def sign_off(
         or record.sign_off
     ):
         raise conflict(f"Claim {claim_id} is {status}, not waiting for sign-off")
-    if decision.payout > record.limit and not handler["can_approve_over_limit"]:
+    if decision.payout > record.limit and not handler.can_approve_over_limit:
         raise HTTPException(
             HTTPStatus.FORBIDDEN,
-            f"{handler['name']} can't sign off payouts over the limit",
+            f"{handler.name} can't sign off payouts over the limit",
         )
-    signed = SignOff(handler_id=body.handler_id, signed_off_at=db.now())
+    signed = SignOff(handler_id=handler.handler_id, signed_off_at=db.now())
     database.execute(insert(db.sign_offs).values(claim_id=claim_id, **dict(signed)))
     # In progress until the agent has paid it.
     set_status(database, claim_id, "in_progress")
@@ -682,7 +676,7 @@ def stop_open_runs(database: Autocommit) -> Stopped:
 @app.post(
     "/api/dispatches", operation_id="start_dispatch", status_code=HTTPStatus.ACCEPTED
 )
-def start_dispatch(body: DispatchIn) -> DispatchIn:
+def start_dispatch(body: DispatchIn, _: SignedIn) -> DispatchIn:
     """Start a dispatch of the queue, with up to N claim agents at once."""
     agent_service.start("/dispatches", body.model_dump())
     return body
@@ -697,7 +691,7 @@ def get_latest_dispatch(database: Read) -> Dispatch | None:
 @app.post(
     "/api/evaluations", operation_id="start_evaluation", status_code=HTTPStatus.ACCEPTED
 )
-def start_evaluation(body: EvaluationIn) -> EvaluationIn:
+def start_evaluation(body: EvaluationIn, _: SignedIn) -> EvaluationIn:
     """Start an evaluation of a labelled set, with up to N claim agents at once."""
     agent_service.start("/evaluations", body.model_dump())
     return body

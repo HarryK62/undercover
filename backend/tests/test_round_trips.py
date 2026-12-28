@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import event
 
 from backend import db
+from backend.tests.tokens import DANA
 
 
 @dataclass
@@ -58,9 +59,7 @@ def approve(client, payout, claim_id="CLM-1003"):
 
 
 def sign_off(client, claim_id="CLM-1003"):
-    return client.post(
-        f"/api/claims/{claim_id}/sign-off", json={"handler_id": "HND-01"}
-    )
+    return client.post(f"/api/claims/{claim_id}/sign-off", headers=DANA)
 
 
 def test_a_claim_is_read_in_one_statement_without_a_transaction(client, sent):

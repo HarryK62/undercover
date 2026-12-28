@@ -12,6 +12,7 @@ import {
   setName,
   when,
 } from "./format";
+import { Empty, PageHeader, Pending } from "./Page";
 import { StartRun } from "./StartRun";
 import { useResource } from "./useResource";
 
@@ -94,16 +95,15 @@ export function Scoreboard() {
   } = useResource<EvaluationSummary[]>("/api/evaluations", SCOREBOARD_POLL_MS);
 
   if (evaluations === null) {
-    return <p className={error ? "error" : "muted"}>{error ?? "Loading…"}</p>;
+    return <Pending error={error} />;
   }
 
   return (
     <section>
-      <h1>Scoreboard</h1>
-      <p className="muted">
+      <PageHeader title="Scoreboard">
         How often the agent agrees with our handlers. An evaluation works copies
         of the claims, so the queue stays as it is.
-      </p>
+      </PageHeader>
       <div className="panel">
         <StartEvaluation
           key={evaluations[0]?.run_id}
@@ -113,7 +113,7 @@ export function Scoreboard() {
       </div>
       <div className="panel">
         {evaluations.length === 0 ? (
-          <p className="muted">There are no evaluations yet.</p>
+          <Empty>There are no evaluations yet.</Empty>
         ) : (
           <table>
             <thead>
