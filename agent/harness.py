@@ -1,4 +1,4 @@
-"""The harness: a queue agent works the run, and a claim graph works each claim.
+"""The harness: a claim graph works each claim, on a thread of its own.
 
 The claim graph is LangGraph by hand, in the shape of the Week 2 Day 3 lab. Its
 state is saved after every step, so a claim stopped partway carries on from where
@@ -9,22 +9,17 @@ import contextvars
 import json
 import logging
 import os
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from typing import Annotated, Any, TypedDict
 
 import httpx
-from langchain.agents import create_agent
-from langchain.agents.middleware import (
-    AgentMiddleware,
-    InputAgentState,
-    ModelCallLimitMiddleware,
-    ModelRetryMiddleware,
-    ToolCallRequest,
-    ToolErrorMiddleware,
-    ToolRetryMiddleware,
-)
+from langchain.agents.middleware import InputAgentState
+from langchain_core.exceptions import ModelRateLimitError, ModelTimeoutError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
@@ -50,14 +45,11 @@ from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
 
 from agent import api
-from agent.tools import CLAIM_TOOLS, QUEUE_TOOLS, ClaimContext, RunContext
+from agent.tools import CLAIM_TOOLS, ClaimContext
 
 log = logging.getLogger(__name__)
 
-# Each middleware has its own state type, so a list of them is typed loosely.
-Middleware = AgentMiddleware[Any, Any, Any]
 ClaimGraph = CompiledStateGraph[Any, ClaimContext, Any, Any]
-QueueAgent = CompiledStateGraph[Any, RunContext, Any, Any]
 Saver = BaseCheckpointSaver[Any]
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -69,9 +61,6 @@ RETRIES = 2
 RETRY_DELAY = 2.0
 # A claim takes about ten model calls; past this the agent is going round in circles.
 CLAIM_MODEL_CALLS = 30
-QUEUE_MODEL_CALLS = 400
-# How often the queue agent is sent back to work missed claims before it may stop.
-MAX_NUDGES = 3
 # Our tables and the checkpoints live in their own schema, through at most this
 # many connections from each process.
 SCHEMA = "undercover"
@@ -86,7 +75,9 @@ STEP_LENGTH: dict[api.StepKind, int] = {
     "payment": 200,
 }
 NO_DECISION = "The agent finished without completing the claim"
-NO_SUMMARY = "The run stopped before the agent wrote a summary."
+# The provider is busy or slow: the claim isn't at fault, so it is left in progress
+# for the dispatcher to carry on with after a wait.
+BUSY = (ModelRateLimitError, ModelTimeoutError)
 
 
 class TooManyModelCalls(Exception):
@@ -108,16 +99,60 @@ class ClaimState(TypedDict):
     payout: float
 
 
-def model() -> ChatOpenAI:
-    """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
+@dataclass(frozen=True)
+class Outcome:
+    """How an attempt at a claim ended, and where the claim now stands."""
+
+    line: str
+    status: str
+
+
+class ClaimsInHand:
+    """The claims this process is working, so that a dispatch and a resume after a
+    sign-off never work the same claim at once."""
+
+    def __init__(self) -> None:
+        self.claims: set[str] = set()
+        self.changed = threading.Condition()
+
+    @contextmanager
+    def hold(self, claim_id: str, *, wait: bool) -> Iterator[bool]:
+        """Hold a claim, waiting for it if asked to, and say whether we have it."""
+        with self.changed:
+            if wait:
+                self.changed.wait_for(lambda: claim_id not in self.claims)
+            held = claim_id not in self.claims
+            self.claims.add(claim_id)
+        try:
+            yield held
+        finally:
+            if held:
+                with self.changed:
+                    self.claims.remove(claim_id)
+                    self.changed.notify_all()
+
+
+in_hand = ClaimsInHand()
+
+
+def model_settings() -> dict[str, str]:
+    """The model in MODEL_NAME, with no reasoning effort set, or GPT-6 Luna at low."""
     name = os.getenv("MODEL_NAME")
+    if name:
+        return {"model": name, "reasoning_effort": "none"}
+    return {"model": DEFAULT_MODEL, "reasoning_effort": "low"}
+
+
+def model() -> ChatOpenAI:
+    """Return the claim agent's model, on OpenRouter."""
+    settings = model_settings()
     return ChatOpenAI(
-        model=name or DEFAULT_MODEL,
+        model=settings["model"],
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
-        reasoning_effort=None if name else "low",
+        reasoning_effort=None if os.getenv("MODEL_NAME") else "low",
         timeout=MODEL_TIMEOUT,
-        # The graph's retry policy retries, so the client doesn't retry as well.
+        # The graph and the dispatcher retry, so the client doesn't retry as well.
         max_retries=0,
     )
 
@@ -139,19 +174,21 @@ def postgres_pool(url: str) -> ConnectionPool:
     )
 
 
-def checkpointer() -> Saver:
-    """Return the Postgres checkpointer when DATABASE_URL is set, ready to use, or
-    one in memory that doesn't outlast the process."""
+def savers() -> Callable[[], Saver]:
+    """Return a function that gives each claim run its checkpointer: on Postgres
+    when DATABASE_URL is set, otherwise one in memory that doesn't outlast the
+    process. A PostgresSaver holds a lock around every read and write, so each run
+    has a saver of its own, on one small pool, and they don't take turns."""
     url = os.getenv("DATABASE_URL")
     if not url:
-        return InMemorySaver()
+        memory = InMemorySaver()
+        return lambda: memory
     pool = postgres_pool(url)
     pool.open()
     with pool.connection() as connection:
         connection.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
-    saver = PostgresSaver(pool)  # pyright: ignore[reportArgumentType]
-    saver.setup()
-    return saver
+    PostgresSaver(pool).setup()  # pyright: ignore[reportArgumentType]
+    return lambda: PostgresSaver(pool)  # pyright: ignore[reportArgumentType]
 
 
 def shorten(kind: api.StepKind, text: str) -> str:
@@ -183,8 +220,10 @@ def retry(retry_on: type[Exception] | Callable[[Exception], bool]) -> RetryPolic
 
 
 def model_failed(error: Exception) -> bool:
-    """A failed model call is retried, but not our own reasons to stop."""
-    return not isinstance(error, TooManyModelCalls | NoDecision | api.Refused)
+    """A failed model call is retried, but not our own reasons to stop, nor a busy
+    provider, which the dispatcher waits for."""
+    ours = (TooManyModelCalls, NoDecision, api.Refused)
+    return not isinstance(error, ours + BUSY)
 
 
 def ask(text: str) -> InputAgentState:
@@ -192,14 +231,15 @@ def ask(text: str) -> InputAgentState:
     return {"messages": [HumanMessage(text)]}
 
 
-def traced(claim_id: str, session: str) -> RunnableConfig:
+def traced(claim_id: str, session: str, run_id: int | None) -> RunnableConfig:
     """Trace a claim's work in Langfuse, in one session, when Langfuse is set up."""
     if not os.getenv("LANGFUSE_PUBLIC_KEY"):
         return {}
+    tags = [claim_id] if run_id is None else [claim_id, f"run-{run_id}"]
     return {
         "callbacks": [CallbackHandler()],
         "run_name": claim_id,
-        "metadata": {"langfuse_session_id": session, "langfuse_tags": [claim_id]},
+        "metadata": {"langfuse_session_id": session, "langfuse_tags": tags},
     }
 
 
@@ -229,7 +269,7 @@ class ClaimNodes:
 
     def __init__(self, llm: BaseChatModel) -> None:
         self.model_with_tools = llm.bind_tools(CLAIM_TOOLS)
-        self.system_message = SystemMessage(api.get_instructions("claim"))
+        self.system_message = SystemMessage(api.get_instructions())
         self.tool_node = ToolNode(CLAIM_TOOLS, handle_tool_errors=refusal)
 
     def agent(
@@ -308,8 +348,11 @@ def after_agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
     return settle(api.get_claim(runtime.context.claim_id))
 
 
-def claim_graph(llm: BaseChatModel, saver: Saver) -> ClaimGraph:
-    """Build the claim graph, which works one claim on its own thread."""
+def claim_graphs(
+    llm: BaseChatModel, new_saver: Callable[[], Saver]
+) -> Callable[[], ClaimGraph]:
+    """Build the claim graph once, and return a function that compiles it for one
+    claim run, with a checkpointer of its own."""
     nodes = ClaimNodes(llm)
     builder = StateGraph(ClaimState, context_schema=ClaimContext)
     builder.add_node("agent", nodes.agent, retry_policy=retry(model_failed))
@@ -324,7 +367,12 @@ def claim_graph(llm: BaseChatModel, saver: Saver) -> ClaimGraph:
     builder.add_edge("tools", "agent")
     builder.add_edge("sign_off", "pay")
     builder.add_edge("pay", END)
-    return builder.compile(checkpointer=saver)
+    return lambda: builder.compile(checkpointer=new_saver())
+
+
+def claim_graph(llm: BaseChatModel, saver: Saver) -> ClaimGraph:
+    """Build the claim graph for one claim run."""
+    return claim_graphs(llm, lambda: saver)()
 
 
 def describe(error: Exception) -> str:
@@ -339,9 +387,12 @@ def outcome(claim: dict[str, Any]) -> str:
     return f"{claim_id}: {decision['decision']} ${decision['payout']:,.2f} ({status})"
 
 
-def thread(claim_id: str, thread_id: str) -> RunnableConfig:
+def thread(claim_id: str, thread_id: str, run_id: int | None) -> RunnableConfig:
     """The config for a claim's thread, traced in a session named after it."""
-    return {**traced(claim_id, thread_id), "configurable": {"thread_id": thread_id}}
+    return {
+        **traced(claim_id, thread_id, run_id),
+        "configurable": {"thread_id": thread_id},
+    }
 
 
 def run_thread(
@@ -354,12 +405,12 @@ def run_thread(
     left for a handler and then signed off, runs on a thread of its own."""
     claim_id = claim["claim_id"]
     thread_id = claim["thread_id"] or f"{claim_id}-{claim['attempts']}-sign-off"
-    # In a fresh context the graph starts its own run even when the queue agent's
-    # tool calls it, as Langfuse gives a trace its session only at the root.
+    # In a fresh context the graph starts its own run even inside the dispatcher's,
+    # as Langfuse gives a trace its session only at the root.
     contextvars.Context().run(
         graph.invoke,
         start,
-        thread(claim_id, thread_id),
+        thread(claim_id, thread_id, run_id),
         context=ClaimContext(claim_id, run_id),
         durability="sync",
     )
@@ -389,9 +440,9 @@ def carry_on(claim: dict[str, Any], graph: ClaimGraph, run_id: int | None) -> No
         run_thread(claim, graph, run_id, first)
 
 
-def work_claim(claim_id: str, graph: ClaimGraph, run_id: int | None) -> str:
-    """Work one claim and return its outcome in one line: a waiting claim on a new
-    thread, a claim already in progress from where it got to."""
+def work_claim(claim_id: str, graph: ClaimGraph, run_id: int | None) -> Outcome:
+    """Work one claim: a waiting claim on a new thread, a claim in progress from
+    where it got to. This is all the dispatcher asks of the claim agent."""
 
     def work() -> None:
         claim = api.get_claim(claim_id)
@@ -402,27 +453,38 @@ def work_claim(claim_id: str, graph: ClaimGraph, run_id: int | None) -> str:
             first = ask(f"Please work claim {claim_id}.")
             run_thread(started, graph, run_id, first)
 
-    return attempt(claim_id, work, run_id)
+    with in_hand.hold(claim_id, wait=False) as held:
+        if not held:
+            log.info(f"{claim_id}: skipped, as it is already being worked")
+            return Outcome(f"{claim_id}: skipped", "in_progress")
+        return attempt(claim_id, work, run_id)
 
 
-def continue_claim(claim: dict[str, Any], graph: ClaimGraph) -> str:
-    """Carry on with a claim in progress that has just been read, such as one a
-    handler signed off, and return its outcome in one line."""
-    work = partial(carry_on, claim, graph, None)
-    return attempt(claim["claim_id"], work, None)
+def continue_claim(claim_id: str, graph: ClaimGraph) -> None:
+    """Carry on with a claim a handler has signed off, once nothing else in this
+    process is working it."""
+    with in_hand.hold(claim_id, wait=True):
+        claim = api.get_claim(claim_id)
+        if claim["status"] != "in_progress":
+            status = claim["status"]
+            log.info(f"{claim_id} is {status}, so there is nothing to carry on with")
+            return
+        attempt(claim_id, partial(carry_on, claim, graph, None), None)
 
 
-def attempt(claim_id: str, work: Callable[[], None], run_id: int | None) -> str:
-    """Work an attempt at a claim, record the time it took, and return its outcome
-    in one line.
+def attempt(claim_id: str, work: Callable[[], None], run_id: int | None) -> Outcome:
+    """Work an attempt at a claim, and record the time it took.
 
-    Any failure is a failed attempt: the claim goes back in the queue, or is left
-    for a handler after its second failure, and the failure is the outcome.
+    A busy provider is raised, with the claim still in progress. Any other failure
+    is a failed attempt: the claim goes back in the queue, or is left for a handler
+    after its second failure, and the failure is the outcome.
     """
     error = ""
     started = now()
     try:
         work()
+    except BUSY:
+        raise
     # One claim's failure, whatever it is, must never stop the run.
     except Exception as failure:
         error = describe(failure)
@@ -430,7 +492,9 @@ def attempt(claim_id: str, work: Callable[[], None], run_id: int | None) -> str:
         seconds = (now() - started).total_seconds()
         api.record_work(claim_id, run_id, started.isoformat(), seconds)
     claim = api.get_claim(claim_id)
-    if claim["status"] != "in_progress":
+    # Signed off while the graph was pausing: the resume is waiting to pay it.
+    signed_off = not error and claim["sign_off"]
+    if claim["status"] != "in_progress" or signed_off:
         line = (
             f"{claim_id}: failed ({shorten('error', error)})"
             if claim["decision"] is None
@@ -446,123 +510,4 @@ def attempt(claim_id: str, work: Callable[[], None], run_id: int | None) -> str:
         )
         line = f"{claim_id}: failed ({error}), {where}"
     log.info(line)
-    return line
-
-
-def carry_on_all(graph: ClaimGraph) -> list[str]:
-    """Carry on with every claim left in progress, such as by a run that was
-    stopped, and return their outcomes."""
-    claims = [c["claim_id"] for c in api.list_claims() if c["status"] == "in_progress"]
-    return [work_claim(claim_id, graph, None) for claim_id in claims]
-
-
-def tool_refusal(error: Exception, request: ToolCallRequest) -> str | None:
-    """Show the model why the backend refused; let any other error stop the agent."""
-    return str(error) if isinstance(error, api.Refused) else None
-
-
-def resilience() -> list[Middleware]:
-    """Retry failed model calls, and tool calls that fail to reach the backend, and
-    give the model the backend's refusals to read."""
-    return [
-        ModelRetryMiddleware(
-            max_retries=RETRIES, initial_delay=RETRY_DELAY, on_failure="error"
-        ),
-        ToolErrorMiddleware(tool_refusal),
-        ToolRetryMiddleware(
-            max_retries=RETRIES,
-            retry_on=(httpx.TransportError,),
-            initial_delay=RETRY_DELAY,
-        ),
-    ]
-
-
-def missed(run: RunContext) -> list[str]:
-    """Return the waiting claims the run should still work: its retries, then new
-    claims while it has room."""
-    waiting = [c["claim_id"] for c in api.list_claims() if c["status"] == "waiting"]
-    retries = [c for c in waiting if c in run.worked]
-    fresh = [c for c in waiting if c not in run.worked]
-    room = run.room()
-    return retries + (fresh if room is None else fresh[:room])
-
-
-def queue_agent(llm: BaseChatModel, saver: Saver) -> QueueAgent:
-    """Build the queue agent, which keeps its conversation, saved, through a run."""
-    limit: Middleware = ModelCallLimitMiddleware(
-        run_limit=QUEUE_MODEL_CALLS, exit_behavior="error"
-    )
-    return create_agent(
-        llm,
-        tools=QUEUE_TOOLS,
-        system_prompt=api.get_instructions("queue"),
-        middleware=[limit, *resilience()],
-        context_schema=RunContext,
-        checkpointer=saver,
-    )
-
-
-def queue_config(run_id: int) -> RunnableConfig:
-    # One tool call at a time, so the cap holds when several claims are handed over.
-    return {"configurable": {"thread_id": f"run-{run_id}"}, "max_concurrency": 1}
-
-
-def worked_in(agent: QueueAgent, run_id: int) -> set[str]:
-    """Return the claims a run has handed to work_claim, from its saved messages."""
-    messages = agent.get_state(queue_config(run_id)).values.get("messages", [])
-    return {
-        call["args"]["claim_id"]
-        for message in messages
-        if isinstance(message, AIMessage)
-        for call in message.tool_calls
-        if call["name"] == "work_claim"
-    }
-
-
-def work_queue(run: RunContext, agent: QueueAgent) -> str:
-    """Let the queue agent work the run, from where it got to if it was stopped,
-    sending it back for any claims it missed, and return its summary."""
-    config = queue_config(run.run_id)
-    saved = agent.get_state(config).values
-    start = None if saved else ask("Please work the queue.")
-    state = agent.invoke(start, config, context=run, durability="sync")
-    for _ in range(MAX_NUDGES):
-        left = missed(run)
-        if not left:
-            break
-        reminder = (
-            "Before you finish: these waiting claims are still to be worked in this "
-            f"run: {', '.join(left)}. Work them with work_claim, update the to-do "
-            "list, then write the summary again."
-        )
-        state = agent.invoke(ask(reminder), config, context=run, durability="sync")
-    return state["messages"][-1].text or NO_SUMMARY
-
-
-def run_queue(
-    cap: int, llm: BaseChatModel, claim_llm: BaseChatModel, saver: Saver
-) -> str:
-    """Carry on with any claims left in progress, then finish the latest run if it
-    was stopped, or else work the queue up to `cap` claims (0 for all). Return the
-    run's summary."""
-    graph = claim_graph(claim_llm, saver)
-    carry_on_all(graph)
-    agent = queue_agent(llm, saver)
-    latest = api.get_latest_run()
-    if latest is not None and latest["finished_at"] is None:
-        run_id, cap = latest["run_id"], latest["cap"]
-        log.info(f"Finishing run {run_id}, which was stopped")
-    else:
-        run_id = api.start_run(cap)["run_id"]
-    run = RunContext(run_id, cap, partial(work_claim, graph=graph, run_id=run_id))
-    run.worked |= worked_in(agent, run_id)
-    # A run that fails is finished; one that is stopped, by Ctrl-C or a killed
-    # process, is left for the next run to finish.
-    try:
-        summary = work_queue(run, agent)
-    except Exception:
-        api.finish_run(run_id, NO_SUMMARY)
-        raise
-    api.finish_run(run_id, summary)
-    log.info(summary)
-    return summary
+    return Outcome(line, claim["status"])

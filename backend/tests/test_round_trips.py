@@ -82,7 +82,7 @@ def test_every_read_runs_without_a_transaction(client, sent):
         "/api/claims/CLM-1003/steps",
         "/api/policies/POL-2003",
         "/api/handlers",
-        "/api/runs/latest",
+        "/api/dispatches/latest",
         "/api/documents",
     ):
         assert client.get(path).status_code == 200

@@ -33,8 +33,7 @@ it("shows the queue by default", async () => {
 it("opens a claim and the instructions from the address", async () => {
   serve({
     "GET /api/claims": [summary()],
-    "GET /api/instructions/claim": { text: "You are the UnderCover Agent." },
-    "GET /api/instructions/queue": { text: "You run the queue." },
+    "GET /api/instructions": { text: "You are the UnderCover Agent." },
     ...claimRoutes(claim()),
   });
   render(<App />);
@@ -49,13 +48,6 @@ it("opens a claim and the instructions from the address", async () => {
   expect(
     await screen.findByText("You are the UnderCover Agent."),
   ).toBeDefined();
-  expect(screen.getByText("You run the queue.")).toBeDefined();
-  expect(
-    screen.getByRole("heading", { name: "Running the queue" }),
-  ).toBeDefined();
-  expect(
-    screen.getByRole("heading", { name: "Working a claim" }),
-  ).toBeDefined();
   expect(
     screen
       .getByRole("link", { name: "Agent instructions" })
@@ -67,5 +59,5 @@ it("shows an error when the instructions can't load", async () => {
   serve({});
   window.location.hash = "#/instructions";
   render(<App />);
-  expect(await screen.findAllByText("Not found")).toHaveLength(2);
+  expect(await screen.findByText("Not found")).toBeDefined();
 });

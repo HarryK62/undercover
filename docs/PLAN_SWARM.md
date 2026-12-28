@@ -14,7 +14,7 @@ SIDENOTE: For consistency with the course, please read `labs/week2day4.ipynb` an
 - **Those two errors leave the graph's own retry policy.** It already retries a failed model call three times. Left in, a claim could make nine tries, each with a 120 second timeout. Other network errors are still retried there. `uv run -m agent CLM-1001` goes through the dispatcher's worker too, so it gets the same waits.
 - **Any other error** releases the claim as today. If the backend puts it back to `waiting`, the worker tries it once more straight away, within its own place in the N.
 - **LangGraph's `error_handler` needs a catch around it.** I tested the installed version, 1.2.12, with a stand-in worker at N of 1, 4 and 25. When the retries run out, the handler runs and every other claim is worked, but `invoke` still raises the original error at the end. So the dispatcher catches those two errors around `invoke`, and finishes the run from the backend's records. If the records show a claim that was never reached, the run is marked stopped.
-- **A claim is never worked twice at once.** The service keeps one set of the claims in hand, used by the dispatcher's worker and by a resume after a sign-off. Whichever comes second skips the claim.
+- **A claim is never worked twice at once.** The service keeps one set of the claims in hand, used by the dispatcher's worker and by a resume after a sign-off. A dispatch skips a claim the other has, and a resume waits for it.
 
 ### Saving progress with 25 at once
 
@@ -29,7 +29,7 @@ SIDENOTE: For consistency with the course, please read `labs/week2day4.ipynb` an
 
 ### Runs
 
-- **The `runs` table is reshaped:** kind (dispatch or evaluation), set, whether it's `tiny`, N, model, reasoning effort, status (`running`, `finished` or `stopped`), and its times. The cap, the to-do list and the written summary go. A `run_claims` table holds each run's claims and how each one ended in that run.
+- **The `runs` table is reshaped:** kind (dispatch or evaluation), set, whether it's `tiny`, N, model, reasoning effort, status (`running`, `finished` or `stopped`), and its times. The cap, the to-do list and the written summary go. A `run_claims` table holds each run's claims, in the order it works them. Where each stands is read from the claim itself.
 - **The summary is built by the backend from its records** whenever it's read, so it can't disagree with them.
 - **The service creates the run, not the backend.** The backend passes on N and the set, and the service takes the lock, answers 202 or refuses with 409, then creates the run through the backend. If the service can't be reached, the backend answers 503 and the dashboard says it isn't running.
 - **A sign-off is still paid during a dispatch.** Today one lock covers all the service's work. It becomes the lock on runs only, and a resume runs beside a dispatch.
@@ -52,7 +52,7 @@ SIDENOTE: For consistency with the course, please read `labs/week2day4.ipynb` an
 | `GET /api/evaluations` | `list_evaluations` | new: newest first, with every measure |
 | `GET /api/evaluations/{run_id}` | `get_evaluation` | new: each claim beside the handler's decision |
 | `POST /api/runs` | `create_run` | replaces `start_run`; makes the copies for an evaluation |
-| `POST /api/runs/{run_id}/claims/{claim_id}` | `record_outcome` | new: how a claim ended in a run |
+| `GET /api/runs/{run_id}/claims` | `list_run_claims` | new: the ids of a run's claims, for the dispatcher |
 | `POST /api/runs/{run_id}/finish` | `finish_run` | takes finished or stopped, no summary |
 | `POST /api/runs/stop` | `stop_open_runs` | new: marks runs left running as stopped |
 | `POST /api/claims/{claim_id}/model-calls` | `record_model_call` | new: tokens, cost and steps |
@@ -95,14 +95,14 @@ The new default model, `model_calls`, `work_periods`, `record_model_call`, `reco
 
 `agent/dispatcher.py`, a saver for each claim run, and the reshaped runs. Remove the queue agent and its middleware, `queue.md`, the to-do list with its end-to-end test, and `uv run -m agent` without a claim id.
 
-- [ ] A test works 12 claims at N=4 and finds never more than 4 at once, and 4 at some point, oldest submitted first.
-- [ ] Tests: a claim that hits a rate limit once carries on as the same attempt on the same thread, with one decision; one that never stops hitting it stays in progress, the other claims are all worked, and the run finishes.
-- [ ] Tests: a claim that fails is tried once more in the same dispatch; one that fails twice is left for a handler; neither stops the others.
-- [ ] A test stops a dispatch partway with `KeyboardInterrupt`. The next one carries on the claims in progress as the same attempts, and each claim has one decision and at most one payment.
-- [ ] Tests: a claim already in hand is skipped; each claim run has a saver of its own, and all share one pool of at most 4.
-- [ ] `uv run -m agent CLM-1001` works one claim, through `main` on the stub, and without a claim id it exits with a message.
-- [ ] A search finds nothing left of the queue agent, `write_todos` or `queue.md` in the product. The instructions page shows the claim agent's.
-- [ ] `npm run check` passes in a worktree without `.env`.
+- [x] A test works 12 claims at N=4 and finds never more than 4 at once, and 4 at some point, oldest submitted first.
+- [x] Tests: a claim that hits a rate limit once carries on as the same attempt on the same thread, with one decision; one that never stops hitting it stays in progress, the other claims are all worked, and the run finishes.
+- [x] Tests: a claim that fails is tried once more in the same dispatch; one that fails twice is left for a handler; neither stops the others.
+- [x] A test stops a dispatch partway with `KeyboardInterrupt`. The next one carries on the claims in progress as the same attempts, and each claim has one decision and at most one payment.
+- [x] Tests: a claim already in hand is skipped; each claim run has a saver of its own, and all share one pool of at most 4.
+- [x] `uv run -m agent CLM-1001` works one claim, through `main` on the stub, and without a claim id it exits with a message.
+- [x] A search finds nothing left of the queue agent, `write_todos` or `queue.md` in the product. The instructions page shows the claim agent's.
+- [x] `npm run check` passes in a worktree without `.env`.
 
 ### Phase 3: starting a dispatch from the dashboard
 

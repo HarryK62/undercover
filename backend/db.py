@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Connection,
     Engine,
@@ -115,17 +116,29 @@ steps = Table(
     Column("content", Text, nullable=False),
     Column("created_at", Text, nullable=False),
 )
+# A dispatch of the queue, or an evaluation of one of the labelled sets.
 runs = Table(
     "runs",
     metadata,
     Column("run_id", Integer, primary_key=True, autoincrement=True),
-    Column("cap", Integer, nullable=False),
-    Column("todos", Text, nullable=False),
-    Column("summary", Text),
+    Column("kind", Text, nullable=False),
+    Column("claim_set", Text),
+    Column("tiny", Boolean, nullable=False),
+    Column("agents", Integer, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("reasoning_effort", Text, nullable=False),
+    Column("status", Text, nullable=False),
     Column("started_at", Text, nullable=False),
     Column("finished_at", Text),
 )
-
+# The claims a run works, in the order it works them.
+run_claims = Table(
+    "run_claims",
+    metadata,
+    Column("run_id", Integer, ForeignKey("runs.run_id"), primary_key=True),
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), primary_key=True),
+    Column("position", Integer, nullable=False),
+)
 # What each model call used and cost, with the run it was made in, if any.
 model_calls = Table(
     "model_calls",
@@ -193,6 +206,11 @@ def engine() -> Engine:
 def now() -> str:
     """Return the current UTC time as an ISO 8601 string."""
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def precise_now() -> str:
+    """The current UTC time to the millisecond, for timing a run."""
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
 def read(name: str) -> str:

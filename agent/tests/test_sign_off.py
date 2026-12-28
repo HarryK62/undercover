@@ -1,13 +1,12 @@
 import threading
-import time
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent import __main__ as cli
 from agent import api, harness, service
+from agent.dispatcher import dispatch
 from agent.tests.stubs import calls, decision
 from backend import main
 
@@ -35,12 +34,12 @@ def held(saver, claim_id="CLM-1003", payout=3750):
     graph = harness.claim_graph(
         calls(decision("approve", payout), reply="Approved; waiting."), saver
     )
-    return graph, harness.work_claim(claim_id, graph, None)
+    return graph, harness.work_claim(claim_id, graph, None).line
 
 
 def through_the_service(monkeypatch, graph):
     """Send the backend's word of a sign-off to the agent's service, in the test."""
-    monkeypatch.setattr(service, "graph", lambda: graph)
+    monkeypatch.setattr(service, "graphs", lambda: lambda: graph)
     monkeypatch.setattr(main, "notify_agent", service.carry_on_with)
 
 
@@ -50,7 +49,7 @@ def test_a_payout_over_the_limit_pauses_for_a_sign_off(api_client):
     waiting = claim(api_client)
     assert waiting["needs_sign_off"] is True
     assert waiting["payment"] is None
-    state = graph.get_state(harness.thread("CLM-1003", waiting["thread_id"]))
+    state = graph.get_state(harness.thread("CLM-1003", waiting["thread_id"], None))
     assert state.next == ("sign_off",)
     # The payout comes with the sign-off, so the pause needn't read the claim.
     assert state.interrupts[0].value == {"claim_id": "CLM-1003"}
@@ -63,9 +62,9 @@ def test_a_sign_off_resumes_the_claim_and_pays_it_once(api_client, monkeypatch):
     monkeypatch.setattr(
         service,
         "continue_claim",
-        lambda read, g: (
-            statuses.append(claim(api_client, read["claim_id"])["status"])
-            or harness.continue_claim(read, g)
+        lambda claim_id, g: (
+            statuses.append(claim(api_client, claim_id)["status"])
+            or harness.continue_claim(claim_id, g)
         ),
     )
     signed = sign_off(api_client)
@@ -85,8 +84,8 @@ def test_a_sign_off_resumes_the_claim_and_pays_it_once(api_client, monkeypatch):
     assert len(payments(api_client)) == 1
 
 
-def test_a_sign_off_while_the_agent_is_away_is_paid_by_the_next_run(
-    api_client, monkeypatch, told
+def test_a_sign_off_while_the_agent_is_away_is_paid_by_the_next_dispatch(
+    api_client, told
 ):
     saver = InMemorySaver()
     held(saver)
@@ -94,14 +93,13 @@ def test_a_sign_off_while_the_agent_is_away_is_paid_by_the_next_run(
     assert told == ["CLM-1003"]
     assert claim(api_client)["status"] == "in_progress"
 
-    monkeypatch.setattr(harness, "MAX_NUDGES", 0)
-    monkeypatch.setattr(cli, "checkpointer", lambda: saver)
-    models = iter([calls(reply="Nothing to do."), calls(reply="Never asked.")])
-    monkeypatch.setattr(cli, "model", lambda: next(models))
-    cli.main(["--cap", "1"])
+    never = calls(reply="Never asked.")
+    graphs = harness.claim_graphs(never, lambda: saver)
+    assert dispatch(graphs, agents=1, run_id=None, claims=["CLM-1003"])
     paid = claim(api_client)
     assert (paid["status"], paid["payment"]["signed_off_by"]) == ("decided", "HND-01")
     assert paid["attempts"] == 1
+    assert never.seen == []
 
 
 def test_a_claim_left_for_a_handler_is_paid_once_signed_off(api_client, monkeypatch):
@@ -165,46 +163,53 @@ def test_the_service_answers_at_once(api_client, monkeypatch):
 
 
 def test_the_service_skips_a_claim_not_in_progress(api_client, monkeypatch):
-    worked = []
-    monkeypatch.setattr(service, "continue_claim", lambda *args: worked.append(args))
+    never = calls(reply="Never asked.")
+    graph = harness.claim_graph(never, InMemorySaver())
+    monkeypatch.setattr(service, "graphs", lambda: lambda: graph)
     service.carry_on_with("CLM-1001")
-    assert worked == []
+    assert claim(api_client, "CLM-1001")["status"] == "waiting"
+    assert never.seen == []
 
 
-def test_the_service_carries_on_one_claim_at_a_time(api_client, monkeypatch):
-    for claim_id in ("CLM-1001", "CLM-1002"):
-        api_client.post(f"/api/claims/{claim_id}/start")
-    events = []
+def test_a_resume_waits_for_a_claim_still_being_worked(api_client, monkeypatch):
+    # A handler may sign off just before the agent's graph has paused.
+    graph, _ = held(InMemorySaver())
+    sign_off(api_client)
+    monkeypatch.setattr(service, "graphs", lambda: lambda: graph)
+    resume = threading.Thread(target=service.carry_on_with, args=("CLM-1003",))
+    with harness.in_hand.hold("CLM-1003", wait=False):
+        assert harness.work_claim("CLM-1003", graph, None).line == "CLM-1003: skipped"
+        resume.start()
+        resume.join(0.3)
+        assert resume.is_alive()
+        assert claim(api_client)["payment"] is None
+    resume.join(10)
+    assert claim(api_client)["payment"]["amount"] == 3750.0
+    assert len(payments(api_client)) == 1
 
-    def slow(read, graph):
-        events.append(f"start {read['claim_id']}")
-        time.sleep(0.2)
-        events.append(f"end {read['claim_id']}")
 
-    monkeypatch.setattr(service, "graph", lambda: "graph")
-    monkeypatch.setattr(service, "continue_claim", slow)
-    threads = [
-        threading.Thread(target=service.carry_on_with, args=(claim_id,))
-        for claim_id in ("CLM-1001", "CLM-1002")
-    ]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert [e.split()[0] for e in events] == ["start", "end", "start", "end"]
+def test_a_claim_signed_off_as_its_graph_pauses_is_left_for_the_resume(api_client):
+    # The sign-off comes in just before the agent looks at how the claim ended.
+    graph, _ = held(InMemorySaver())
+    result = harness.attempt("CLM-1003", lambda: sign_off(api_client) and None, None)
+    assert result.status == "in_progress"
+    waiting = claim(api_client)
+    assert waiting["thread_id"]
+    harness.continue_claim("CLM-1003", graph)
+    assert claim(api_client)["payment"]["amount"] == 3750.0
 
 
 def test_the_service_builds_its_graph_once(monkeypatch):
     built = []
-    service.graph.cache_clear()
+    service.build.cache_clear()
     monkeypatch.setattr(service, "model", lambda: "model")
-    monkeypatch.setattr(service, "checkpointer", lambda: "saver")
+    monkeypatch.setattr(service, "savers", lambda: "savers")
     monkeypatch.setattr(
-        service, "claim_graph", lambda llm, saver: built.append((llm, saver)) or "g"
+        service, "claim_graphs", lambda llm, savers: built.append((llm, savers)) or "g"
     )
-    assert service.graph() == service.graph() == "g"
-    assert built == [("model", "saver")]
-    service.graph.cache_clear()
+    assert service.graphs() == service.graphs() == "g"
+    assert built == [("model", "savers")]
+    service.build.cache_clear()
 
 
 def test_the_service_builds_its_graph_as_it_starts(monkeypatch):
@@ -216,7 +221,7 @@ def test_the_service_builds_its_graph_as_it_starts(monkeypatch):
         return "graph"
 
     monkeypatch.setattr(service, "warm_up", warm_up)
-    monkeypatch.setattr(service, "graph", build)
+    monkeypatch.setattr(service, "graphs", build)
     with TestClient(service.app) as client:
         assert building.wait(5)
         # The service answers while the graph is still being built.
@@ -230,21 +235,21 @@ def test_a_graph_that_fails_to_build_at_start_is_built_by_the_first_resume(
     graph, _ = held(InMemorySaver())
     builds = iter([OSError("Supabase is down"), graph])
 
-    def build(llm, saver):
+    def build(llm, savers):
         built = next(builds)
         if isinstance(built, Exception):
             raise built
-        return built
+        return lambda: built
 
-    service.graph.cache_clear()
+    service.build.cache_clear()
     monkeypatch.setattr(service, "model", lambda: "model")
-    monkeypatch.setattr(service, "checkpointer", lambda: "saver")
-    monkeypatch.setattr(service, "claim_graph", build)
+    monkeypatch.setattr(service, "savers", lambda: "savers")
+    monkeypatch.setattr(service, "claim_graphs", build)
     warm_up()
     monkeypatch.setattr(main, "notify_agent", service.carry_on_with)
     sign_off(api_client)
     assert claim(api_client)["payment"]["amount"] == 3750.0
-    service.graph.cache_clear()
+    service.build.cache_clear()
 
 
 class CountingSaver(InMemorySaver):
@@ -290,12 +295,13 @@ def test_a_claim_stopped_in_pay_after_its_sign_off_is_paid_once(
 ):
     graph, _ = held(InMemorySaver())
     sign_off(api_client)
+    read = api.get_claim("CLM-1003")
     stop_once_paid(monkeypatch)
     with pytest.raises(KeyboardInterrupt):
-        harness.carry_on(api.get_claim("CLM-1003"), graph, None)
-    assert harness.continue_claim(api.get_claim("CLM-1003"), graph) == (
-        "CLM-1003: approve $3,750.00 (decided)"
-    )
+        harness.carry_on(read, graph, None)
+    # As if the claim was read just before the payment was recorded.
+    harness.carry_on(read, graph, None)
+    assert claim(api_client)["status"] == "decided"
     assert len(payments(api_client)) == 1
 
 
@@ -305,10 +311,8 @@ def test_a_claim_started_with_nothing_saved_is_worked_from_the_start(api_client)
     graph = harness.claim_graph(
         calls(decision("decline", 0), reply="Declined."), InMemorySaver()
     )
-    assert (
-        harness.work_claim("CLM-1001", graph, None)
-        == "CLM-1001: decline $0.00 (decided)"
-    )
+    line = harness.work_claim("CLM-1001", graph, None).line
+    assert line == "CLM-1001: decline $0.00 (decided)"
     assert claim(api_client, "CLM-1001")["attempts"] == 1
 
 
@@ -331,10 +335,11 @@ def test_a_claim_left_for_a_handler_with_steps_saved_is_paid_once(
     sign_off(api_client, "CLM-1001", "HND-03")
     never = calls(reply="Never asked.")
     graph = harness.claim_graph(never, saver)
+    read = api.get_claim("CLM-1001")
     stop_once_paid(monkeypatch)
     with pytest.raises(KeyboardInterrupt):
-        harness.carry_on(api.get_claim("CLM-1001"), graph, None)
-    harness.continue_claim(api.get_claim("CLM-1001"), graph)
+        harness.carry_on(read, graph, None)
+    harness.carry_on(read, graph, None)
     assert claim(api_client, "CLM-1001")["payment"]["signed_off_by"] == "HND-03"
     assert len(payments(api_client, "CLM-1001")) == 1
     assert never.seen == []

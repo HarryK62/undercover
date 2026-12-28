@@ -1,4 +1,7 @@
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pytest
@@ -15,7 +18,7 @@ from backend import db
 
 def work(llm, claim_id="CLM-1001", saver=None):
     graph = harness.claim_graph(llm, saver or InMemorySaver())
-    return harness.work_claim(claim_id, graph, None)
+    return harness.work_claim(claim_id, graph, None).line
 
 
 def claim(client, claim_id="CLM-1001"):
@@ -243,14 +246,16 @@ def test_an_approval_uses_the_payout_tool(api_client):
 
 def test_a_claim_is_traced_in_its_own_session(monkeypatch):
     monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
-    assert harness.traced("CLM-1001", "CLM-1001-1") == {}
+    assert harness.traced("CLM-1001", "CLM-1001-1", 7) == {}
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
-    config: dict = dict(harness.traced("CLM-1001", "CLM-1001-1"))
+    config: dict = dict(harness.traced("CLM-1001", "CLM-1001-1", 7))
     assert isinstance(config["callbacks"][0], harness.CallbackHandler)
     assert config["metadata"] == {
         "langfuse_session_id": "CLM-1001-1",
-        "langfuse_tags": ["CLM-1001"],
+        "langfuse_tags": ["CLM-1001", "run-7"],
     }
+    outside: dict = dict(harness.traced("CLM-1001", "CLM-1001-1", None))
+    assert outside["metadata"]["langfuse_tags"] == ["CLM-1001"]
 
 
 def test_each_attempt_is_traced_in_a_session_named_after_its_thread(
@@ -258,7 +263,9 @@ def test_each_attempt_is_traced_in_a_session_named_after_its_thread(
 ):
     sessions = []
     monkeypatch.setattr(
-        harness, "traced", lambda claim_id, session: sessions.append(session) or {}
+        harness,
+        "traced",
+        lambda claim_id, session, run_id: sessions.append(session) or {},
     )
     work(calls(reply="x", failures=timeouts(9)))
     work(calls(decision("decline", 0), reply="Declined."))
@@ -279,18 +286,18 @@ class Roots(BaseCallbackHandler):
             self.sessions.append(kwargs["metadata"]["langfuse_session_id"])
 
 
-def test_a_claim_worked_inside_the_queue_agent_still_starts_its_own_trace(
+def test_a_claim_worked_inside_another_graph_still_starts_its_own_trace(
     api_client, monkeypatch
 ):
-    # Langfuse gives a trace its session only at the root, so a claim worked from
-    # the queue agent's tool call mustn't run as a child of that call.
+    # Langfuse gives a trace its session only at the root, so a claim worked by the
+    # dispatcher mustn't run as a child of the dispatcher's node.
     roots = Roots()
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
     monkeypatch.setattr(harness, "CallbackHandler", lambda: roots)
-    queue_tool = RunnableLambda(
+    outer = RunnableLambda(
         lambda _: work(calls(decision("decline", 0), reply="Declined."))
     )
-    queue_tool.invoke(None, {"callbacks": [BaseCallbackHandler()]})
+    outer.invoke(None, {"callbacks": [BaseCallbackHandler()]})
     assert roots.sessions == [claim(api_client)["thread_id"]]
 
 
@@ -334,7 +341,35 @@ def test_a_failed_attempt_starts_afresh_on_a_new_thread(api_client):
 
 def test_without_database_url_progress_is_kept_in_memory(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    assert isinstance(harness.checkpointer(), InMemorySaver)
+    new_saver = harness.savers()
+    assert isinstance(new_saver(), InMemorySaver)
+    assert new_saver() is new_saver()
+
+
+def test_each_claim_run_on_postgres_has_its_own_saver_on_one_pool(monkeypatch):
+    # A saver holds a lock around every read and write.
+    pools = []
+
+    class Pool:
+        def __init__(self, url):
+            pools.append(url)
+
+        def open(self):
+            pass
+
+        @contextmanager
+        def connection(self):
+            yield SimpleNamespace(execute=lambda statement: None)
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://pooler/db")
+    monkeypatch.setattr(harness, "postgres_pool", Pool)
+    monkeypatch.setattr(harness.PostgresSaver, "setup", lambda self: None)
+    new_saver = harness.savers()
+    first: Any = new_saver()
+    second: Any = new_saver()
+    assert first is not second
+    assert first.conn is second.conn
+    assert pools == ["postgresql://pooler/db"]
 
 
 def test_the_postgres_checkpointer_has_its_own_small_pool():
@@ -387,7 +422,7 @@ def test_the_time_on_a_claim_leaves_out_the_wait_for_a_sign_off(
     clock[0] += timedelta(hours=1)
     api_client.post("/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-01"})
     graph = harness.claim_graph(calls(reply="Never asked."), saver)
-    harness.continue_claim(api.get_claim("CLM-1001"), graph)
+    harness.continue_claim("CLM-1001", graph)
     assert claim(api_client)["payment"]["amount"] == 1250.0
     assert [p["seconds"] for p in recorded(db.work_periods)] == [5.0, 5.0]
 

@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { Claim, ClaimSummary, Policy, Step } from "./api";
+import type { Claim, ClaimSummary, Dispatch, Policy, Step } from "./api";
 
 /** A response with a status other than 200. */
 export class Reply {
@@ -67,6 +67,22 @@ export function claim(overrides: Partial<Claim> = {}): Claim {
     needs_sign_off: false,
     sign_off: null,
     payment: null,
+    ...overrides,
+  };
+}
+
+export function dispatch(overrides: Partial<Dispatch> = {}): Dispatch {
+  return {
+    run_id: 1,
+    agents: 3,
+    model: "openai/gpt-6-luna",
+    reasoning_effort: "low",
+    status: "running",
+    started_at: "2026-12-28T10:00:00.000+00:00",
+    finished_at: null,
+    claims: [],
+    summary: null,
+    cost: 0,
     ...overrides,
   };
 }

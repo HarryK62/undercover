@@ -30,18 +30,12 @@ def pay(client, claim_id, amount):
 
 
 def test_instructions(client):
-    text = client.get("/api/instructions/claim").json()["text"]
+    text = client.get("/api/instructions").json()["text"]
     assert text.startswith("You are the UnderCover Agent")
     assert "read_section" in text
     assert "calculate_payout" in text
-    queue = client.get("/api/instructions/queue").json()["text"]
-    assert "write_todos" in queue
-    assert "work_claim" in queue
-    assert "Don't use lists, bullets" in queue
-    for instructions in (text, queue):
-        assert "## Your goal" in instructions
-        assert "## When you are done" in instructions
-    assert client.get("/api/instructions/evals").status_code == 404
+    assert "## Your goal" in text
+    assert "## When you are done" in text
 
 
 @pytest.mark.parametrize("decision", ["decline", "refer"])

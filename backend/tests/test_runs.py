@@ -20,51 +20,97 @@ def decide(client, claim_id, decision, payout):
     )
 
 
-def todos(*statuses):
-    return {
-        "todos": [
-            {"content": f"Work CLM-100{i}", "status": s}
-            for i, s in enumerate(statuses, 1)
-        ]
+def dispatch(client, **changes):
+    body = {
+        "kind": "dispatch",
+        "claim_set": None,
+        "tiny": False,
+        "agents": 3,
+        "model": "openai/gpt-6-luna",
+        "reasoning_effort": "low",
     }
+    return client.post("/api/runs", json=body | changes)
 
 
-def test_no_run_yet(client):
-    response = client.get("/api/runs/latest")
+def finish(client, run_id, status="finished"):
+    return client.post(f"/api/runs/{run_id}/finish", json={"status": status})
+
+
+def latest(client):
+    return client.get("/api/dispatches/latest").json()
+
+
+def test_no_dispatch_yet(client):
+    response = client.get("/api/dispatches/latest")
     assert response.status_code == 200
     assert response.json() is None
 
 
-def test_a_run_with_its_todos_and_summary(client):
-    run = client.post("/api/runs", json={"cap": 5}).json()
-    assert (run["cap"], run["todos"], run["summary"]) == (5, [], None)
-    path = f"/api/runs/{run['run_id']}"
-    client.put(f"{path}/todos", json=todos("pending", "pending"))
-    second = todos("completed", "left_for_handler", "in_progress")
-    assert client.put(f"{path}/todos", json=second).status_code == 200
-    client.post(f"{path}/finish", json={"summary": "Worked three claims."})
-
-    latest = client.get("/api/runs/latest").json()
-    assert latest["run_id"] == run["run_id"]
-    assert latest["todos"] == second["todos"]
-    assert latest["summary"] == "Worked three claims."
-    assert latest["finished_at"]
+def test_a_dispatch_takes_the_claims_waiting_and_in_progress(client):
+    start(client, "CLM-1002")
+    start(client, "CLM-1003")
+    decide(client, "CLM-1003", "decline", 0)
+    run = dispatch(client).json()
+    claims = client.get(f"/api/runs/{run['run_id']}/claims").json()
+    assert len(claims) == 24
+    assert "CLM-1002" in claims
+    assert "CLM-1003" not in claims
+    shown = latest(client)
+    assert (shown["status"], shown["agents"], shown["summary"]) == ("running", 3, None)
+    assert [c["claim_id"] for c in shown["claims"]] == claims
 
 
-def test_latest_run_is_the_newest(client):
-    client.post("/api/runs", json={"cap": 0})
-    newest = client.post("/api/runs", json={"cap": 2}).json()
-    assert client.get("/api/runs/latest").json()["run_id"] == newest["run_id"]
+def test_the_summary_is_built_from_the_records(client):
+    run_id = dispatch(client).json()["run_id"]
+    for claim_id in ("CLM-1001", "CLM-1002", "CLM-1003", "CLM-1004", "CLM-1006"):
+        start(client, claim_id)
+    decide(client, "CLM-1001", "approve", 420)
+    client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
+    decide(client, "CLM-1002", "approve", 2240)
+    decide(client, "CLM-1003", "decline", 0)
+    decide(client, "CLM-1004", "refer", 0)
+    for _ in range(2):
+        start(client, "CLM-1005")
+        release(client, "CLM-1005")
+    assert finish(client, run_id).json() == {"stopped": 1}
+    shown = latest(client)
+    assert shown["status"] == "finished"
+    assert shown["finished_at"] >= shown["started_at"]
+    summary = shown["summary"]
+    assert len(summary.pop("waiting")) == 19
+    assert summary == {
+        "approved": 2,
+        "declined": 1,
+        "referred": 1,
+        "held": [{"claim_id": "CLM-1002", "payout": 2240.0}],
+        "left_for_handler": ["CLM-1005"],
+        "in_progress": ["CLM-1006"],
+    }
 
 
-def test_todos_are_checked(client):
-    run_id = client.post("/api/runs", json={"cap": 0}).json()["run_id"]
-    bad = client.put(f"/api/runs/{run_id}/todos", json=todos("skipped"))
-    assert bad.status_code == 422
-    assert client.put("/api/runs/999/todos", json=todos("pending")).status_code == 404
-    response = client.post("/api/runs/999/finish", json={"summary": "x"})
-    assert response.status_code == 404
-    assert client.post("/api/runs", json={"cap": -1}).status_code == 422
+def test_a_dispatch_with_nothing_to_work(client):
+    for c in client.get("/api/claims").json():
+        start(client, c["claim_id"])
+        decide(client, c["claim_id"], "decline", 0)
+    finish(client, dispatch(client).json()["run_id"])
+    assert latest(client)["claims"] == []
+    assert latest(client)["summary"]["declined"] == 0
+
+
+def test_a_run_ends_once(client):
+    first, second = (dispatch(client).json()["run_id"] for _ in range(2))
+    assert finish(client, first).status_code == 200
+    assert finish(client, first, "stopped").status_code == 409
+    assert finish(client, 99).status_code == 409
+    assert client.post("/api/runs/stop").json() == {"stopped": 1}
+    assert latest(client)["run_id"] == second
+    assert latest(client)["status"] == "stopped"
+    assert client.post("/api/runs/stop").json() == {"stopped": 0}
+
+
+def test_a_run_is_checked(client):
+    for changes in ({"agents": 0}, {"agents": 26}, {"kind": "queue"}):
+        assert dispatch(client, **changes).status_code == 422
 
 
 def test_a_claim_failing_twice_is_left_for_a_handler(client):
@@ -91,7 +137,7 @@ def test_release_only_a_claim_in_progress(client):
 
 def test_a_run_leaves_claims_in_progress_for_the_agent_to_carry_on(client):
     thread_id = start(client).json()["thread_id"]
-    client.post("/api/runs", json={"cap": 0})
+    dispatch(client)
     claim = client.get("/api/claims/CLM-1001").json()
     assert (claim["status"], claim["attempts"]) == ("in_progress", 1)
     assert claim["thread_id"] == thread_id

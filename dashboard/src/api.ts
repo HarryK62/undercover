@@ -3,8 +3,7 @@ export type Status =
 export type DecisionKind = "approve" | "decline" | "refer";
 export type StepKind =
   "tool_call" | "tool_result" | "read" | "reply" | "error" | "payment";
-export type TodoStatus =
-  "pending" | "in_progress" | "completed" | "left_for_handler";
+export type RunStatus = "running" | "finished" | "stopped";
 
 export interface ClaimSummary {
   claim_id: string;
@@ -118,18 +117,41 @@ export interface Text {
   text: string;
 }
 
-export interface Todo {
-  content: string;
-  status: TodoStatus;
-}
-
+/** What a dispatch and an evaluation both record. */
 export interface Run {
   run_id: number;
-  cap: number;
-  todos: Todo[];
-  summary: string | null;
+  agents: number;
+  model: string;
+  reasoning_effort: string;
+  status: RunStatus;
   started_at: string;
   finished_at: string | null;
+}
+
+export interface DispatchClaim {
+  claim_id: string;
+  summary: string;
+  status: Status;
+  decision: DecisionKind | null;
+  payout: number | null;
+  cost: number;
+  seconds: number;
+}
+
+export interface DispatchSummary {
+  approved: number;
+  declined: number;
+  referred: number;
+  held: { claim_id: string; payout: number }[];
+  left_for_handler: string[];
+  in_progress: string[];
+  waiting: string[];
+}
+
+export interface Dispatch extends Run {
+  claims: DispatchClaim[];
+  summary: DispatchSummary | null;
+  cost: number;
 }
 
 async function read<T>(response: Response): Promise<T> {

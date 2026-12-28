@@ -1,4 +1,4 @@
-import type { DecisionKind, Status, TodoStatus } from "./api";
+import type { DecisionKind, Run, RunStatus, Status } from "./api";
 
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -17,11 +17,10 @@ export const statusLabels: Record<Status, string> = {
   needs_handler: "Left for a handler",
 };
 
-export const todoLabels: Record<TodoStatus, string> = {
-  pending: "To do",
-  in_progress: "In progress",
-  completed: "Done",
-  left_for_handler: "Left for a handler",
+export const runLabels: Record<RunStatus, string> = {
+  running: "Running",
+  finished: "Finished",
+  stopped: "Stopped",
 };
 
 export const decisionLabels: Record<DecisionKind, string> = {
@@ -29,6 +28,28 @@ export const decisionLabels: Record<DecisionKind, string> = {
   decline: "Declined",
   refer: "Referred",
 };
+
+const smallDollars = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 4,
+});
+
+/** What a model costs, which is a fraction of a cent for a claim. */
+export function modelCost(amount: number): string {
+  return smallDollars.format(amount);
+}
+
+/** A length of time, such as 9.4 s or 2 min 5 s. */
+export function duration(seconds: number): string {
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const whole = Math.round(seconds);
+  return `${String(Math.floor(whole / 60))} min ${String(whole % 60)} s`;
+}
+
+export function secondsBetween(from: string, to: string): number {
+  return (new Date(to).getTime() - new Date(from).getTime()) / 1000;
+}
 
 const times = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
@@ -43,4 +64,14 @@ export function when(iso: string): string {
 export function label(code: string): string {
   const words = code.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export function claimsAtOnce(agents: number): string {
+  return agents === 1 ? "1 claim at a time" : `${String(agents)} at once`;
+}
+
+export function modelName(run: Run): string {
+  return run.reasoning_effort === "none"
+    ? run.model
+    : `${run.model}, ${run.reasoning_effort} reasoning`;
 }

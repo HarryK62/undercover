@@ -10,12 +10,6 @@ BACKEND_URL = "http://127.0.0.1:8000"
 DecisionKind = Literal["approve", "decline", "refer"]
 DocumentName = Literal["wording", "manual"]
 StepKind = Literal["tool_call", "tool_result", "read", "reply", "error", "payment"]
-InstructionsName = Literal["queue", "claim"]
-
-
-class Todo(TypedDict):
-    content: str
-    status: Literal["pending", "in_progress", "completed", "left_for_handler"]
 
 
 class Step(TypedDict):
@@ -46,10 +40,6 @@ def _call(
     return response.json()
 
 
-def list_claims() -> list[dict[str, Any]]:
-    return _call("GET", "/claims")
-
-
 def get_claim(claim_id: str) -> dict[str, Any]:
     return _call("GET", f"/claims/{claim_id}")
 
@@ -74,8 +64,8 @@ def get_section(document: DocumentName, number: str) -> dict[str, Any]:
     return _call("GET", f"/documents/{document}/sections/{number}")
 
 
-def get_instructions(name: InstructionsName) -> str:
-    return _call("GET", f"/instructions/{name}")["text"]
+def get_instructions() -> str:
+    return _call("GET", "/instructions")["text"]
 
 
 def start_claim(claim_id: str) -> dict[str, Any]:
@@ -140,17 +130,24 @@ def pay_claim(claim_id: str, amount: float) -> dict[str, Any]:
     return _call("POST", f"/claims/{claim_id}/payment", {"amount": amount})
 
 
-def start_run(cap: int) -> dict[str, Any]:
-    return _call("POST", "/runs", {"cap": cap})
+def create_run(
+    kind: Literal["dispatch", "evaluation"],
+    claim_set: str | None,
+    tiny: bool,
+    agents: int,
+    model: dict[str, str],
+) -> int:
+    body = {"kind": kind, "claim_set": claim_set, "tiny": tiny, "agents": agents}
+    return _call("POST", "/runs", body | model)["run_id"]
 
 
-def get_latest_run() -> dict[str, Any] | None:
-    return _call("GET", "/runs/latest")
+def list_run_claims(run_id: int) -> list[str]:
+    return _call("GET", f"/runs/{run_id}/claims")
 
 
-def update_todos(run_id: int, todos: list[Todo]) -> dict[str, Any]:
-    return _call("PUT", f"/runs/{run_id}/todos", {"todos": todos})
+def finish_run(run_id: int, status: Literal["finished", "stopped"]) -> None:
+    _call("POST", f"/runs/{run_id}/finish", {"status": status})
 
 
-def finish_run(run_id: int, summary: str) -> dict[str, Any]:
-    return _call("POST", f"/runs/{run_id}/finish", {"summary": summary})
+def stop_open_runs() -> None:
+    _call("POST", "/runs/stop")

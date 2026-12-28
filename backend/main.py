@@ -13,10 +13,10 @@ from uuid import uuid4
 
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
-from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
+from sqlalchemy import Connection, RowMapping, Table, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from backend import db
+from backend import db, runs
 from backend.models import (
     Claim,
     ClaimHistory,
@@ -24,6 +24,7 @@ from backend.models import (
     Contents,
     Decision,
     DecisionIn,
+    Dispatch,
     FinishIn,
     Handler,
     ModelCallIn,
@@ -44,8 +45,8 @@ from backend.models import (
     Step,
     StepIn,
     StepsIn,
+    Stopped,
     Text,
-    TodosIn,
     WorkPeriod,
 )
 from backend.payout import Rules, calculate
@@ -65,8 +66,7 @@ DOCUMENTS = {
     "manual": ("claims_manual", "Claims manual"),
 }
 
-INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
-INSTRUCTION_NAMES = ("queue", "claim")
+INSTRUCTIONS = Path(__file__).resolve().parent / "instructions" / "claim.md"
 
 
 @asynccontextmanager
@@ -321,17 +321,6 @@ def sections(database: Connection, name: str) -> list[Section]:
     return result
 
 
-def run_row(database: Connection, run_id: int) -> Run:
-    row = (
-        database.execute(select(db.runs).where(db.runs.c.run_id == run_id))
-        .mappings()
-        .first()
-    )
-    if not row:
-        raise not_found(f"Run {run_id}")
-    return Run.model_validate({**dict(row), "todos": json.loads(row["todos"])})
-
-
 @app.get("/api/health", operation_id="health")
 def health() -> dict[str, str]:
     """Check that the backend is running."""
@@ -450,12 +439,10 @@ def list_handlers(database: Read) -> list[Handler]:
     return [Handler.model_validate_json(body) for body in rows]
 
 
-@app.get("/api/instructions/{name}", operation_id="get_instructions")
-def get_instructions(name: str) -> Text:
-    """Get the agent's instructions for running the queue or working a claim."""
-    if name not in INSTRUCTION_NAMES:
-        raise not_found(f"Instructions {name}")
-    return Text(text=(INSTRUCTIONS / f"{name}.md").read_text(encoding="utf-8"))
+@app.get("/api/instructions", operation_id="get_instructions")
+def get_instructions() -> Text:
+    """Get the claim agent's instructions."""
+    return Text(text=INSTRUCTIONS.read_text(encoding="utf-8"))
 
 
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")
@@ -649,42 +636,34 @@ def sign_off(
     return claim_of(with_status(record, "in_progress", sign_off=signed))
 
 
-@app.post("/api/runs", operation_id="start_run")
-def start_run(body: RunIn, database: Db) -> Run:
-    """Start a run of the queue, capped at a number of claims (0 for no cap)."""
-    run_id = database.execute(
-        insert(db.runs)
-        .values(cap=body.cap, todos="[]", started_at=db.now())
-        .returning(db.runs.c.run_id)
-    ).scalar_one()
-    return run_row(database, run_id)
+@app.post("/api/runs", operation_id="create_run")
+def create_run(body: RunIn, database: Db) -> Run:
+    """Create a run for the agent's service, with the claims it will work."""
+    return runs.create(database, body)
 
 
-@app.get("/api/runs/latest", operation_id="get_latest_run")
-def get_latest_run(database: Read) -> Run | None:
-    """Get the latest run of the queue with its to-do list, or null before any."""
-    run_id = database.execute(select(func.max(db.runs.c.run_id))).scalar_one()
-    return run_row(database, run_id) if run_id else None
-
-
-@app.put("/api/runs/{run_id}/todos", operation_id="update_todos")
-def update_todos(run_id: int, body: TodosIn, database: Db) -> Run:
-    """Replace a run's to-do list with the agent's latest plan."""
-    run_row(database, run_id)
-    todos = json.dumps([t.model_dump() for t in body.todos])
-    database.execute(
-        update(db.runs).where(db.runs.c.run_id == run_id).values(todos=todos)
-    )
-    return run_row(database, run_id)
+@app.get("/api/runs/{run_id}/claims", operation_id="list_run_claims")
+def list_run_claims(run_id: int, database: Read) -> list[str]:
+    """List the ids of a run's claims, in the order it works them."""
+    return runs.claim_ids(database, run_id)
 
 
 @app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
-def finish_run(run_id: int, body: FinishIn, database: Db) -> Run:
-    """Finish a run with its summary for the handlers."""
-    run_row(database, run_id)
-    database.execute(
-        update(db.runs)
-        .where(db.runs.c.run_id == run_id)
-        .values(summary=body.summary, finished_at=db.now())
-    )
-    return run_row(database, run_id)
+def finish_run(run_id: int, body: FinishIn, database: OneWrite) -> Stopped:
+    """Mark a running run as finished, or as stopped partway."""
+    ended = runs.end(database, body.status, run_id)
+    if not ended:
+        raise conflict(f"Run {run_id} isn't running")
+    return Stopped(stopped=ended)
+
+
+@app.post("/api/runs/stop", operation_id="stop_open_runs")
+def stop_open_runs(database: OneWrite) -> Stopped:
+    """Mark every run still running as stopped, as the agent's service starts."""
+    return Stopped(stopped=runs.end(database, "stopped"))
+
+
+@app.get("/api/dispatches/latest", operation_id="get_latest_dispatch")
+def get_latest_dispatch(database: Read) -> Dispatch | None:
+    """Get the latest dispatch with its claims and summary, or null before any."""
+    return runs.latest_dispatch(database)

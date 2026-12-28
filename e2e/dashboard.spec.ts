@@ -60,40 +60,7 @@ test("a handler's sign-off reaches the agent", async ({ page, request }) => {
 test("the agent's instructions are shown read only", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Agent instructions" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Running the queue" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Working a claim" }),
-  ).toBeVisible();
-  await expect(page.getByText(/You are the UnderCover Agent/)).toHaveCount(2);
-});
-
-test("the queue shows the run's to-do list as it is ticked off", async ({
-  page,
-  request,
-}) => {
-  const run = (await (
-    await request.post("/api/runs", { data: { cap: 2 } })
-  ).json()) as { run_id: number };
-  const todos = `/api/runs/${String(run.run_id)}/todos`;
-  const plan = (first: string) => ({
-    todos: [
-      { content: "Work CLM-1005", status: first },
-      { content: "Work CLM-1006", status: "pending" },
-    ],
-  });
-  expect((await request.put(todos, { data: plan("in_progress") })).ok()).toBe(
-    true,
-  );
-
-  await page.goto("/");
-  await expect(page.getByText("Current run")).toBeVisible();
-  await expect(page.getByLabel("Work CLM-1005: In progress")).toBeVisible();
-  await expect(page.getByLabel("Work CLM-1006: To do")).toBeVisible();
-
-  await request.put(todos, { data: plan("completed") });
-  await expect(page.getByLabel("Work CLM-1005: Done")).toBeVisible();
+  await expect(page.getByText(/You are the UnderCover Agent/)).toBeVisible();
 });
 
 test("a claim lists the sections the agent read", async ({ page, request }) => {

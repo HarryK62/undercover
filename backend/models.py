@@ -9,7 +9,9 @@ Status = Literal[
 ]
 DecisionKind = Literal["approve", "decline", "refer"]
 StepKind = Literal["tool_call", "tool_result", "read", "reply", "error", "payment"]
-TodoStatus = Literal["pending", "in_progress", "completed", "left_for_handler"]
+RunKind = Literal["dispatch", "evaluation"]
+ClaimSet = Literal["evaluation", "held_out"]
+RunStatus = Literal["running", "finished", "stopped"]
 
 
 class Item(BaseModel):
@@ -207,23 +209,6 @@ class ReleaseIn(BaseModel):
     error: str = Field(min_length=1)
 
 
-class Todo(BaseModel):
-    content: str = Field(min_length=1)
-    status: TodoStatus
-
-
-class TodosIn(BaseModel):
-    todos: list[Todo]
-
-
-class RunIn(BaseModel):
-    cap: int = Field(ge=0)
-
-
-class FinishIn(BaseModel):
-    summary: str = Field(min_length=1)
-
-
 Benefit = Literal[
     "trip_cancellation",
     "trip_interruption",
@@ -266,10 +251,60 @@ class Payout(BaseModel):
     needs_sign_off: bool
 
 
-class Run(BaseModel):
+class RunIn(BaseModel):
+    """A run to create. A dispatch has no set, and is never tiny."""
+
+    kind: RunKind
+    claim_set: ClaimSet | None
+    tiny: bool
+    agents: int = Field(ge=1, le=25)
+    model: str
+    reasoning_effort: str
+
+
+class Run(RunIn):
     run_id: int
-    cap: int
-    todos: list[Todo]
-    summary: str | None
+    status: RunStatus
     started_at: str
     finished_at: str | None
+
+
+class FinishIn(BaseModel):
+    status: Literal["finished", "stopped"]
+
+
+class Stopped(BaseModel):
+    stopped: int
+
+
+class DispatchClaim(BaseModel):
+    """A claim in a dispatch, where it stands, and what it took in that dispatch."""
+
+    claim_id: str
+    summary: str
+    status: Status
+    decision: DecisionKind | None
+    payout: float | None
+    cost: float
+    seconds: float
+
+
+class HeldPayout(BaseModel):
+    claim_id: str
+    payout: float
+
+
+class DispatchSummary(BaseModel):
+    approved: int
+    declined: int
+    referred: int
+    held: list[HeldPayout]
+    left_for_handler: list[str]
+    in_progress: list[str]
+    waiting: list[str]
+
+
+class Dispatch(Run):
+    claims: list[DispatchClaim]
+    summary: DispatchSummary | None
+    cost: float

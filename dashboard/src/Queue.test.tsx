@@ -27,7 +27,7 @@ it("lists the claims with where each stands", async () => {
         status: "needs_handler",
       }),
     ],
-    "GET /api/runs/latest": null,
+    "GET /api/dispatches/latest": null,
   });
   render(<Queue />);
   const row = (await screen.findByText("Tom Becker")).closest("tr");
