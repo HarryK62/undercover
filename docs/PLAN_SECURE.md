@@ -157,18 +157,18 @@ No new dependencies: Mangum and the `server` group are already in `pyproject.tom
 
 On Supabase with the default model, after one `npm run seed`, once you've agreed to it. With `npm run dev` running:
 
-- [ ] A `curl` to an agent route without the key gets a 401
-- [ ] `uv run -m agent CLM-1001` works the claim, with the check as its first step
-- [ ] A dispatch works the other 25. CLM-1901 is referred with the check's reason, shown on its page, and no other claim is flagged. I compare the rest with the handlers' decisions, since single runs vary
-- [ ] Dana signs off a held payout on the dashboard and it's paid once
-- [ ] An evaluation of the evaluation set's `tiny` five flags none of them
+- [x] A `curl` to an agent route without the key gets a 401
+- [x] `uv run -m agent CLM-1001` works the claim, with the check as its first step
+- [x] A dispatch works the other 25. CLM-1901 is referred with the check's reason, shown on its page, and no other claim is flagged. I compare the rest with the handlers' decisions, since single runs vary
+- [x] Dana signs off a held payout on the dashboard and it's paid once
+- [x] An evaluation of the evaluation set's `tiny` five flags none of them
 
 Then, with `npm run dev` stopped:
 
-- [ ] The backend, started with `AWS_LAMBDA_FUNCTION_NAME` set and `DATABASE_URL` on port 6543, serves the claims to a signed-in handler
-- [ ] After `npm run build`, the backend on its own with uvicorn serves the dashboard at `http://127.0.0.1:8000`, where Dana signs in and sees the claims, checked with the Playwright MCP server
+- [x] The backend, started with `AWS_LAMBDA_FUNCTION_NAME` set and `DATABASE_URL` on port 6543, serves the claims to a signed-in handler
+- [x] After `npm run build`, the backend on its own with uvicorn serves the dashboard at `http://127.0.0.1:8000`, where Dana signs in and sees the claims, checked with the Playwright MCP server. The sign-in was in another browser, so the claims were checked from the backend's log instead
 - [x] `npm run check` is green with `.env` moved out of the way, and `.env` is put back
-- [ ] `STATUS.md` records the results and what they spent
+- [x] `STATUS.md` records the results and what they spent
 
 A claim has cost about $0.0012, and this works 31 claims with one small extra call each, so I expect well under $0.10.
 

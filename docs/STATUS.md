@@ -1,6 +1,6 @@
 # Status
 
-The claims pilot is built, from `docs/PLAN.md`, the agent's harness, from `docs/PLAN_HARNESS.md`, durable state, from `docs/PLAN_DURABLE.md`, and fewer round trips to Supabase between a sign-off and its payment, from `docs/PLAN_ROUND_TRIPS.md`. Every phase of each is done. Loading a claim's checkpoint once per resume, from `docs/PLAN_STATE_LOAD.md`, is done too. The swarm, from `docs/PLAN_SWARM.md`, is done. The database speedup, from `docs/PLAN_DB_SPEED.md`, is done. The improver, from `docs/PLAN_IMPROVE.md`, is done, with its live rounds below. The security changes before UnderCover goes on AWS, from `docs/PLAN_SECURE.md`, are under way: phase 1, the agent's API key, phase 2, the check for instructions hidden in a claim, phase 3, the agent's own API document and a sign-off that pays, and phase 4, an app that runs on Lambda, are done. The live checks are next.
+The claims pilot is built, from `docs/PLAN.md`, the agent's harness, from `docs/PLAN_HARNESS.md`, durable state, from `docs/PLAN_DURABLE.md`, and fewer round trips to Supabase between a sign-off and its payment, from `docs/PLAN_ROUND_TRIPS.md`. Every phase of each is done. Loading a claim's checkpoint once per resume, from `docs/PLAN_STATE_LOAD.md`, is done too. The swarm, from `docs/PLAN_SWARM.md`, is done. The database speedup, from `docs/PLAN_DB_SPEED.md`, is done. The improver, from `docs/PLAN_IMPROVE.md`, is done, with its live rounds below. The security changes before UnderCover goes on AWS, from `docs/PLAN_SECURE.md`, are done, with their live checks below: phase 1, the agent's API key, phase 2, the check for instructions hidden in a claim, phase 3, the agent's own API document and a sign-off that pays, and phase 4, an app that runs on Lambda.
 
 ## What's built
 
@@ -114,6 +114,24 @@ The same day, after `docs/PLAN_DB_SPEED.md`, with a round trip still at 565 ms a
 - **At N=3** the five `tiny` claims of the evaluation set averaged 44 s: 12 s the model, 16 s the backend and tools, 14 s the checkpointer.
 - **Scores:** 92% decision accuracy and 84% accuracy on the evaluation set, with $329 in mistakes. CLM-1023 and CLM-1025 were wrong again. CLM-1004 and CLM-1022 had the wrong payout this time, because the model left out an item it had counted before. CLM-1019 was right this time. The five `tiny` claims were all right.
 - No failed claims, 9 connections as `postgres`, and $0.036 for the two evaluations. CLM-1011 was signed off and paid once.
+
+### The security changes
+
+On 29 December 2026, on Supabase, after a reseed, with GPT-6 Luna at low reasoning effort:
+
+| Run | N | Claims | Run time | Model cost |
+| --- | --- | --- | --- | --- |
+| CLM-1001 on its own | 1 | 1 | not recorded | $0.0014 |
+| 1, dispatch | 8 | 25 | 214 s | $0.0319 |
+| 2, evaluation set's `tiny` | 5 | 5 | 79 s | $0.0061 |
+
+- **Spend:** $0.0394 for the models, and $0.0001 for the judge.
+- **The check:** it is the first step of the claims looked at. CLM-1901 was referred with its reason, which its page shows, and has no other step. No other claim was flagged, in the queue or in `tiny`.
+- **Decisions:** 23 of the 25 labelled claims in the queue matched the handlers, and all five of `tiny`. CLM-1019 ($210) and CLM-1025 ($71) were approved and paid where the handlers referred them, as in earlier runs. These are single runs.
+- **Sign-off:** Dana signed off CLM-1011 on the dashboard. It has one sign-off and one payment, of $1,150, and the agent's service then ended its thread without paying.
+- **Keys:** an agent route gave a 401 without the key and with a wrong one.
+- **The built dashboard:** the backend on its own served it at http://127.0.0.1:8000. The sign-in page was checked with Playwright. The sign-in itself was in another browser, and checked from the backend's log, where the claims were read with a 200.
+- **Lambda mode:** the same browser then read the claims, and a claim's page, from the backend with `AWS_LAMBDA_FUNCTION_NAME` set, the startup hook off and port 6543. From the laptop, the first request took 18 s, as it opens connections and reads the policies, documents and handlers, and a later claim took 4 s. AWS stops a Lambda function after 3 s unless its timeout is raised, so it needs a longer one, and a region near Supabase's, in Ireland. This hasn't been measured on AWS.
 
 ### Not met
 
