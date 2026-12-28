@@ -79,6 +79,13 @@ def shared_savers() -> Callable[[], Saver]:
     return savers()
 
 
+def new_saver() -> Saver:
+    """A checkpointer for the improver. It waits for the graph built as the service
+    starts, since two threads can't set up the checkpointer's tables at once."""
+    with building:
+        return shared_savers()()
+
+
 def graphs(version: int | None = None) -> Callable[[], ClaimGraph]:
     """Return what compiles a version's graph for each claim run, built once. A build
     that fails is tried again next time. A claim that a handler signed off has only
@@ -215,7 +222,7 @@ def evaluate(work: dict[str, Any], claim_set: str) -> bool:
 def work_round(work: dict[str, Any], decision: dict[str, Any] | None) -> None:
     """Carry on with a round in the background, then let go of `running`."""
     try:
-        improver.work_round(work, evaluate, shared_savers()(), decision)
+        improver.work_round(work, evaluate, new_saver, decision)
     except (httpx.HTTPError, api.Refused, api.Stopped):
         log.exception("The round's end couldn't be recorded")
     finally:

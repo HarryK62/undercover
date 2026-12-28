@@ -1,6 +1,8 @@
 import inspect
 import itertools
 import threading
+import time
+from functools import cache
 from typing import Any
 
 import pytest
@@ -247,6 +249,37 @@ def test_an_improver_that_fails_stops_the_round(desk):
     assert not service.running.locked()
 
 
+def test_a_round_that_cant_open_its_checkpointer_is_stopped(desk):
+    def down():
+        raise ConnectionError("Supabase is down")
+
+    desk.patch.setattr(service, "shared_savers", down)
+    desk.start()
+    assert desk.round()["note"] == "The improver failed (ConnectionError)."
+    assert not service.running.locked()
+
+
+def test_the_checkpointer_is_set_up_once_when_two_threads_need_it(desk, monkeypatch):
+    opened = []
+
+    def savers():
+        opened.append(1)
+        time.sleep(0.2)
+        return lambda: desk.saver
+
+    monkeypatch.setattr(service, "savers", savers)
+    monkeypatch.setattr(service, "shared_savers", cache(savers))
+    monkeypatch.setattr(service, "built", {})
+    monkeypatch.setattr(service, "graphs", real_graphs)
+    monkeypatch.setattr(service, "claim_graphs", lambda *_: lambda: None)
+    monkeypatch.setattr(service, "model", lambda _: None)
+    starting = threading.Thread(target=service.graphs)
+    starting.start()
+    service.new_saver()
+    starting.join()
+    assert len(opened) == 1
+
+
 def test_a_first_evaluation_cut_short_stops_the_round(desk):
     desk.patch.setattr(service, "dispatch", lambda *_: False)
     desk.start()
@@ -287,6 +320,7 @@ def test_a_round_stopped_as_it_works_starts_no_more_claims(desk, monkeypatch):
 
 
 harness_dispatch = service.dispatch
+real_graphs = service.graphs
 
 
 def test_the_improver_has_four_tools_and_no_way_round_our_rules():

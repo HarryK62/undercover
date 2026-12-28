@@ -332,14 +332,14 @@ def carry_on(hand: RoundInHand, saver: Saver, decision: dict[str, Any] | None) -
 def work_round(
     work: dict[str, Any],
     evaluate: Callable[[dict[str, Any], str], bool],
-    saver: Saver,
+    new_saver: Callable[[], Saver],
     decision: dict[str, Any] | None,
 ) -> None:
     """Carry on with a round, from its start or from a handler's decision, and stop it
     if the improver fails."""
     hand = RoundInHand(work, evaluate)
     try:
-        carry_on(hand, saver, decision)
+        carry_on(hand, new_saver(), decision)
     except api.Stopped as stopped:
         log.info(f"Round {hand.round_id}: {stopped}")
     # Whatever it is, the round must not be left looking as if it were working.
