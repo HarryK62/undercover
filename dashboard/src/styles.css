@@ -422,12 +422,12 @@ dd {
   gap: 0.2rem 1rem;
 }
 
-.context-file h3 {
-  margin-bottom: 0;
+.context-file + .context-file {
+  margin-top: 1rem;
 }
 
-.context-file:first-of-type h3 {
-  margin-top: 0;
+.context-file h3 {
+  margin: 0;
 }
 
 .context-file p {
@@ -439,7 +439,12 @@ dd {
   padding-left: 1.2rem;
 }
 
+.calculation {
+  margin-bottom: 1rem;
+}
+
 .calculation caption {
+  padding: 0 0.5rem;
   text-align: left;
   font-weight: 600;
 }

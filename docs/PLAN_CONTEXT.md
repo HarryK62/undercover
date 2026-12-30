@@ -85,7 +85,7 @@ The sign-off panel can tell the two cases apart without a new field: a claim tha
 - [x] Tests: every payout test gives the same amounts as before
 - [x] Tests: the agent's API document has exactly the six operations
 - [x] Tests: the instructions the model gets end with both documents' contents, and the stored version and the improver's view don't have them
-- [ ] `uv run -m context` answers a tool list and a call at `http://127.0.0.1:8006/mcp`, and `npm run dev` starts it with the rest
+- [x] `uv run -m context` answers a tool list and a call at `http://127.0.0.1:8006/mcp`, and `npm run dev` starts it with the rest
 - [x] `npm run check` is green, with `check:context` in it and `context/` under ruff, pyright and coverage
 
 ## Phase 3: A complete decision record
@@ -150,13 +150,13 @@ The sign-off panel can tell the two cases apart without a new field: a claim tha
 
 On Supabase with the default model, on the direct route with memory off, after one `npm run seed`, once you've agreed to it. With `npm run dev` running:
 
-- [ ] `uv run -m agent CLM-1001` records a complete decision, with no memory tool and no Gateway names in its steps
-- [ ] `uv run -m agent CLM-1005`, then `uv run -m agent CLM-1006`
-- [ ] A dispatch at N=25 works the other 23. CLM-1901 is referred by the check. I compare the rest with the handlers' decisions and earlier runs, since single runs vary
-- [ ] An evaluation of the evaluation set's five `tiny` claims
-- [ ] Dana sees the tool calls, the lookups with their sources, the Context used panel and the decision with its calculation, if it has one, on CLM-1005 and CLM-1006, checked through the Playwright MCP server
-- [ ] `npm run check` is green without `.env`, in a git worktree of the commit, so your `.env` isn't touched
-- [ ] `STATUS.md` records the results and what they spent
+- [x] `uv run -m agent CLM-1001` records a complete decision, with no memory tool and no Gateway names in its steps
+- [x] `uv run -m agent CLM-1005`, then `uv run -m agent CLM-1006`
+- [x] A dispatch at N=25 works the other 23. CLM-1901 is referred by the check. I compare the rest with the handlers' decisions and earlier runs, since single runs vary
+- [x] An evaluation of the evaluation set's five `tiny` claims
+- [x] Dana sees the tool calls, the lookups with their sources, the Context used panel and the decision with its calculation, if it has one, on CLM-1005 and CLM-1006, checked through the Playwright MCP server
+- [x] `npm run check` is green without `.env`, in a git worktree of the commit, so your `.env` isn't touched
+- [x] `STATUS.md` records the results and what they spent
 
 The last live run worked the same 31 claims for $0.04. The agent now looks up more, so I expect more than that, but still under $0.15.
 

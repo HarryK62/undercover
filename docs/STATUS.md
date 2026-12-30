@@ -139,6 +139,25 @@ On 29 December 2026, on Supabase, after a reseed, with GPT-6 Luna at low reasoni
 - **The built dashboard:** the backend on its own served it at http://127.0.0.1:8000. The sign-in page was checked with Playwright. The sign-in itself was in another browser, and checked from the backend's log, where the claims were read with a 200.
 - **Lambda mode:** the same browser then read the claims, and a claim's page, from the backend with `AWS_LAMBDA_FUNCTION_NAME` set, the startup hook off and port 6543. From the laptop, the first request took 18 s, as it opens connections and reads the policies, documents and handlers, and a later claim took 4 s. AWS stops a Lambda function after 3 s unless its timeout is raised, so set it to 30 s when the function is created, in `us-east-1` as the lab requires. This hasn't been measured on AWS.
 
+### The context layer, memory and the Gateway
+
+On 30 December 2026, on Supabase, after a reseed, with GPT-6 Luna at low reasoning effort, on the direct route with memory off. The results before it are in `saved_tests/2026-12-30-020316.json`. The Gateway and memory have not been run for real.
+
+| Run | N | Claims | Run time | Model cost |
+| --- | --- | --- | --- | --- |
+| CLM-1001, CLM-1005 and CLM-1006 on their own | 1 | 3 | not recorded | $0.0054 |
+| 1, dispatch | 25 | 23 | 166 s | $0.0385 |
+| 2, evaluation set's `tiny` | 5 | 5 | 90 s | $0.0082 |
+
+- **Spend:** $0.0522 for the models, and $0.0001 for the judge.
+- **Records:** all 31 decisions have who made them and the manual's version, and every approval has its calculation. Nothing was refused, so a real refusal hasn't been seen on the page.
+- **Decisions:** of the 25 labelled claims in the queue, 22 matched the handlers' decision and 21 the payout too. All five of `tiny` matched. CLM-1018 ($330), CLM-1023 ($61) and CLM-1025 ($71) were approved and paid where the handlers referred them, and CLM-1022 was paid $70 instead of $155. Each has been wrong in the same way in an earlier run. The run before this one matched 23. These are single runs.
+- **The check:** CLM-1901 was referred, with no other step. No other claim was flagged.
+- **The page:** Dana saw the tool calls, the lookups with their sources, the context used and the calculation on CLM-1005 and CLM-1006.
+- **Searches:** 96 of the 119 document searches found nothing. `search_documents` finds an exact word or phrase, and the model often sends a list of keywords. It then reads sections by number.
+- **Waiting for a sign-off:** CLM-1003 ($3,750), CLM-1008 ($2,240) and CLM-1011 ($1,150).
+- **After a reset,** the command line and the agent's service can both try to create the checkpoint tables. The service lost once, logged "The claim graph wasn't built at start", and built it with its first claim.
+
 ### Not met
 
 - **A sign-off is paid in 6 to 8 seconds, not five.** What is left is about 11 round trips, so it depends on the distance to Supabase, in Ireland. At the 250 ms a round trip took on 26 December it should be about 3 seconds.
