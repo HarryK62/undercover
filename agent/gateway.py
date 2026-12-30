@@ -1,15 +1,20 @@
 """The Gateway route for the claim agent's tools: MCP to an AgentCore Gateway, whose
-Policy may refuse a call. Every request is signed with the AWS CLI's credentials."""
+Policy may refuse a call. Every request is signed with the AWS CLI's credentials, or
+on Runtime with its role's."""
 
 import json
 import os
+import threading
 from collections.abc import Generator
+from functools import cache
 from typing import Any
 
 import boto3
+import botocore.session
 import httpx
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
+from botocore.credentials import Credentials
 from mcp.shared.exceptions import McpError
 
 from agent import mcp_client, memory
@@ -22,6 +27,22 @@ CONTEXT = "undercover-context"
 # How a refusal by the Gateway's Policy starts. Any other error is a fault.
 DENIED = "Tool Execution Denied"
 
+fetching = threading.Lock()
+
+
+@cache
+def credentials_and_region() -> tuple[Credentials, str]:
+    """The AWS credentials and region, kept for the whole process. On Runtime fetching
+    them is a request that sometimes fails, so it isn't done for each call, and is tried
+    more than once. boto3 renews them before they expire. A failure isn't kept."""
+    source = botocore.session.Session()
+    source.set_config_variable("metadata_service_num_attempts", 5)
+    session = boto3.Session(botocore_session=source)
+    credentials = session.get_credentials()
+    if credentials is None or session.region_name is None:
+        raise RuntimeError("The Gateway needs AWS credentials and a region")
+    return credentials, session.region_name
+
 
 class Signed(httpx.Auth):
     """Signs each request with AWS Signature Version 4, as the lab does."""
@@ -29,13 +50,9 @@ class Signed(httpx.Auth):
     requires_request_body = True
 
     def __init__(self) -> None:
-        session = boto3.Session()
-        credentials = session.get_credentials()
-        if credentials is None or session.region_name is None:
-            raise RuntimeError("The Gateway needs the AWS CLI's credentials and region")
-        self.signer = SigV4Auth(
-            credentials.get_frozen_credentials(), SERVICE, session.region_name
-        )
+        with fetching:
+            credentials, region = credentials_and_region()
+        self.signer = SigV4Auth(credentials.get_frozen_credentials(), SERVICE, region)
 
     def auth_flow(
         self, request: httpx.Request

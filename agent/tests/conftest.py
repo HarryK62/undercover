@@ -7,6 +7,7 @@ from jwt import PyJWKClient
 from openrouter.decisions import Decisions
 
 from agent import api, dispatcher, entrypoint, harness
+from agent import gateway as gateway_route
 from agent.tests import standin
 from backend import agent_service
 from backend.main import app
@@ -116,6 +117,8 @@ def on_gateway(api_client, context_layer, monkeypatch, tmp_path):
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "a-made-up-secret")
     monkeypatch.setenv("AWS_SESSION_TOKEN", "a-session-token")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "eu-west-2")
+    gateway_route.credentials_and_region.cache_clear()
     with standin.gateway(api_client, context_layer) as (gateway, url):
         monkeypatch.setenv("UNDERCOVER_GATEWAY_URL", url)
         yield gateway
+    gateway_route.credentials_and_region.cache_clear()

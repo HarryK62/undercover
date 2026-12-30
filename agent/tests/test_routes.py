@@ -1,7 +1,9 @@
 """The claim agent's tools and its payment, through a stand-in Gateway and directly."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 
+import boto3
 import httpx
 import pytest
 from langchain_core.utils.function_calling import convert_to_openai_tool
@@ -268,15 +270,43 @@ def test_requests_are_signed_for_agentcore(api_client, on_gateway):
 
 def test_the_gateway_needs_credentials(monkeypatch, on_gateway):
     monkeypatch.setattr(gateway.boto3, "Session", NoCredentials)
-    with pytest.raises(RuntimeError, match="AWS CLI's credentials"):
+    with pytest.raises(RuntimeError, match="needs AWS credentials"):
         gateway.call("get_claim", {"claim_id": "CLM-1001"})
 
 
 class NoCredentials:
     region_name = "eu-west-2"
 
+    def __init__(self, botocore_session):
+        pass
+
     def get_credentials(self):
         return None
+
+
+def test_the_credentials_are_fetched_once_for_every_call(monkeypatch, on_gateway):
+    made = []
+
+    class Counted(boto3.Session):
+        def __init__(self, **given):
+            made.append(given["botocore_session"])
+            super().__init__(**given)
+
+    monkeypatch.setattr(gateway.boto3, "Session", Counted)
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda _: gateway.Signed(), range(16)))
+    gateway.call("get_claim", {"claim_id": "CLM-1001"})
+    assert len(made) == 1
+    assert made[0].get_config_variable("metadata_service_num_attempts") == 5
+
+
+def test_credentials_that_couldnt_be_fetched_are_fetched_again(monkeypatch, on_gateway):
+    with monkeypatch.context() as failing:
+        failing.setattr(gateway.boto3, "Session", NoCredentials)
+        with pytest.raises(RuntimeError, match="needs AWS credentials"):
+            gateway.Signed()
+    gateway.call("get_claim", {"claim_id": "CLM-1001"})
+    assert len(on_gateway.headers) == 3
 
 
 def test_a_gateway_that_cant_be_reached_is_tried_again(
