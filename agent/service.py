@@ -70,8 +70,9 @@ class OneAtATime:
 running = OneAtATime()
 
 
-# What compiles the claim graph of each version used since the service started.
-built: dict[int, Callable[[], ClaimGraph]] = {}
+# What compiles the claim graph of each version used since the service started, and
+# whether it's for evaluations, which have no memory.
+built: dict[tuple[int, bool], Callable[[], ClaimGraph]] = {}
 
 
 @cache
@@ -87,15 +88,17 @@ def new_saver() -> Saver:
         return shared_savers()()
 
 
-def graphs(version: int | None = None) -> Callable[[], ClaimGraph]:
+def graphs(
+    version: int | None = None, evaluation: bool = False
+) -> Callable[[], ClaimGraph]:
     """Return what compiles a version's graph for each claim run, built once. A build
     that fails is tried again next time. A claim that a handler signed off has only
     its thread to end, which is the same in every version, so it asks for none."""
     with building:
         if version is None and built:
             return next(iter(built.values()))
-        if version in built:
-            return built[version]
+        if version is not None and (version, evaluation) in built:
+            return built[version, evaluation]
         used = (
             api.get_configuration(version)
             if version
@@ -106,8 +109,9 @@ def graphs(version: int | None = None) -> Callable[[], ClaimGraph]:
             model(api.get_check_setup()),
             used,
             shared_savers(),
+            evaluation=evaluation,
         )
-        built[used["version"]] = made
+        built[used["version"], evaluation] = made
         return made
 
 
@@ -189,7 +193,7 @@ def work_through(run: dict[str, Any]) -> bool:
     """Work a run's claims and record how it ended. Return whether it finished."""
     run_id = run["run_id"]
     try:
-        new_graph = graphs(run["version"])
+        new_graph = graphs(run["version"], run["kind"] == "evaluation")
         if run["round_id"] is not None:
             new_graph = tagged(new_graph, f"round-{run['round_id']}")
         finished = dispatch(new_graph, run["agents"], run_id, [])

@@ -47,8 +47,13 @@ def steps(client, claim_id="CLM-1001"):
 
 
 def test_the_model_gets_the_same_tools_on_each_route():
-    direct_tools = [convert_to_openai_tool(t) for t in tools.claim_tools(direct, 1)]
-    gateway_tools = [convert_to_openai_tool(t) for t in tools.claim_tools(gateway, 1)]
+    direct_tools = [
+        convert_to_openai_tool(t) for t in tools.claim_tools(direct, 1, remembers=False)
+    ]
+    gateway_tools = [
+        convert_to_openai_tool(t)
+        for t in tools.claim_tools(gateway, 1, remembers=False)
+    ]
     assert direct_tools == gateway_tools
     inputs = {
         t["function"]["name"]: list(t["function"]["parameters"]["properties"])

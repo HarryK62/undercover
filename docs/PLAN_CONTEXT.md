@@ -121,13 +121,13 @@ The sign-off panel can tell the two cases apart without a new field: a claim tha
 
 **The instructions.** `claim.md` says what memory is for, and that the claim history in our records is what counts for repeat claims. The improver's list of the agent's tools is in `agent/improver.py`, as we have no `improver.md`, so I change it there.
 
-- [ ] Tests, with a stand-in store: an approval, a decline and a referral by the claim agent each save the two events under the customer and the claim, with no story or documents in them
-- [ ] Tests: nothing is saved for a claim the check referred, or for an evaluation's copy
-- [ ] Tests: a claim carried on after a restart or a sign-off isn't saved again
-- [ ] Tests: a search covers only the claim's customer, and leaves out its own summary
-- [ ] Tests: no memory tool with memory off or in an evaluation, including when the service runs a dispatch and an evaluation of one version
-- [ ] Tests: with AgentCore failing, the claim keeps its decision and is paid, and a search is a refusal
-- [ ] `npm run check` is green
+- [x] Tests, with a stand-in store: an approval, a decline and a referral by the claim agent each save the two events under the customer and the claim, with no story or documents in them
+- [x] Tests: nothing is saved for a claim the check referred, or for an evaluation's copy
+- [x] Tests: a claim carried on after a restart or a sign-off isn't saved again
+- [x] Tests: a search covers only the claim's customer, and leaves out its own summary
+- [x] Tests: no memory tool with memory off or in an evaluation, including when the service runs a dispatch and an evaluation of one version
+- [x] Tests: with AgentCore failing, the claim keeps its decision and is paid, and a search is a refusal
+- [x] `npm run check` is green
 
 ## Phase 5: Every step on the claim page
 

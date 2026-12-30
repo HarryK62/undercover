@@ -29,7 +29,7 @@ def context_layer():
 def direct_route(monkeypatch, context_layer):
     """The agent's tools go to the app and the context layer themselves, whatever is in
     the environment."""
-    for name in ("UNDERCOVER_API", "UNDERCOVER_GATEWAY_URL"):
+    for name in ("UNDERCOVER_API", "UNDERCOVER_GATEWAY_URL", "UNDERCOVER_MEMORY_ID"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("UNDERCOVER_CONTEXT", context_layer)
 

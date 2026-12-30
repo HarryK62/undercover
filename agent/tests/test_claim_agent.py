@@ -52,7 +52,9 @@ def test_a_claim_under_the_limit_is_paid_by_the_graph(api_client):
         ("reply", "Approved $420.00."),
         ("payment", "Paid $420.00"),
     ]
-    assert "pay_claim" not in {t.name for t in tools.claim_tools(direct, 1)}
+    assert "pay_claim" not in {
+        t.name for t in tools.claim_tools(direct, 1, remembers=False)
+    }
 
 
 def test_a_payout_over_the_limit_waits_for_sign_off(api_client):
@@ -113,7 +115,9 @@ def test_read_tools(api_client):
     work(mine)
     assert '"plan": "premium"' in mine.seen[1]
     assert "CLM-0412" in mine.seen[2]
-    by_name: dict[str, Any] = {t.name: t for t in tools.claim_tools(direct, 1)}
+    by_name: dict[str, Any] = {
+        t.name: t for t in tools.claim_tools(direct, 1, remembers=False)
+    }
     text = by_name["read_section"].invoke({"document": "claims_manual", "number": 10})
     assert '"title": "10. Meals without receipts"' in text
     assert "flat $35" in text

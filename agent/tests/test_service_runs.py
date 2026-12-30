@@ -51,7 +51,7 @@ def held_dispatch(monkeypatch):
         return finish.wait(10)
 
     monkeypatch.setattr(service, "dispatch", dispatch)
-    monkeypatch.setattr(service, "graphs", lambda version=None: None)
+    monkeypatch.setattr(service, "graphs", lambda *_: None)
     yield finish
     finish.set()
 
@@ -98,7 +98,7 @@ def test_a_sign_off_is_paid_during_a_dispatch(
     llm = calls(decision("approve", 3750), reply="Waiting.")
     graph = claim_graph(llm, saver)
     harness.work_claim("CLM-1003", graph, None)
-    monkeypatch.setattr(service, "graphs", lambda version=None: lambda: graph)
+    monkeypatch.setattr(service, "graphs", lambda *_: lambda: graph)
     monkeypatch.setattr(agent_service, "resume_claim", service.carry_on_with)
     agent.post("/dispatches", json={"agents": 3})
     wait_for(lambda: latest(api_client))
@@ -115,7 +115,7 @@ def test_a_service_that_starts_marks_runs_left_running_as_stopped(
 ):
     api.create_run("dispatch", None, False, 3)
     monkeypatch.setattr(service, "LOOK_AGAIN", 0.01)
-    monkeypatch.setattr(service, "graphs", lambda version=None: None)
+    monkeypatch.setattr(service, "graphs", lambda *_: None)
     up = threading.Event()
     real_stop = api.stop_open_runs
 
@@ -149,7 +149,7 @@ def test_the_service_wont_start_without_the_key(monkeypatch):
 
 def test_a_key_the_backend_refuses_is_logged_once(api_client, monkeypatch, caplog):
     monkeypatch.setattr(service, "LOOK_AGAIN", 0)
-    monkeypatch.setattr(service, "graphs", lambda version=None: None)
+    monkeypatch.setattr(service, "graphs", lambda *_: None)
     replies = iter([401, 401, 200])
 
     def stop():

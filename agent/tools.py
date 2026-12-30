@@ -10,7 +10,7 @@ from langchain.tools import ToolRuntime, tool
 from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field
 
-from agent import api
+from agent import api, memory
 
 DOCUMENT_TITLES = {
     "policy_wording": "Policy wording",
@@ -227,6 +227,18 @@ def context_tools(route: Route) -> list[BaseTool]:
     ]
 
 
-def claim_tools(route: Route, version: int) -> list[BaseTool]:
+@tool(memory.TOOL)
+def search_memory(query: str, runtime: ToolRuntime[ClaimContext]) -> str:
+    """Search what we remember about this claim's customer from their earlier claims."""
+    claim = runtime.context
+    if runtime.store is None:
+        raise api.Refused("There is no memory to search")
+    return json.dumps(
+        memory.search(runtime.store, claim.customer_id, claim.claim_id, query)
+    )
+
+
+def claim_tools(route: Route, version: int, *, remembers: bool) -> list[BaseTool]:
     """A version's tools on one route. They are the same on each."""
-    return [*record_tools(route, version), *context_tools(route)]
+    ours = [*record_tools(route, version), *context_tools(route)]
+    return [*ours, search_memory] if remembers else ours

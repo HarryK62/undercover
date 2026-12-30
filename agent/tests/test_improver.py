@@ -44,7 +44,7 @@ class Desk:
         self.wrong = [5, 5, 5]
         monkeypatch.setattr(improver, "model", self.model)
         monkeypatch.setattr(service, "dispatch", self.dispatch)
-        monkeypatch.setattr(service, "graphs", lambda version=None: lambda: None)
+        monkeypatch.setattr(service, "graphs", lambda *_: lambda: None)
         monkeypatch.setattr(service, "shared_savers", lambda: lambda: self.saver)
 
     def model(self, configuration, **options):
@@ -307,7 +307,7 @@ def test_a_round_stopped_as_it_works_starts_no_more_claims(desk, monkeypatch):
 
     llm = Stopping(messages=itertools.repeat(AIMessage("I'll decide it.")))
     graph = claim_graph(llm, InMemorySaver())
-    monkeypatch.setattr(service, "graphs", lambda version=None: lambda: graph)
+    monkeypatch.setattr(service, "graphs", lambda *_: lambda: graph)
     monkeypatch.setattr(service, "dispatch", harness_dispatch)
     desk.start()
     assert desk.round()["stage"] == "stopped"

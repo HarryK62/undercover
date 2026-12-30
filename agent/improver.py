@@ -57,10 +57,17 @@ only helps if it holds for claims in general.
 
 ## What the claim agent works from
 
-- Its instructions, with the contents of the policy wording and the claims manual, and \
-tools to search both and read any section.
+- Its instructions. Our code adds the contents of the policy wording and the claims \
+manual to their end, so leave those out of a change.
+- `search_documents` and `read_section`, for both documents.
+- `lookup_term`, `describe_fields`, `get_plan`, `get_claim_rules` and \
+`search_reference_data`, for our definitions, our plans, the rules for every claim and \
+facts from outside, such as storms and strikes.
 - The claim, the customer's policy with its plan, and the customer's earlier claims.
-- A tool that works out a payout by our rules from the covered lines it is given.
+- `calculate_payout`, which works out a payout by our rules from the covered lines it \
+is given. An approval must record that payout.
+- `search_memory`, for what we remember of the customer's earlier claims. It never has \
+this in an evaluation.
 - It never sees our handlers' decisions, the judge's grades or your notes.
 
 ## What to know about your work

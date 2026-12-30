@@ -106,10 +106,12 @@ def checker(*answers, failures=()):
     return StubModel(messages=messages, failures=list(failures))
 
 
-def claim_graph(llm, saver, check=None):
+def claim_graph(llm, saver, check=None, evaluation=False):
     """The current version's claim graph for one claim run, on stub models."""
     used = api.get_current_configuration()
-    return claim_graphs(llm, check or checker(), used, lambda: saver)()
+    return claim_graphs(
+        llm, check or checker(), used, lambda: saver, evaluation=evaluation
+    )()
 
 
 def decision(kind, payout):

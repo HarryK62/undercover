@@ -47,7 +47,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
 
-from agent import api, check, direct, gateway
+from agent import api, check, direct, gateway, memory
 from agent.tools import ClaimContext, Route, claim_text, claim_tools
 
 log = logging.getLogger(__name__)
@@ -287,8 +287,10 @@ class ClaimNodes:
         checker: BaseChatModel,
         used: dict[str, Any],
         route: Route,
+        *,
+        remembers: bool,
     ) -> None:
-        tools = claim_tools(route, used["version"])
+        tools = claim_tools(route, used["version"], remembers=remembers)
         # The documents' contents are as the app has them now, and no part of a version.
         instructions = f"{used['instructions'].rstrip()}\n\n{used['contents']}"
         self.route = route
@@ -379,6 +381,17 @@ class ClaimNodes:
         return None
 
 
+def remember(state: ClaimState, runtime: Runtime[ClaimContext]) -> Command[Any]:
+    """Save the claim and the agent's decision to the customer's memory, then settle the
+    claim. A node of its own, so work carried on later doesn't save them again."""
+    claim = api.get_claim(runtime.context.claim_id)
+    then = settle(claim)
+    # A copy may be worked by name, outside its evaluation.
+    if runtime.store and claim["evaluation_id"] is None:
+        memory.save(runtime.store, claim)
+    return Command(goto=then)
+
+
 def sign_off(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
     """Wait for a handler to sign off a payout the agent can't pay, which pays it.
 
@@ -415,10 +428,13 @@ def after_check(state: ClaimState) -> str:
 
 
 def after_agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
-    """Run the tools the model asked for, or settle the claim."""
+    """Run the tools the model asked for, or settle the claim, after saving it to
+    memory if there is one."""
     last = state["messages"][-1]
     if isinstance(last, AIMessage) and last.tool_calls:
         return "tools"
+    if runtime.store:
+        return "remember"
     return settle(api.get_claim(runtime.context.claim_id))
 
 
@@ -433,15 +449,25 @@ def claim_graphs(
     checker: BaseChatModel,
     used: dict[str, Any],
     new_saver: Callable[[], Saver],
+    *,
+    evaluation: bool = False,
 ) -> Callable[[], ClaimGraph]:
     """Build a version's claim graph once, and return a function that compiles it for
-    one claim run, with a checkpointer of its own."""
-    nodes = ClaimNodes(llm, checker, used, tool_route())
+    one claim run, with a checkpointer of its own. An evaluation has no memory, so its
+    scores don't depend on what came before."""
+    store = None if evaluation else memory.store()
+    nodes = ClaimNodes(llm, checker, used, tool_route(), remembers=store is not None)
     builder = StateGraph(ClaimState, context_schema=ClaimContext)
     builder.add_node("check", nodes.check, retry_policy=retry(model_failed))
     builder.add_node("refer", refer, retry_policy=retry(httpx.TransportError))
     builder.add_node("agent", nodes.agent, retry_policy=retry(model_failed))
     builder.add_node("tools", nodes.tools, retry_policy=retry(httpx.TransportError))
+    builder.add_node(
+        "remember",
+        remember,
+        retry_policy=retry(httpx.TransportError),
+        destinations=("sign_off", "pay", END),
+    )
     builder.add_node("sign_off", sign_off)
     builder.add_node(
         "pay",
@@ -454,11 +480,11 @@ def claim_graphs(
     builder.add_conditional_edges("check", after_check, ["refer", "agent"])
     builder.add_edge("refer", END)
     builder.add_conditional_edges(
-        "agent", after_agent, ["tools", "sign_off", "pay", END]
+        "agent", after_agent, ["tools", "remember", "sign_off", "pay", END]
     )
     builder.add_edge("tools", "agent")
     builder.add_edge("sign_off", END)
-    return lambda: builder.compile(checkpointer=new_saver())
+    return lambda: builder.compile(checkpointer=new_saver(), store=store)
 
 
 def describe(error: Exception) -> str:

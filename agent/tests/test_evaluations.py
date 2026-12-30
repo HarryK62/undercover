@@ -46,7 +46,7 @@ def test_an_evaluation_from_start_to_scoreboard(api_client, monkeypatch):
         calls(decision("decline", 0), reply="Declined.", cost=0.001),
         calls(decision("refer", 0), reply="Referred.", cost=0.001),
     )
-    monkeypatch.setattr(service, "graphs", lambda version: graphs)
+    monkeypatch.setattr(service, "graphs", lambda *_: graphs)
     with TestClient(service.app) as agent:
         body = {"agents": 1, "claim_set": "evaluation", "tiny": True}
         assert agent.post("/evaluations", json=body).status_code == 202
@@ -128,7 +128,9 @@ def test_the_agent_isnt_told_it_has_a_copy(api_client):
 
 def test_the_agent_cant_read_the_scoreboard():
     functions = dict(inspect.getmembers(api, inspect.isfunction))
-    asked = " ".join(functions) + " ".join(t.name for t in tools.claim_tools(direct, 1))
+    asked = " ".join(functions) + " ".join(
+        t.name for t in tools.claim_tools(direct, 1, remembers=False)
+    )
     hidden = "evaluation|score|answer|handler|start_dispatch|versions|recipe|setting"
     assert not re.search(hidden, asked)
     source = inspect.getsource(api)

@@ -12,7 +12,7 @@ from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
 from mcp.shared.exceptions import McpError
 
-from agent import mcp_client
+from agent import mcp_client, memory
 from agent.api import OPERATIONS, Refused
 
 URL = "UNDERCOVER_GATEWAY_URL"
@@ -57,7 +57,10 @@ class Signed(httpx.Auth):
 
 
 def shown(operation: str) -> str:
-    """An operation's name as the Gateway has it, with its target."""
+    """An operation's name as the Gateway has it, with its target. Memory's tool is
+    our own."""
+    if operation == memory.TOOL:
+        return operation
     target = APP if operation in OPERATIONS else CONTEXT
     return f"{target}___{operation}"
 

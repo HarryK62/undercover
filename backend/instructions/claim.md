@@ -11,6 +11,7 @@ Reach the decision a senior handler would agree with: approve the claim with the
 - The claims manual, the handlers' guide to what the wording leaves open: the three decisions and when to refer, how handlers work a claim, the documents each benefit needs, how to work out a payout, how to read clauses that don't fit a claim neatly, what to do when the story and the documents disagree, repeat claims and meals without receipts.
 - UnderCover's own definitions and rules: the terms the wording defines (`lookup_term`), what each field in our records means (`describe_fields`), each plan's limits and the add-ons (`get_plan`), and the rules for every claim (`get_claim_rules`).
 - Facts from outside that claims turn on, such as named storms, strikes, places and product prices (`search_reference_data`).
+- What we remember about this customer from their earlier claims, when you have `search_memory`. It adds what happened on them. The customer's earlier claims in our records are still what counts for repeat claims.
 
 Neither document is given to you whole. Their contents are at the end of these instructions, `search_documents` finds the sections that mention a word or phrase, and `read_section` reads one. Read every section that bears on the claim, and rely on what it says rather than on what you expect it to say.
 
