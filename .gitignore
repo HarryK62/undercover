@@ -59,7 +59,7 @@ labs/undercoverlab/agentcore/aws-targets.json
 *.sqlite3
 qdrant_data/
 
-# Results saved by npm run seed before it starts again
+# Results saved from earlier tests
 saved_tests/
 
 # Claims desks made by the Week 1 Day 5 labs

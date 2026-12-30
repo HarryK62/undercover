@@ -1,7 +1,7 @@
 """Start the database again from the seed data: `npm run seed`.
 
-It saves the results so far in saved_tests/, asks first, and refuses while the app is
-running. On Supabase this drops the undercover schema, the agent's checkpoints included.
+It asks first, as nothing is kept, and refuses while the app is running. On Supabase
+this drops the undercover schema, the agent's checkpoints included.
 """
 
 import argparse
@@ -9,9 +9,8 @@ import sys
 
 import httpx
 from sqlalchemy import Connection, func, inspect, select, table
-from sqlalchemy.exc import DatabaseError
 
-from backend import agent_service, db, saved
+from backend import agent_service, db
 
 BACKEND = "http://127.0.0.1:8000/api/health"
 SHOWN = {
@@ -78,20 +77,6 @@ def confirmed() -> bool:
         return False
 
 
-def save() -> None:
-    print("Saving the results. On Supabase this takes about 40 seconds.")
-    try:
-        with db.session() as database:
-            path = saved.save(database)
-    except DatabaseError:
-        sys.exit(
-            "The results couldn't be read, perhaps because the tables are from an "
-            "earlier version of the code. Nothing was deleted. To reset without "
-            "saving them: npm run seed -- --no-save"
-        )
-    print(f"Saved the results in {path}")
-
-
 def check() -> None:
     """Say what the database starts with, and fail if it isn't a fresh start."""
     with db.session() as database:
@@ -119,7 +104,6 @@ def main() -> None:
 def command(arguments: list[str]) -> None:
     parser = argparse.ArgumentParser(prog="npm run seed --", description=__doc__)
     parser.add_argument("--yes", action="store_true", help="don't ask first")
-    parser.add_argument("--no-save", action="store_true", help="don't save the results")
     options = parser.parse_args(arguments)
     if parts := running():
         sys.exit(f"Stop {' and '.join(parts)} first. Nothing was deleted.")
@@ -132,8 +116,6 @@ def command(arguments: list[str]) -> None:
             print(f"  {SHOWN[name]}: {count}")
         if not options.yes and not confirmed():
             sys.exit("Nothing was deleted.")
-        if not options.no_save:
-            save()
     main()
     check()
 

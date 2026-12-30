@@ -1,10 +1,8 @@
-import json
-
 import httpx
 import pytest
 from sqlalchemy import text
 
-from backend import db, saved, seed
+from backend import db, seed
 from backend.tests.evaluations import evaluate
 from backend.tests.tokens import DANA
 
@@ -17,12 +15,6 @@ def nothing_running(monkeypatch):
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(seed.httpx, "get", refused)
-
-
-@pytest.fixture(autouse=True)
-def folder(tmp_path, monkeypatch):
-    monkeypatch.setattr(saved, "FOLDER", tmp_path / "saved_tests")
-    return tmp_path / "saved_tests"
 
 
 @pytest.fixture
@@ -44,19 +36,15 @@ def evaluations(client):
     return len(client.get("/api/evaluations", headers=DANA).json())
 
 
-def test_a_reset_saves_the_results_and_starts_again(used, folder, monkeypatch, capsys):
-    before = used.get("/api/evaluations", headers=DANA).json()
+def saved_files():
+    return sorted((db.ROOT / "saved_tests").glob("*"))
+
+
+def test_a_reset_starts_again_and_writes_no_file(used, monkeypatch, capsys):
+    before = saved_files()
     answer(monkeypatch, " Reset ")
     seed.command([])
-    (path,) = folder.iterdir()
-    results = json.loads(path.read_text(encoding="utf-8"))
-    (evaluation,) = results["evaluations"]
-    assert evaluation["scores"] == before[0]["scores"]
-    assert len(evaluation["claims"]) == 5
-    assert results["settings"]["accuracy_floor"] == 0.7
-    assert len(results["queue"]) == 26
-    assert results["versions"][0]["instructions"].startswith("You are")
-    assert results["recipes"][0]["version"] == 1
+    assert saved_files() == before
     assert evaluations(used) == 0
     assert (
         used.get("/api/settings", headers=DANA).json()["settings"]["accuracy_floor"]
@@ -71,12 +59,11 @@ def test_a_reset_saves_the_results_and_starts_again(used, folder, monkeypatch, c
 
 
 @pytest.mark.parametrize("reply", ["", "yes", "no"])
-def test_any_other_answer_deletes_nothing(used, folder, monkeypatch, reply):
+def test_any_other_answer_deletes_nothing(used, monkeypatch, reply):
     answer(monkeypatch, reply)
     with pytest.raises(SystemExit, match="Nothing was deleted"):
         seed.command([])
     assert evaluations(used) == 1
-    assert not folder.exists()
 
 
 def test_with_nobody_to_ask_nothing_is_deleted(used, monkeypatch):
@@ -89,11 +76,16 @@ def test_with_nobody_to_ask_nothing_is_deleted(used, monkeypatch):
     assert evaluations(used) == 1
 
 
-def test_yes_doesnt_ask_and_no_save_leaves_no_file(used, folder, monkeypatch):
+def test_yes_doesnt_ask(used, monkeypatch):
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("It asked"))
-    seed.command(["--yes", "--no-save"])
+    seed.command(["--yes"])
     assert evaluations(used) == 0
-    assert not folder.exists()
+
+
+def test_there_is_no_option_to_save(used):
+    with pytest.raises(SystemExit):
+        seed.command(["--yes", "--no-save"])
+    assert evaluations(used) == 1
 
 
 @pytest.mark.parametrize("slow", [False, True])
@@ -111,24 +103,17 @@ def test_it_refuses_while_the_app_is_running(used, monkeypatch, slow):
     assert evaluations(used) == 1
 
 
-def test_results_that_cant_be_read_are_not_deleted(used, folder):
-    """As when the tables are from an earlier version of the code."""
+def test_tables_from_an_earlier_version_can_be_reset(used):
     with db.session() as database:
         database.execute(text("ALTER TABLE runs RENAME COLUMN judge_cost TO old_cost"))
-    with pytest.raises(SystemExit, match="Nothing was deleted"):
-        seed.command(["--yes"])
-    with db.session() as database:
-        assert database.execute(text("SELECT count(*) FROM runs")).scalar() == 1
-    seed.command(["--yes", "--no-save"])
+    seed.command(["--yes"])
     assert evaluations(used) == 0
-    assert not folder.exists()
 
 
-def test_a_new_database_is_seeded_without_a_question(tmp_path, monkeypatch, folder):
+def test_a_new_database_is_seeded_without_a_question(tmp_path, monkeypatch):
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "new.db"))
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("It asked"))
     seed.command([])
-    assert not folder.exists()
 
 
 def test_a_reset_that_leaves_something_behind_fails(used, monkeypatch):
