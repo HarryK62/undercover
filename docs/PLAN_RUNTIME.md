@@ -178,13 +178,13 @@ In a scratch folder, with no model calls and nothing sent to AWS or Supabase.
 
 On Supabase with the default model, on the direct route with memory off, after one `npm run seed`, once you've agreed to it. With `npm run dev` running:
 
-- [ ] A dispatch at N=25 works the queue, and starting another while it runs is refused on the dashboard
-- [ ] Dana sends one claim over the limit back with a note. The agent decides it again, and the page shows both decisions and the note, checked through the Playwright MCP server
-- [ ] Dana signs off another. It is paid, and the agent's work on it ends
-- [ ] An evaluation of the evaluation set's five `tiny` claims
-- [ ] `runtime/main.py` answers the health check on the laptop, with `npm run dev` stopped
-- [ ] `npm run check` is green without `.env`, in a git worktree of the commit, so your `.env` isn't touched
-- [ ] `STATUS.md` records the results and what they spent
+- [x] A dispatch at N=25 works the queue, and starting another while it runs is refused on the dashboard
+- [x] Dana sends one claim over the limit back with a note. The agent decides it again, and the page shows both decisions and the note, checked through the Playwright MCP server
+- [x] Dana signs off another. It is paid, and the agent's work on it ends
+- [x] An evaluation of the evaluation set's five `tiny` claims
+- [x] `runtime/main.py` answers the health check on the laptop, with `npm run dev` stopped
+- [x] `npm run check` is green without `.env`, in a git worktree of the commit, so your `.env` isn't touched
+- [x] `STATUS.md` records the results and what they spent
 
 The last run like this cost $0.05 for the models, so I expect less than $0.15. You'll need to type Dana's password in the browser.
 

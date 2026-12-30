@@ -67,6 +67,25 @@ On Windows, stopping `npm run dev` can leave the backend's worker process runnin
 
 ## Last run
 
+### The agent as an AgentCore app
+
+On 30 December 2026, on Supabase, after a reseed, with GPT-6 Luna at low reasoning effort, on the direct route with memory off:
+
+| Run | N | Claims | Run time | Model cost |
+| --- | --- | --- | --- | --- |
+| 1, dispatch | 25 | 26 | 192 s | $0.0394 |
+| CLM-1008, sent back | 1 | 1 | not recorded | $0.0012 |
+| 2, evaluation set's `tiny` | 5 | 5 | 72 s | $0.0072 |
+
+- **Spend:** $0.0478 for the models, and $0.0001 for the judge.
+- **One at a time:** a second dispatch, started on the dashboard while the first ran, was refused with "A dispatch is already running. Try again when it has finished." That was a second start by hand, so two at one moment haven't been tried on Postgres.
+- **The first start got a 504, though its work went on.** The agent took 17.1 s to answer and the backend waits 10. The reseed had dropped the checkpointer's tables, and making them again takes about 20 more statements at 250 to 560 ms each. That cause is worked out from the checkpointer's code, not timed. With the tables there, getting ready took 5.1 and 5.6 s in two tries, and fetching the run about 1 s more. So expect it on the first start after a reseed.
+- **Sent back:** Dana sent CLM-1008 back with a note. The agent read the claim and the wording again and approved the same $2,240, with a new reason. The page shows both decisions and the note, and the claim waits for a sign-off again.
+- **Sign-off:** Dana signed off CLM-1011. It has one sign-off and one payment, of $1,150, and its graph has ended.
+- **Decisions:** of the 25 labelled claims in the queue, 22 matched the handlers' decision and 21 the payout too. CLM-1018 ($330), CLM-1019 ($210) and CLM-1023 ($61) were approved where the handlers referred them, and CLM-1022 was approved at $70 instead of $155. All five of `tiny` matched. CLM-1901 was referred. These are single runs.
+- **Waiting for a sign-off:** CLM-1003 ($3,750) and CLM-1008 ($2,240).
+- **Not run:** AgentCore Runtime and AgentCore Identity, which have only been tested with stand-ins.
+
 ### The improver's live rounds
 
 On 28 December 2026, on Supabase, after a second reseed, which cleared the runs in the sections below. The claim agent and the improver both ran on GPT-6 Luna, with 25 claim agents at once.
