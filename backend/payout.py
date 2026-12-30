@@ -1,7 +1,7 @@
 """UnderCover's payout rules for an approved claim, from labs/week2day1_payout.py.
 
-The rules come from section 10 of the policy wording, the plan limits in data/plans.json
-and sections 6, 7 and 10 of the claims manual.
+The rules come from section 10 of the policy wording, the plan limits in
+context/plans.yaml and sections 6, 7 and 10 of the claims manual.
 """
 
 from math import ceil, inf

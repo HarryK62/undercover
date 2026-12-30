@@ -11,6 +11,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+import yaml
 from sqlalchemy import (
     Boolean,
     Column,
@@ -34,22 +35,21 @@ from sqlalchemy.exc import DisconnectionError
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
+# Data governance's files. Only seeding reads them: the app itself is deployed without.
+CONTEXT = ROOT / "context"
 # Version 1 of the claim agent's instructions and of the improver's recipe.
 INSTRUCTIONS = ROOT / "backend" / "instructions"
 FIRST_MODEL = {"model": "openai/gpt-6-luna", "reasoning_effort": "low"}
 
-# The only files the backend reads.
+# The only files the backend reads from data/.
 SEED_FILES = (
     "claims.json",
     "policies.json",
     "customers.json",
-    "plans.json",
     "handlers.json",
     "company.json",
     "improvement.json",
     "models.json",
-    "policy_wording.md",
-    "claims_manual.md",
     "evals/decisions.json",
     "evals/held_out_claims.json",
     "evals/held_out_decisions.json",
@@ -99,7 +99,14 @@ policies = keyed("policies", "policy_id")
 customers = keyed("customers", "customer_id")
 plans = keyed("plans", "plan")
 handlers = keyed("handlers", "handler_id")
-documents = keyed("documents", "name")
+documents = Table(
+    "documents",
+    metadata,
+    Column("name", Text, primary_key=True),
+    Column("body", Text, nullable=False),
+    # For the policy wording and the claims manual.
+    Column("version", Text),
+)
 # The answer key: our handlers' decisions on the evaluation set, which is the queue's
 # claims, and on the held-out set. The agent must never see them, so no operation on
 # a claim reads either table.
@@ -400,11 +407,24 @@ def read(name: str) -> str:
     return (DATA / name).read_text(encoding="utf-8")
 
 
+def read_context(name: str) -> str:
+    """Read one of the context layer's files."""
+    return (CONTEXT / name).read_text(encoding="utf-8")
+
+
+def document(name: str) -> dict[str, str]:
+    """A document's row: its text, and the version in its front matter."""
+    _, front, body = read_context(f"{name}.md").split("---\n", 2)
+    version = yaml.safe_load(front)["version"]
+    return {"name": name, "body": body.lstrip(), "version": version}
+
+
 def seed(db: Connection) -> None:
     """Load the seed files into an empty database."""
     if db.execute(select(claims.c.claim_id).limit(1)).first():
         return
     files = {name: read(name) for name in SEED_FILES}
+    plans_file = yaml.safe_load(read_context("plans.yaml"))
 
     def with_security(file: str) -> list[dict[str, Any]]:
         """Our records, then those of the security team's claim."""
@@ -437,19 +457,16 @@ def seed(db: Connection) -> None:
         )
     db.execute(
         insert(plans),
-        [
-            {"plan": p["plan"], "body": json.dumps(p)}
-            for p in json.loads(files["plans.json"])["plans"]
-        ],
+        [{"plan": p["plan"], "body": json.dumps(p)} for p in plans_file["plans"]],
     )
     db.execute(
         insert(documents),
         [
-            {"name": "company", "body": files["company.json"]},
-            {"name": "plans", "body": files["plans.json"]},
-            {"name": "models", "body": files["models.json"]},
-            {"name": "policy_wording", "body": files["policy_wording.md"]},
-            {"name": "claims_manual", "body": files["claims_manual.md"]},
+            {"name": "company", "body": files["company.json"], "version": None},
+            {"name": "plans", "body": json.dumps(plans_file), "version": None},
+            {"name": "models", "body": files["models.json"], "version": None},
+            document("policy_wording"),
+            document("claims_manual"),
         ],
     )
     seed_answers(db, files)

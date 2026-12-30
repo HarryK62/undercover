@@ -14,11 +14,13 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from agent import mcp_client
 from backend.agent_document import agent_document
 from backend.main import app
 from backend.tests.tokens import AGENT
 
 APP = "undercover-app___"
+CONTEXT = "undercover-context___"
 DENIED = "Tool Execution Denied: Tool call not allowed due to policy enforcement"
 
 
@@ -29,8 +31,9 @@ def answer(text: str, *, error: bool = False) -> dict[str, Any]:
 class Gateway:
     """What the stand-in was asked, and what it forbids."""
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, context: str) -> None:
         self.client = client
+        self.context = context
         self.called: list[tuple[str, dict[str, Any]]] = []
         self.headers: list[dict[str, str]] = []
         # Tools the Policy forbids, besides any payment over $1,000.
@@ -63,11 +66,19 @@ class Gateway:
             return answer(f"{failed} - {reply.text}", error=True)
         return answer(reply.text)
 
+    def ask_context(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return answer(mcp_client.call_tool(self.context, tool, arguments))
+        except mcp_client.ToolFailed as failed:
+            return answer(str(failed), error=True)
+
     def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         self.called.append((name, arguments))
         if self.broken or self.forbids(name, arguments):
             message = self.broken or DENIED
             return {"error": {"code": -32002, "message": message}}
+        if name.startswith(CONTEXT):
+            return {"result": self.ask_context(name.removeprefix(CONTEXT), arguments)}
         assert name.startswith(APP)
         return {"result": self.ask_app(name.removeprefix(APP), arguments)}
 
@@ -112,8 +123,8 @@ def served(web: Any):
 
 
 @contextmanager
-def gateway(client: Any):
-    standin = Gateway(client)
+def gateway(client: Any, context: str):
+    standin = Gateway(client, context)
     route = Route("/mcp", standin.handle, methods=["GET", "POST", "DELETE"])
     with served(Starlette(routes=[route])) as url:
         yield standin, url

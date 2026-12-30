@@ -104,7 +104,7 @@ def graphs(version: int | None = None) -> Callable[[], ClaimGraph]:
         made = claim_graphs(
             model(used),
             model(api.get_check_setup()),
-            used["instructions"],
+            used,
             shared_savers(),
         )
         built[used["version"]] = made

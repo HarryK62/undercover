@@ -4,6 +4,7 @@ models the claim agent may use."""
 import difflib
 import json
 import os
+import re
 from collections.abc import Iterator
 
 from sqlalchemy import Connection, RowMapping, select
@@ -12,6 +13,7 @@ from backend import db
 from backend.models import (
     AllowedModel,
     Averages,
+    ClaimAgent,
     Configuration,
     DiffLine,
     Recipe,
@@ -23,6 +25,9 @@ from backend.models import (
 from backend.records import Records
 from backend.scoring import average
 
+# The documents the claim agent looks up, by the name its tools know them by.
+DOCUMENTS = {"policy_wording": "policy wording", "claims_manual": "claims manual"}
+HEADING = re.compile(r"^## (\d+\. .+)$", re.MULTILINE)
 # Unchanged lines shown around each change.
 AROUND = 2
 
@@ -89,6 +94,19 @@ def version(database: Connection, number: int) -> Configuration | None:
     c = db.configurations
     row = database.execute(select(c).where(c.c.version == number)).mappings().first()
     return as_used(row) if row else None
+
+
+def contents(known: Records) -> str:
+    """The numbered sections of the policy wording and the claims manual."""
+    return "\n\n".join(
+        f"## Contents of the {title} (`{name}`)\n\n"
+        + "\n".join(HEADING.findall(known.documents[name]))
+        for name, title in DOCUMENTS.items()
+    )
+
+
+def claim_agent(known: Records, used: Configuration) -> ClaimAgent:
+    return ClaimAgent(**used.model_dump(), contents=contents(known))
 
 
 def name_of(known: Records, handler_id: str | None) -> str | None:

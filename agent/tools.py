@@ -3,6 +3,7 @@ Gateway or directly, and fills in what the agent already knows about its claim."
 
 import json
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Literal, Protocol
 
 from langchain.tools import ToolRuntime, tool
@@ -11,11 +12,10 @@ from pydantic import BaseModel, Field
 
 from agent import api
 
-DOCUMENT_TITLES: dict[api.DocumentName, str] = {
-    "wording": "Policy wording",
-    "manual": "Claims manual",
+DOCUMENT_TITLES = {
+    "policy_wording": "Policy wording",
+    "claims_manual": "Claims manual",
 }
-
 
 Benefit = Literal[
     "trip_cancellation",
@@ -88,11 +88,14 @@ def claim_text(claim: dict[str, Any]) -> str:
     return json.dumps(claim)
 
 
-def claim_tools(route: Route) -> list[BaseTool]:
-    """The claim agent's tools on one route. They are the same on each."""
+def answer(route: Route, operation: str, **arguments: Any) -> str:
+    """What an operation answers, as the model reads it."""
+    return json.dumps(route.call(operation, arguments))
 
-    def ask(operation: str, **arguments: Any) -> str:
-        return json.dumps(route.call(operation, arguments))
+
+def record_tools(route: Route) -> list[BaseTool]:
+    """The tools that work on the claim's own records, through the app."""
+    ask = partial(answer, route)
 
     @tool
     def get_claim(runtime: ToolRuntime[ClaimContext]) -> str:
@@ -110,29 +113,6 @@ def claim_tools(route: Route) -> list[BaseTool]:
     def get_claim_history(runtime: ToolRuntime[ClaimContext]) -> str:
         """Get your claim's customer's earlier claims."""
         return ask("get_claim_history", customer_id=runtime.context.customer_id)
-
-    @tool
-    def get_contents() -> str:
-        """List the numbered sections of the policy wording and the claims manual."""
-        return json.dumps(api.get_contents())
-
-    @tool
-    def search_documents(query: str) -> str:
-        """Find the sections of the wording and the manual containing a word or phrase,
-        with the paragraphs that contain it."""
-        return ask("search_documents", query=query)
-
-    @tool(response_format="content_and_artifact")
-    def read_section(
-        document: api.DocumentName, section: str
-    ) -> tuple[str, tuple[api.StepKind, str]]:
-        """Read one section of the wording or the manual by number, as
-        ("manual", "9")."""
-        found = route.call(
-            "read_section", {"document_name": document, "number": section}
-        )
-        read = f"{DOCUMENT_TITLES[document]}: {found['title']}"
-        return f"{read}\n\n{found['text']}", ("read", read)
 
     @tool(parse_docstring=True)
     def calculate_payout(
@@ -183,9 +163,68 @@ def claim_tools(route: Route) -> list[BaseTool]:
         get_claim,
         get_policy,
         get_claim_history,
-        get_contents,
-        search_documents,
-        read_section,
         calculate_payout,
         record_decision,
     ]
+
+
+def context_tools(route: Route) -> list[BaseTool]:
+    """The tools that look things up in the context layer."""
+    ask = partial(answer, route)
+
+    @tool
+    def lookup_term(term: str) -> str:
+        """Look up a term the policy wording defines, such as "unattended"."""
+        return ask("lookup_term", term=term)
+
+    @tool
+    def describe_fields(record: Literal["claim", "policy", "previous_claim"]) -> str:
+        """Get what each field means in a claim, a policy or a previous claim."""
+        return ask("describe_fields", record=record)
+
+    @tool
+    def get_plan(plan: Literal["economy", "premium", "first"]) -> str:
+        """Get a plan's limits, waiting periods and deductible, and the add-ons."""
+        return ask("get_plan", plan=plan)
+
+    @tool
+    def get_claim_rules() -> str:
+        """Get the rules for every claim: the filing window, the pre-existing condition
+        look-back, repeat claims and meals without receipts."""
+        return ask("get_claim_rules")
+
+    @tool
+    def search_reference_data(query: str) -> str:
+        """Find facts from outside, such as storms, strikes, places and product prices,
+        that contain every word given."""
+        return ask("search_reference_data", query=query)
+
+    @tool
+    def search_documents(query: str) -> str:
+        """Find the sections of the wording and the manual containing a word or phrase,
+        with the paragraphs that contain it."""
+        return ask("search_documents", query=query)
+
+    @tool(response_format="content_and_artifact")
+    def read_section(
+        document: Literal["policy_wording", "claims_manual"], number: int
+    ) -> tuple[str, tuple[api.StepKind, str]]:
+        """Read one section of the wording or the manual by its number."""
+        found = route.call("read_section", {"document": document, "number": number})
+        read = f"{DOCUMENT_TITLES[document]}: {found['title']}"
+        return json.dumps(found), ("read", read)
+
+    return [
+        lookup_term,
+        describe_fields,
+        get_plan,
+        get_claim_rules,
+        search_reference_data,
+        search_documents,
+        read_section,
+    ]
+
+
+def claim_tools(route: Route) -> list[BaseTool]:
+    """The claim agent's tools on one route. They are the same on each."""
+    return [*record_tools(route), *context_tools(route)]

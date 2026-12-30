@@ -18,9 +18,6 @@ ACCESS = {
     "health": "anyone",
     **dict.fromkeys(
         (
-            "get_contents",
-            "search_documents",
-            "read_section",
             "calculate_payout",
             "start_claim",
             "release_claim",
@@ -162,7 +159,7 @@ def test_with_no_key_set_only_handlers_get_in(stranger, monkeypatch, unset):
     assert len(stranger.get("/api/claims", headers=DANA).json()) == 26
     assert stranger.get("/api/claims/CLM-1001", headers=DANA).status_code == 200
     for key in ({}, {"X-API-Key": ""}, AGENT):
-        assert stranger.get("/api/documents", headers=key).status_code == 401
+        assert stranger.get("/api/configuration/check", headers=key).status_code == 401
         assert stranger.get("/api/claims/CLM-1001", headers=key).status_code == 401
 
 

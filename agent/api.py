@@ -15,8 +15,19 @@ TIMEOUT = 120
 # The key that tells the backend a request is from the agent's side.
 KEY = "UNDERCOVER_API_KEY"
 
+# What the claim agent's tools and its payment use, on the Gateway too.
+OPERATIONS = frozenset(
+    {
+        "get_claim",
+        "get_policy",
+        "get_claim_history",
+        "calculate_payout",
+        "record_decision",
+        "pay_claim",
+    }
+)
+
 DecisionKind = Literal["approve", "decline", "refer"]
-DocumentName = Literal["wording", "manual"]
 StepKind = Literal[
     "check", "tool_call", "tool_result", "read", "reply", "error", "payment"
 ]
@@ -88,18 +99,6 @@ def get_policy(policy_id: str) -> dict[str, Any]:
 
 def get_claim_history(customer_id: str) -> dict[str, Any]:
     return call("GET", f"/customers/{customer_id}/history")
-
-
-def get_contents() -> list[dict[str, Any]]:
-    return call("GET", "/documents")
-
-
-def search_documents(query: str) -> list[dict[str, Any]]:
-    return call("GET", "/documents/search", params={"query": query})
-
-
-def read_section(document_name: DocumentName, number: str) -> dict[str, Any]:
-    return call("GET", f"/documents/{document_name}/sections/{number}")
 
 
 def get_current_configuration() -> dict[str, Any]:

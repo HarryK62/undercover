@@ -5,10 +5,10 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
 from http import HTTPStatus
-from typing import Annotated, Any
+from typing import Any
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from mangum import Mangum
 from sqlalchemy import Connection, RowMapping, Table, insert, select, update
 from sqlalchemy.exc import IntegrityError
@@ -32,7 +32,6 @@ from backend.models import (
     Claim,
     ClaimHistory,
     ClaimSummary,
-    Contents,
     Decision,
     DecisionIn,
     Dispatch,
@@ -51,9 +50,6 @@ from backend.models import (
     ReleaseIn,
     Run,
     RunIn,
-    Section,
-    SectionHeading,
-    SectionMatch,
     SignOff,
     Status,
     Step,
@@ -64,7 +60,7 @@ from backend.models import (
 )
 from backend.pages import serve_pages
 from backend.payout import Rules, calculate
-from backend.records import Known, Records
+from backend.records import Known
 from backend.requests import (
     Autocommit,
     Db,
@@ -78,12 +74,6 @@ from backend.requests import (
 
 # A claim that fails this many times is left for a handler.
 MAX_ATTEMPTS = 2
-
-# The documents the agent looks up, by the name in the API: stored name, title.
-DOCUMENTS = {
-    "wording": ("policy_wording", "Policy wording"),
-    "manual": ("claims_manual", "Claims manual"),
-}
 
 
 @asynccontextmanager
@@ -294,27 +284,6 @@ def release(database: Connection, claim_id: str, error: str) -> None:
     )
 
 
-def sections(known: Records, name: str) -> list[Section]:
-    """Split a document into its numbered `##` sections."""
-    if name not in DOCUMENTS:
-        raise not_found(f"Document {name}")
-    parts = known.documents[DOCUMENTS[name][0]].split("\n## ")[1:]
-    result = []
-    for part in parts:
-        title = part.split("\n", 1)[0].strip()
-        result.append(
-            Section.model_validate(
-                {
-                    "document": name,
-                    "number": title.split(".", 1)[0],
-                    "title": title,
-                    "text": f"## {part.strip()}",
-                }
-            )
-        )
-    return result
-
-
 @app.get("/api/health", operation_id="health")
 def health() -> dict[str, str]:
     """Check that the backend is running."""
@@ -394,60 +363,6 @@ def get_claim_history(customer_id: str, known: Known) -> ClaimHistory:
     if customer is None:
         raise not_found(f"Customer {customer_id}")
     return ClaimHistory.model_validate(customer)
-
-
-@app.get("/api/documents", operation_id="get_contents", dependencies=AGENT)
-def get_contents(known: Known) -> list[Contents]:
-    """List the numbered sections of the policy wording and the claims manual."""
-    return [
-        Contents.model_validate(
-            {
-                "document": name,
-                "title": title,
-                "sections": [
-                    SectionHeading(number=s.number, title=s.title)
-                    for s in sections(known, name)
-                ],
-            }
-        )
-        for name, (_, title) in DOCUMENTS.items()
-    ]
-
-
-@app.get("/api/documents/search", operation_id="search_documents", dependencies=AGENT)
-def search_documents(
-    query: Annotated[str, Query(min_length=1)], known: Known
-) -> list[SectionMatch]:
-    """Find the sections of the wording and the manual containing a word or phrase."""
-    wanted = query.lower()
-    matches = []
-    for name in DOCUMENTS:
-        for section in sections(known, name):
-            paragraphs = section.text.split("\n\n")[1:]
-            excerpts = [p.strip() for p in paragraphs if wanted in p.lower()]
-            if excerpts or wanted in section.title.lower():
-                matches.append(
-                    SectionMatch(
-                        document=section.document,
-                        number=section.number,
-                        title=section.title,
-                        excerpts=excerpts,
-                    )
-                )
-    return matches
-
-
-@app.get(
-    "/api/documents/{document_name}/sections/{number}",
-    operation_id="read_section",
-    dependencies=AGENT,
-)
-def read_section(document_name: str, number: str, known: Known) -> Section:
-    """Read one numbered section of the policy wording or the claims manual."""
-    for section in sections(known, document_name):
-        if section.number == number:
-            return section
-    raise not_found(f"Section {number} of the {document_name}")
 
 
 @app.get("/api/handlers", operation_id="list_handlers", dependencies=HANDLER)

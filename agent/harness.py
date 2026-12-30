@@ -422,11 +422,13 @@ def tool_route() -> Route:
 def claim_graphs(
     llm: BaseChatModel,
     checker: BaseChatModel,
-    instructions: str,
+    used: dict[str, Any],
     new_saver: Callable[[], Saver],
 ) -> Callable[[], ClaimGraph]:
-    """Build the claim graph once, and return a function that compiles it for one
-    claim run, with a checkpointer of its own."""
+    """Build a version's claim graph once, and return a function that compiles it for
+    one claim run, with a checkpointer of its own. The instructions end with the
+    documents' contents, as the app has them now."""
+    instructions = f"{used['instructions'].rstrip()}\n\n{used['contents']}"
     nodes = ClaimNodes(llm, checker, instructions, tool_route())
     builder = StateGraph(ClaimState, context_schema=ClaimContext)
     builder.add_node("check", nodes.check, retry_policy=retry(model_failed))

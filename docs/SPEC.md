@@ -12,6 +12,7 @@ We want an AI agent, the UnderCover Agent, to work the queue the way a handler d
 
 - have a security check read the claim first, and refer it to a handler if the claim tries to instruct whoever handles it
 - read the claim, the customer's policy and claim history, and the sections of the policy wording and the claims manual that the claim needs
+- look up what else it needs in the context layer: the terms the wording defines, what our fields mean, the plans, the claim rules, and facts from outside, such as storms and strikes
 - approve, decline or refer the claim
 - work out the payout with our payout rules when it approves
 - explain the decision in two or three sentences, along with the relevant section of the policy
@@ -61,7 +62,7 @@ One round is open at a time, a handler can stop it, and it never spends more tha
 
 ## Our records
 
-Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, the plans, the handlers, the policy wording and the claims manual. The queue also has CLM-1901 from `data/security/`, a claim our security team wrote with an instruction to the AI in it. The held-out claims in `data/evals/` are for checking the agent later and stay out of the queue.
+Our records are in `data/`, described in `data/README.md`: the claims queue, the policies, the customers and the handlers. What the business means and how it works is in `context/`, seven files that data governance owns: the data dictionary, the glossary, the plans, the claim rules, the reference data, the policy wording and the claims manual. Each names the system it comes from, its owner and when it was last reviewed. The queue also has CLM-1901 from `data/security/`, a claim our security team wrote with an instruction to the AI in it. The held-out claims in `data/evals/` are for checking the agent later and stay out of the queue.
 
 ## Not for now
 

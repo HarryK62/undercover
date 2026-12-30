@@ -86,11 +86,39 @@ def test_seed_reads_only_the_seed_files(tmp_path, monkeypatch):
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "fresh.db"))
     monkeypatch.setattr(Path, "read_text", spy)
     db.init()
-    data = db.DATA.resolve()
-    ours = {(db.INSTRUCTIONS / name).resolve() for name in ("claim.md", "recipe.md")}
-    assert ours < set(opened)
-    seeds = {p.relative_to(data).as_posix() for p in set(opened) - ours}
-    assert seeds == set(db.SEED_FILES)
+    read = {path.relative_to(db.ROOT).as_posix() for path in opened}
+    assert read == {
+        "backend/instructions/claim.md",
+        "backend/instructions/recipe.md",
+        "context/claims_manual.md",
+        "context/plans.yaml",
+        "context/policy_wording.md",
+        *(f"data/{name}" for name in db.SEED_FILES),
+    }
+    moved = {"plans.json", "policy_wording.md", "claims_manual.md"}
+    assert not moved & set(db.SEED_FILES)
+
+
+def test_the_documents_are_kept_without_their_front_matter(client):
+    with db.session() as database:
+        rows = database.execute(select(db.documents)).mappings()
+        kept = {row["name"]: row for row in rows}
+    assert kept["policy_wording"]["version"] == "2026.1"
+    assert kept["claims_manual"]["version"] == "2026.2"
+    assert kept["company"]["version"] is None
+    assert kept["policy_wording"]["body"].startswith("# UnderCover Travel Insurance")
+    assert kept["claims_manual"]["body"].startswith("# UnderCover Claims Handling")
+
+
+def test_nothing_but_seeding_reads_the_context_layer():
+    """The app is deployed without `context/`."""
+    for file in (db.ROOT / "backend").glob("*.py"):
+        source = file.read_text(encoding="utf-8")
+        assert "import context\n" not in source
+        assert "from context " not in source
+        if file.name != "db.py":
+            assert "read_context" not in source
+            assert "db.CONTEXT" not in source
 
 
 def test_the_security_claim_is_in_the_queue_and_in_no_evaluation(client):

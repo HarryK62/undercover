@@ -88,8 +88,8 @@ def test_the_lambda_handler_serves_the_dashboard(ask, build, path):
 def test_everything_works_without_the_startup_hook(ask, no_startup):
     status, body = ask("/api/claims", headers=DANA)
     assert (status, len(json.loads(body))) == (200, 26)
-    status, body = ask("/api/documents/search", headers=AGENT, query="query=animal")
-    assert (status, json.loads(body)[0]["number"]) == (200, "7")
+    status, body = ask("/api/configuration/current", headers=AGENT)
+    assert (status, "9. Repeat claims" in json.loads(body)["contents"]) == (200, True)
     status, body = ask("/api/claims/CLM-1001/start", "POST", headers=AGENT)
     assert (status, json.loads(body)["status"]) == (200, "in_progress")
     step = {"steps": [{"kind": "reply", "content": "Done."}]}
@@ -106,7 +106,7 @@ def test_the_records_are_read_once_without_the_startup_hook(no_startup, monkeypa
     )
     client = TestClient(main.app, headers=AGENT)
     for _ in range(3):
-        assert client.get("/api/documents").status_code == 200
+        assert client.get("/api/policies/POL-2001").status_code == 200
     assert loads == [1]
 
 

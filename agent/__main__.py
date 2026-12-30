@@ -21,7 +21,7 @@ def main(args: list[str]) -> None:
     claims = parser.parse_args(args).claim_ids
     used = api.get_current_configuration()
     checker = model(api.get_check_setup())
-    graphs = claim_graphs(model(used), checker, used["instructions"], savers())
+    graphs = claim_graphs(model(used), checker, used, savers())
     dispatch(graphs, agents=1, run_id=None, claims=claims)
 
 

@@ -9,6 +9,7 @@ from backend import agent_service
 from backend.main import app
 from backend.tests import tokens
 from backend.tests.jev import Judge
+from context.server import build_server
 
 
 @pytest.fixture(autouse=True)
@@ -17,11 +18,20 @@ def no_supabase(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
 
 
+@pytest.fixture(scope="session")
+def context_layer():
+    """The context layer itself, on a port of the tests' own, and its address."""
+    with standin.served(build_server().streamable_http_app()) as url:
+        yield url
+
+
 @pytest.fixture(autouse=True)
-def direct_route(monkeypatch):
-    """The agent's tools go to the app itself, whatever is in the environment."""
+def direct_route(monkeypatch, context_layer):
+    """The agent's tools go to the app and the context layer themselves, whatever is in
+    the environment."""
     for name in ("UNDERCOVER_API", "UNDERCOVER_GATEWAY_URL"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("UNDERCOVER_CONTEXT", context_layer)
 
 
 @pytest.fixture(autouse=True)
@@ -74,7 +84,7 @@ def api_client(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def on_gateway(api_client, monkeypatch, tmp_path):
+def on_gateway(api_client, context_layer, monkeypatch, tmp_path):
     """The agent's tools go through a stand-in Gateway, signed with made-up
     credentials."""
     monkeypatch.delenv("AWS_PROFILE", raising=False)
@@ -84,6 +94,6 @@ def on_gateway(api_client, monkeypatch, tmp_path):
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "a-made-up-secret")
     monkeypatch.setenv("AWS_SESSION_TOKEN", "a-session-token")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "eu-west-2")
-    with standin.gateway(api_client) as (gateway, url):
+    with standin.gateway(api_client, context_layer) as (gateway, url):
         monkeypatch.setenv("UNDERCOVER_GATEWAY_URL", url)
         yield gateway

@@ -203,7 +203,7 @@ def test_a_run_uses_the_version_it_recorded(api_client, agent, monkeypatch):
     )
     run = api_client.get("/api/evaluations").json()[0]
     assert (first["version"], run["version"]) == (1, 2)
-    assert set(asked) == {"The second version."}
+    assert {text.split("\n\n")[0] for text in asked} == {"The second version."}
 
     asked.clear()
     harness.work_claim("EV1-CLM-1015", service.graphs(1)(), 1)

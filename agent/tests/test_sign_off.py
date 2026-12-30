@@ -243,9 +243,9 @@ def test_the_service_builds_each_versions_graph_once(monkeypatch, nothing_built)
     }
     built = []
 
-    def build(llm, check, instructions, savers):
-        built.append((llm, check, instructions, savers))
-        return lambda: instructions
+    def build(llm, check, used, savers):
+        built.append((llm, check, used["instructions"], savers))
+        return lambda: used["instructions"]
 
     monkeypatch.setattr(api, "get_current_configuration", lambda: versions[1])
     monkeypatch.setattr(api, "get_configuration", versions.get)
@@ -285,7 +285,7 @@ def test_a_graph_that_fails_to_build_at_start_is_built_by_the_first_resume(
     graph, _ = held(InMemorySaver())
     builds = iter([OSError("Supabase is down"), graph])
 
-    def build(llm, check, instructions, savers):
+    def build(llm, check, used, savers):
         built = next(builds)
         if isinstance(built, Exception):
             raise built

@@ -34,9 +34,10 @@ def current(client):
 def test_version_1_is_the_claim_agent_as_it_was(client):
     instructions = (db.INSTRUCTIONS / "claim.md").read_text(encoding="utf-8")
     first = {"version": 1, "instructions": instructions, **LUNA}
-    assert current(client) == first
+    used = current(client)
     # The agent reads this too, so it holds nothing else, such as a score.
-    assert client.get("/api/configuration/versions/1").json() == first
+    assert client.get("/api/configuration/versions/1").json() == used
+    assert used == {**first, "contents": used["contents"]}
     (listed,) = client.get("/api/configuration/versions", headers=DANA).json()
     assert (listed["state"], listed["current"]) == ("kept", True)
     assert (listed["based_on"], listed["approved_by"]) == (None, None)
@@ -144,3 +145,14 @@ def test_model_name_is_the_only_model_allowed(client, monkeypatch):
             "output_price": 0,
         }
     ]
+
+
+def test_the_documents_contents_come_beside_the_instructions(client):
+    used = client.get("/api/configuration/current").json()
+    assert used == client.get("/api/configuration/versions/1").json()
+    contents = used["contents"]
+    assert contents.startswith("## Contents of the policy wording (`policy_wording`)")
+    assert "\n5. Baggage and Personal Effects\n" in contents
+    assert "## Contents of the claims manual (`claims_manual`)" in contents
+    assert len([line for line in contents.splitlines() if line[:1].isdigit()]) == 26
+    assert "## Contents of" not in used["instructions"]

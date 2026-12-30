@@ -7,7 +7,7 @@ from backend import configuration, db, runs, settings
 from backend.auth import AGENT, AGENT_OR_HANDLER, HANDLER, Senior
 from backend.models import (
     Averages,
-    Configuration,
+    ClaimAgent,
     Recipe,
     RecipeDiff,
     Settings,
@@ -27,9 +27,9 @@ router = APIRouter(prefix="/api")
     operation_id="get_current_configuration",
     dependencies=AGENT_OR_HANDLER,
 )
-def get_current_configuration(database: Read) -> Configuration:
+def get_current_configuration(database: Read, known: Known) -> ClaimAgent:
     """Get the version of the claim agent that dispatches and evaluations use."""
-    return configuration.current(database)
+    return configuration.claim_agent(known, configuration.current(database))
 
 
 @router.get("/configuration/check", operation_id="get_check_setup", dependencies=AGENT)
@@ -54,12 +54,12 @@ def list_versions(database: Read, known: Known) -> list[Version]:
     operation_id="get_configuration",
     dependencies=AGENT_OR_HANDLER,
 )
-def get_configuration(version: int, database: Read) -> Configuration:
+def get_configuration(version: int, database: Read, known: Known) -> ClaimAgent:
     """Get one version of the claim agent."""
     found = configuration.version(database, version)
     if found is None:
         raise not_found(f"Version {version}")
-    return found
+    return configuration.claim_agent(known, found)
 
 
 @router.get(

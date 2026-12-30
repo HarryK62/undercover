@@ -1,3 +1,4 @@
+import json
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
+from pydantic import Field
 from sqlalchemy import select
 
 from agent import api, direct, harness, tools
@@ -61,7 +63,7 @@ def test_a_payout_over_the_limit_waits_for_sign_off(api_client):
 
 
 def test_steps_match_the_run(api_client):
-    llm = calls(("get_contents", {}), decision("refer", 0), reply="Referred.")
+    llm = calls(("get_claim_rules", {}), decision("refer", 0), reply="Referred.")
     work(llm)
     recorded = steps(api_client)
     assert [s["kind"] for s in recorded] == [
@@ -71,8 +73,8 @@ def test_steps_match_the_run(api_client):
         "tool_result",
         "reply",
     ]
-    assert recorded[0]["content"] == "get_contents({})"
-    assert recorded[1]["content"].startswith("get_contents: [")
+    assert recorded[0]["content"] == "get_claim_rules({})"
+    assert recorded[1]["content"].startswith('get_claim_rules: {"rules": [')
     assert recorded[1]["content"].endswith("…")
     assert len(recorded[1]["content"]) == 201
     assert recorded[2]["content"].startswith('record_decision({"decision": "refer"')
@@ -81,9 +83,9 @@ def test_steps_match_the_run(api_client):
 
 def test_sections_read_are_steps_of_their_own(api_client):
     llm = calls(
-        ("read_section", {"document": "manual", "section": "9"}),
-        ("read_section", {"document": "wording", "section": "5"}),
-        ("read_section", {"document": "manual", "section": "99"}),
+        ("read_section", {"document": "claims_manual", "number": 9}),
+        ("read_section", {"document": "policy_wording", "number": 5}),
+        ("read_section", {"document": "claims_manual", "number": 99}),
         decision("decline", 0),
         reply="Declined.",
     )
@@ -94,9 +96,10 @@ def test_sections_read_are_steps_of_their_own(api_client):
         ("read", "Policy wording: 5. Baggage and Personal Effects"),
     ]
     missing = [s for s in recorded if "Section 99" in s[1] and s[0] != "tool_call"]
-    assert missing == [
-        ("tool_result", "read_section: Error 404: Section 99 of the manual not found")
-    ]
+    ((kind, text),) = missing
+    assert kind == "tool_result"
+    assert text.startswith("read_section: Error")
+    assert text.endswith("Section 99 of the claims_manual not found")
     assert claim(api_client)["decision"]["decision"] == "decline"
 
 
@@ -111,8 +114,8 @@ def test_read_tools(api_client):
     assert '"plan": "premium"' in mine.seen[1]
     assert "CLM-0412" in mine.seen[2]
     by_name: dict[str, Any] = {t.name: t for t in tools.claim_tools(direct)}
-    text = by_name["read_section"].invoke({"document": "manual", "section": "10"})
-    assert text.startswith("Claims manual: 10. Meals without receipts\n\n## 10.")
+    text = by_name["read_section"].invoke({"document": "claims_manual", "number": 10})
+    assert '"title": "10. Meals without receipts"' in text
     assert "flat $35" in text
     found = by_name["search_documents"].invoke({"query": "meals"})
     assert '"title": "10. Meals without receipts"' in found
@@ -127,7 +130,9 @@ def test_a_search_is_recorded_as_a_step(api_client):
     work(llm)
     recorded = steps(api_client)
     assert recorded[0]["content"] == 'search_documents({"query": "wild animal"})'
-    assert recorded[1]["content"].startswith('search_documents: [{"number": "7"')
+    assert recorded[1]["content"].startswith(
+        'search_documents: {"sections": [{"document": "claims_manual", "number": 7'
+    )
 
 
 def test_the_api_raises_a_refusal(api_client):
@@ -312,7 +317,7 @@ def test_a_claim_stopped_partway_carries_on_from_its_last_step(api_client):
     saver = InMemorySaver()
     first = calls(
         ("get_claim", {}),
-        ("get_contents", {}),
+        ("get_claim_rules", {}),
         decision("decline", 0),
         reply="Declined.",
     )
@@ -328,10 +333,10 @@ def test_a_claim_stopped_partway_carries_on_from_its_last_step(api_client):
     assert finished["thread_id"] == stopped["thread_id"]
     assert finished["attempts"] == 1
     assert finished["decision"]["decision"] == "decline"
-    assert rest.seen[0].startswith('[{"document": "wording"')
+    assert rest.seen[0].startswith('{"rules": [')
     assert len(rest.seen) == 2
     calls_made = [s["content"] for s in steps(api_client) if s["kind"] == "tool_call"]
-    assert calls_made[:2] == ["get_claim({})", "get_contents({})"]
+    assert calls_made[:2] == ["get_claim({})", "get_claim_rules({})"]
     assert len(calls_made) == 3
 
 
@@ -452,7 +457,7 @@ def test_a_turn_with_two_tools_sends_one_call_for_each_kind_of_record(
         content="",
         tool_calls=[
             {"name": "get_claim", "args": {}, "id": "a"},
-            {"name": "get_contents", "args": {}, "id": "b"},
+            {"name": "get_claim_rules", "args": {}, "id": "b"},
         ],
     )
     rest = calls(decision("decline", 0), reply="Declined.")
@@ -463,3 +468,46 @@ def test_a_turn_with_two_tools_sends_one_call_for_each_kind_of_record(
     assert sent.count("record_model_call") == 4
     kinds = [s["kind"] for s in steps(api_client)]
     assert kinds[:4] == ["tool_call", "tool_call", "tool_result", "tool_result"]
+
+
+class Instructed(StubModel):
+    """Keeps the system message of each call."""
+
+    given: list[str] = Field(default_factory=list)
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.given.append(messages[0].text)
+        return super()._generate(messages, stop, run_manager, **kwargs)
+
+
+def test_the_instructions_end_with_the_documents_contents(api_client):
+    scripted = calls(decision("decline", 0), reply="Declined.")
+    llm = Instructed(messages=scripted.messages)
+    work(llm)
+    used = api.get_current_configuration()
+    assert llm.given[0].startswith(used["instructions"].rstrip())
+    assert llm.given[0].endswith(used["contents"])
+    assert "14. " in used["contents"]
+    with db.session() as database:
+        stored = database.execute(select(db.configurations.c.instructions)).scalar()
+    assert "Contents of the claims manual" not in (stored or "")
+
+
+def test_the_context_layers_tools_answer_the_model(api_client):
+    llm = calls(
+        ("lookup_term", {"term": "unattended"}),
+        ("describe_fields", {"record": "claim"}),
+        ("get_plan", {"plan": "premium"}),
+        ("get_claim_rules", {}),
+        ("search_reference_data", {"query": "strike lisbon"}),
+        decision("decline", 0),
+        reply="Declined.",
+    )
+    work(llm)
+    seen = [json.loads(text) for text in llm.seen[1:6]]
+    assert seen[0]["term"] == "Unattended"
+    assert seen[1]["record"] == "claim"
+    assert seen[2]["name"] == "UnderCover Premium"
+    assert len(seen[3]["rules"]) == 4
+    assert "Lisbon" in seen[4]["facts"][0]["fact"]
+    assert all(found["sources"] for found in seen)

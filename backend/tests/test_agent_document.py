@@ -29,8 +29,6 @@ def test_it_has_exactly_the_agents_operations(document):
         "get_claim",
         "get_policy",
         "get_claim_history",
-        "search_documents",
-        "read_section",
         "calculate_payout",
         "record_decision",
         "pay_claim",
@@ -49,14 +47,7 @@ def test_it_has_nothing_the_gateway_would_refuse_or_misread(document):
         for operation in operations(document).values()
         for parameter in operation.get("parameters", [])
     }
-    assert named == {
-        "claim_id",
-        "policy_id",
-        "customer_id",
-        "query",
-        "document_name",
-        "number",
-    }
+    assert named == {"claim_id", "policy_id", "customer_id"}
 
 
 def test_its_inputs_are_described_in_full(document):

@@ -13,11 +13,12 @@ from botocore.awsrequest import AWSRequest
 from mcp.shared.exceptions import McpError
 
 from agent import mcp_client
-from agent.api import Refused
+from agent.api import OPERATIONS, Refused
 
 URL = "UNDERCOVER_GATEWAY_URL"
 SERVICE = "bedrock-agentcore"
 APP = "undercover-app"
+CONTEXT = "undercover-context"
 # How a refusal by the Gateway's Policy starts. Any other error is a fault.
 DENIED = "Tool Execution Denied"
 
@@ -57,7 +58,8 @@ class Signed(httpx.Auth):
 
 def shown(operation: str) -> str:
     """An operation's name as the Gateway has it, with its target."""
-    return f"{APP}___{operation}"
+    target = APP if operation in OPERATIONS else CONTEXT
+    return f"{target}___{operation}"
 
 
 def call(operation: str, arguments: dict[str, Any]) -> Any:

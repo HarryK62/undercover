@@ -91,8 +91,8 @@ def checker(*answers, failures=()):
 
 def claim_graph(llm, saver, check=None):
     """The current version's claim graph for one claim run, on stub models."""
-    instructions = api.get_current_configuration()["instructions"]
-    return claim_graphs(llm, check or checker(), instructions, lambda: saver)()
+    used = api.get_current_configuration()
+    return claim_graphs(llm, check or checker(), used, lambda: saver)()
 
 
 def decision(kind, payout):

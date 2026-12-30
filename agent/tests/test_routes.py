@@ -108,6 +108,34 @@ def test_the_tools_and_the_payment_go_through_the_gateway(api_client, on_gateway
     assert on_gateway.called[2][1] == {"customer_id": "CUS-3001"}
 
 
+def test_the_context_layer_answers_on_each_route(api_client, route):
+    llm = calls(
+        ("lookup_term", {"term": "carrier"}),
+        ("read_section", {"document": "claims_manual", "number": 99}),
+        decision("decline", 0),
+        reply="Declined.",
+    )
+    assert work(llm).status == "decided"
+    assert "An airline, railway" in llm.seen[1]
+    assert llm.seen[2].startswith("Error")
+    assert "Section 99 of the claims_manual not found" in llm.seen[2]
+
+
+def test_the_context_layers_tools_have_a_target_of_their_own(api_client, on_gateway):
+    work(calls(("get_claim_rules", {}), decision("decline", 0), reply="Declined."))
+    assert on_gateway.called[0] == ("undercover-context___get_claim_rules", {})
+
+
+def test_the_context_layer_is_on_this_machine_unless_told(monkeypatch):
+    asked = []
+    monkeypatch.delenv("UNDERCOVER_CONTEXT")
+    monkeypatch.setattr(
+        direct.mcp_client, "call_tool", lambda url, *rest: asked.append(url) or "{}"
+    )
+    direct.call("get_claim_rules", {})
+    assert asked == ["http://127.0.0.1:8006/mcp"]
+
+
 def test_a_refusal_by_the_app_is_a_refusal_on_each_route(api_client, route):
     llm = calls(
         ("record_decision", {**decision("decline", 5)[1]}),

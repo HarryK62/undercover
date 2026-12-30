@@ -139,30 +139,6 @@ class ClaimHistory(BaseModel):
     previous_claims: list[PreviousClaim]
 
 
-DocumentName = Literal["wording", "manual"]
-
-
-class SectionHeading(BaseModel):
-    number: str
-    title: str
-
-
-class Contents(BaseModel):
-    document: DocumentName
-    title: str
-    sections: list[SectionHeading]
-
-
-class Section(SectionHeading):
-    document: DocumentName
-    text: str
-
-
-class SectionMatch(SectionHeading):
-    document: DocumentName
-    excerpts: list[str]
-
-
 class Handler(BaseModel):
     handler_id: str
     name: str
@@ -409,6 +385,14 @@ class Configuration(BaseModel):
     instructions: str
     model: str
     reasoning_effort: str
+
+
+class ClaimAgent(Configuration):
+    """A version as a claim agent is built from it. Its instructions then end with the
+    documents' contents, which aren't part of the version, so the improver can't change
+    them."""
+
+    contents: str
 
 
 class Version(BaseModel):

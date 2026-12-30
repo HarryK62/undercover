@@ -24,7 +24,7 @@ def results(database: Connection) -> dict[str, Any]:
         {
             **dict(each),
             "instructions": routes.get_configuration(
-                each.version, database
+                each.version, database, known
             ).instructions,
         }
         for each in routes.list_versions(database, known)

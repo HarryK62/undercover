@@ -77,16 +77,16 @@ The sign-off panel can tell the two cases apart without a new field: a claim tha
 - `claim.md` stops naming `get_contents` and names the context tools.
 - Nothing imports `context/` or reads it outside seeding, so the app's package doesn't need it.
 
-- [ ] Tests call each tool on the real files, including a term in another case, an unknown term, a plan and a record that don't exist, a search with words in any order, and section 99, and each answer names its source
-- [ ] Tests: no section holds front matter, and the wording has 12 sections and the manual 14
-- [ ] Tests: every tool is read-only, with a one-line docstring and no optional inputs
-- [ ] Tests: the Lambda handler lists the tools and then calls one, in one process, with a Function URL's host
-- [ ] Tests: seeding opens nothing in `data/` that moved to `context/`, and keeps the versions 2026.1 and 2026.2
-- [ ] Tests: every payout test gives the same amounts as before
-- [ ] Tests: the agent's API document has exactly the six operations
-- [ ] Tests: the instructions the model gets end with both documents' contents, and the stored version and the improver's view don't have them
+- [x] Tests call each tool on the real files, including a term in another case, an unknown term, a plan and a record that don't exist, a search with words in any order, and section 99, and each answer names its source
+- [x] Tests: no section holds front matter, and the wording has 12 sections and the manual 14
+- [x] Tests: every tool is read-only, with a one-line docstring and no optional inputs
+- [x] Tests: the Lambda handler lists the tools and then calls one, in one process, with a Function URL's host
+- [x] Tests: seeding opens nothing in `data/` that moved to `context/`, and keeps the versions 2026.1 and 2026.2
+- [x] Tests: every payout test gives the same amounts as before
+- [x] Tests: the agent's API document has exactly the six operations
+- [x] Tests: the instructions the model gets end with both documents' contents, and the stored version and the improver's view don't have them
 - [ ] `uv run -m context` answers a tool list and a call at `http://127.0.0.1:8006/mcp`, and `npm run dev` starts it with the rest
-- [ ] `npm run check` is green, with `check:context` in it and `context/` under ruff, pyright and coverage
+- [x] `npm run check` is green, with `check:context` in it and `context/` under ruff, pyright and coverage
 
 ## Phase 3: A complete decision record
 
