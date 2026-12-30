@@ -356,3 +356,19 @@ it("lets any handler sign off a payout under the limit", async () => {
   renderAs(marcus, <ClaimView claimId="CLM-1001" />);
   expect(await screen.findByRole("button", { name: "Sign off" })).toBeDefined();
 });
+
+it("says when the Gateway refused the agent's payment", async () => {
+  const held = claim({
+    status: "awaiting_signoff",
+    decision: { ...approved, payout: 1250 },
+  });
+  serve(claimRoutes(held));
+  renderAs(marcus, <ClaimView claimId="CLM-1001" />);
+  expect(
+    await screen.findByText(
+      "The Gateway refused the agent's payment of $1,250.00. It is paid when a handler signs off.",
+    ),
+  ).toBeDefined();
+  expect(screen.queryByText(/over the approval limit/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Sign off" })).toBeDefined();
+});

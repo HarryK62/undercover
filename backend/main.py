@@ -649,6 +649,26 @@ def pay_claim(claim_id: str, payment: PaymentIn, database: Db) -> Claim:
     return claim_of(with_status(record, "decided", payment=made))
 
 
+@app.post("/api/claims/{claim_id}/hold", operation_id="hold_claim", dependencies=AGENT)
+def hold_claim(claim_id: str, database: Db) -> Claim:
+    """Have an approved claim whose payment the Gateway refused wait for a sign-off."""
+    record = read_claim(database, claim_id)
+    status, decision = record.row["status"], record.decision
+    approved = decision is not None and decision.decision == "approve"
+    # After a restart the agent may ask again: a claim already waiting is done.
+    if (
+        not approved
+        or record.payment
+        or status not in {"in_progress", "awaiting_signoff"}
+    ):
+        raise conflict(
+            f"Claim {claim_id} is {status}; only an approved, unpaid claim in progress "
+            "can wait for a sign-off"
+        )
+    set_status(database, claim_id, "awaiting_signoff")
+    return claim_of(with_status(record, "awaiting_signoff"))
+
+
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
 def sign_off(
     claim_id: str, handler: SignedIn, database: Db, tasks: BackgroundTasks

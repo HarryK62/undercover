@@ -26,14 +26,17 @@ function SignOffPanel({
     );
   }
   const payout = money(decision.payout);
+  let why = `The agent approved ${payout} but couldn't pay it, so the claim is left for a handler.`;
+  if (held) {
+    // A claim that waits without needing a sign-off is one the Gateway wouldn't pay.
+    why = claim.needs_sign_off
+      ? `The payout of ${payout} is over the approval limit.`
+      : `The Gateway refused the agent's payment of ${payout}.`;
+  }
   return (
     <SignOff
       claim={claim}
-      message={
-        held
-          ? `The payout of ${payout} is over the approval limit. It is paid when a handler signs off.`
-          : `The agent approved ${payout} but couldn't pay it, so the claim is left for a handler. It is paid when a handler signs off.`
-      }
+      message={`${why} It is paid when a handler signs off.`}
       onSignedOff={onChange}
     />
   );

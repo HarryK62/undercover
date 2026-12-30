@@ -47,8 +47,8 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
 
-from agent import api, check
-from agent.tools import CLAIM_TOOLS, ClaimContext, claim_text
+from agent import api, check, direct, gateway
+from agent.tools import ClaimContext, Route, claim_text, claim_tools
 
 log = logging.getLogger(__name__)
 
@@ -208,7 +208,8 @@ def money(amount: float) -> str:
 
 
 def refusal(error: api.Refused) -> str:
-    """Show the model why the backend refused; any other error stops the graph."""
+    """Show the model why the backend or the Gateway refused; any other error stops the
+    graph."""
     return str(error)
 
 
@@ -265,11 +266,13 @@ def check_result(found: check.Screening) -> str:
     return f"The security check found no instruction. {found.reason}"
 
 
-def model_steps(message: AIMessage) -> list[api.Step]:
+def model_steps(message: AIMessage, route: Route) -> list[api.Step]:
     """The tool calls the model asked for, or its reply, as steps."""
     if message.tool_calls:
         return [
-            step("tool_call", f"{call['name']}({json.dumps(call['args'])})")
+            step(
+                "tool_call", f"{route.shown(call['name'])}({json.dumps(call['args'])})"
+            )
             for call in message.tool_calls
         ]
     return [step("reply", message.text)] if message.text else []
@@ -279,12 +282,18 @@ class ClaimNodes:
     """The claim graph's nodes that call a model or the tools."""
 
     def __init__(
-        self, llm: BaseChatModel, checker: BaseChatModel, instructions: str
+        self,
+        llm: BaseChatModel,
+        checker: BaseChatModel,
+        instructions: str,
+        route: Route,
     ) -> None:
+        tools = claim_tools(route)
+        self.route = route
         self.screen = check.screen(checker)
-        self.model_with_tools = llm.bind_tools(CLAIM_TOOLS)
+        self.model_with_tools = llm.bind_tools(tools)
         self.system_message = SystemMessage(instructions)
-        self.tool_node = ToolNode(CLAIM_TOOLS, handle_tool_errors=refusal)
+        self.tool_node = ToolNode(tools, handle_tool_errors=refusal)
 
     def check(
         self, state: ClaimState, runtime: Runtime[ClaimContext]
@@ -292,7 +301,7 @@ class ClaimNodes:
         """Have the check read the claim, and record what it found and what it cost.
         An answer that can't be read still cost something."""
         claim_id = runtime.context.claim_id
-        question = check.ask_about(claim_text(claim_id))
+        question = check.ask_about(claim_text(api.get_claim(claim_id)))
         started = time.monotonic()
         answer = self.screen.invoke(question)["raw"]
         seconds = time.monotonic() - started
@@ -326,7 +335,7 @@ class ClaimNodes:
             runtime.context.run_id,
             message.response_metadata.get("token_usage", {}),
             seconds,
-            model_steps(message),
+            model_steps(message, self.route),
         )
         return {"messages": [message], "model_calls": calls + 1}
 
@@ -339,29 +348,42 @@ class ClaimNodes:
         steps = [
             step(*m.artifact)
             if m.artifact
-            else step("tool_result", f"{m.name}: {m.text}")
+            else step("tool_result", f"{self.route.shown(m.name)}: {m.text}")
             for m in result["messages"]
         ]
         api.record_steps(runtime.context.claim_id, steps)
         return result
 
+    def pay(
+        self, state: ClaimState, runtime: Runtime[ClaimContext]
+    ) -> Command[Any] | None:
+        """Pay an approved payout that needs no sign-off. The backend treats a second
+        payment as done. If the Gateway refuses it, the claim waits for a handler."""
+        claim_id = runtime.context.claim_id
+        payout = api.get_claim(claim_id)["decision"]["payout"]
+        try:
+            claim = self.route.call(
+                "pay_claim", {"claim_id": claim_id, "amount": payout}
+            )
+        except api.Refused as refused:
+            if not refused.by_gateway:
+                raise
+            api.hold_claim(claim_id)
+            refusal = f"{self.route.shown('pay_claim')}: {refused}"
+            api.record_steps(claim_id, [step("error", refusal)])
+            return Command(goto="sign_off")
+        paid = f"Paid {money(claim['payment']['amount'])}"
+        api.record_steps(claim_id, [step("payment", paid)])
+        return None
+
 
 def sign_off(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
-    """Wait for a handler to sign off a payout over the limit, which pays it.
+    """Wait for a handler to sign off a payout the agent can't pay, which pays it.
 
     On resume LangGraph runs this node again from the top, so it does nothing but
     wait."""
     answer = interrupt({"claim_id": runtime.context.claim_id})
     return {"signed_off_by": answer["handler_id"]}
-
-
-def pay(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
-    """Pay an approved payout that needs no sign-off. The backend treats a second
-    payment as done."""
-    claim_id = runtime.context.claim_id
-    payout = api.get_claim(claim_id)["decision"]["payout"]
-    payment = api.pay_claim(claim_id, payout)["payment"]
-    api.record_steps(claim_id, [step("payment", f"Paid {money(payment['amount'])}")])
 
 
 def refer(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
@@ -391,6 +413,12 @@ def after_agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
     return settle(api.get_claim(runtime.context.claim_id))
 
 
+def tool_route() -> Route:
+    """The Gateway when its address is set, otherwise the app itself. It is read as a
+    graph is built, as the command line loads `.env` after its imports."""
+    return gateway if os.environ.get(gateway.URL) else direct
+
+
 def claim_graphs(
     llm: BaseChatModel,
     checker: BaseChatModel,
@@ -399,14 +427,19 @@ def claim_graphs(
 ) -> Callable[[], ClaimGraph]:
     """Build the claim graph once, and return a function that compiles it for one
     claim run, with a checkpointer of its own."""
-    nodes = ClaimNodes(llm, checker, instructions)
+    nodes = ClaimNodes(llm, checker, instructions, tool_route())
     builder = StateGraph(ClaimState, context_schema=ClaimContext)
     builder.add_node("check", nodes.check, retry_policy=retry(model_failed))
     builder.add_node("refer", refer, retry_policy=retry(httpx.TransportError))
     builder.add_node("agent", nodes.agent, retry_policy=retry(model_failed))
     builder.add_node("tools", nodes.tools, retry_policy=retry(httpx.TransportError))
     builder.add_node("sign_off", sign_off)
-    builder.add_node("pay", pay, retry_policy=retry(httpx.TransportError))
+    builder.add_node(
+        "pay",
+        nodes.pay,
+        retry_policy=retry(httpx.TransportError),
+        destinations=("sign_off",),
+    )
 
     builder.add_conditional_edges(START, begin, ["check", "sign_off", "pay", END])
     builder.add_conditional_edges("check", after_check, ["refer", "agent"])
@@ -416,7 +449,6 @@ def claim_graphs(
     )
     builder.add_edge("tools", "agent")
     builder.add_edge("sign_off", END)
-    builder.add_edge("pay", END)
     return lambda: builder.compile(checkpointer=new_saver())
 
 
@@ -463,7 +495,9 @@ def run_thread(
             graph.invoke,
             start,
             thread(claim_id, thread_id, run_id),
-            context=ClaimContext(claim_id, run_id),
+            context=ClaimContext(
+                claim_id, claim["policy_id"], claim["customer_id"], run_id
+            ),
             durability="sync",
         )
     # Both carry on on the same thread.

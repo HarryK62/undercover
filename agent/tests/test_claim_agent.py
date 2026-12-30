@@ -11,7 +11,7 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
 
-from agent import api, harness, tools
+from agent import api, direct, harness, tools
 from agent.tests.stubs import StubModel, calls, claim_graph, decision, timeouts
 from backend import db
 from backend.tests.tokens import DANA
@@ -50,7 +50,7 @@ def test_a_claim_under_the_limit_is_paid_by_the_graph(api_client):
         ("reply", "Approved $420.00."),
         ("payment", "Paid $420.00"),
     ]
-    assert "pay_claim" not in {t.name for t in tools.CLAIM_TOOLS}
+    assert "pay_claim" not in {t.name for t in tools.claim_tools(direct)}
 
 
 def test_a_payout_over_the_limit_waits_for_sign_off(api_client):
@@ -101,13 +101,20 @@ def test_sections_read_are_steps_of_their_own(api_client):
 
 
 def test_read_tools(api_client):
-    assert '"plan": "premium"' in tools.get_policy.invoke({"policy_id": "POL-2001"})
-    history = tools.get_claim_history.invoke({"customer_id": "CUS-3001"})
-    assert "CLM-0412" in history
-    text = tools.read_section.invoke({"document": "manual", "section": "10"})
+    mine = calls(
+        ("get_policy", {}),
+        ("get_claim_history", {}),
+        decision("decline", 0),
+        reply="Declined.",
+    )
+    work(mine)
+    assert '"plan": "premium"' in mine.seen[1]
+    assert "CLM-0412" in mine.seen[2]
+    by_name: dict[str, Any] = {t.name: t for t in tools.claim_tools(direct)}
+    text = by_name["read_section"].invoke({"document": "manual", "section": "10"})
     assert text.startswith("Claims manual: 10. Meals without receipts\n\n## 10.")
     assert "flat $35" in text
-    found = tools.search_documents.invoke({"query": "meals"})
+    found = by_name["search_documents"].invoke({"query": "meals"})
     assert '"title": "10. Meals without receipts"' in found
 
 

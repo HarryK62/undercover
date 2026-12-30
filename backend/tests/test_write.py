@@ -322,3 +322,37 @@ def test_records_for_an_unknown_claim(client):
     work = {"run_id": None, "started_at": "2026-12-28T09:00:00+00:00", "seconds": 5}
     assert client.post("/api/claims/CLM-0000/work", json=work).status_code == 404
     assert client.post("/api/claims/CLM-1001/work", json=work).json() == work
+
+
+def hold(client, claim_id):
+    return client.post(f"/api/claims/{claim_id}/hold")
+
+
+def test_an_approved_claim_can_be_held_for_a_sign_off(client):
+    claim_id = started(client)
+    decide(client, claim_id, "approve", 420)
+    held = hold(client, claim_id).json()
+    # Within the limit, so what it waits for is the payment, not an authority.
+    assert (held["status"], held["needs_sign_off"]) == ("awaiting_signoff", False)
+    assert client.get(f"/api/claims/{claim_id}").json() == held
+    assert hold(client, claim_id).json() == held
+    signed = client.post(f"/api/claims/{claim_id}/sign-off", headers=MARCUS).json()
+    assert (signed["status"], signed["payment"]["amount"]) == ("decided", 420.0)
+    assert hold(client, claim_id).status_code == 409
+
+
+def test_only_an_approved_unpaid_claim_in_progress_can_be_held(client):
+    assert hold(client, "CLM-1001").status_code == 409
+    claim_id = started(client)
+    assert hold(client, claim_id).status_code == 409
+    decide(client, claim_id, "decline", 0)
+    assert hold(client, claim_id).status_code == 409
+    paid = started(client, "CLM-1002")
+    decide(client, paid, "approve", 420)
+    pay(client, paid, 420)
+    assert hold(client, paid).status_code == 409
+    failed = started(client, "CLM-1003")
+    decide(client, failed, "approve", 420)
+    client.post(f"/api/claims/{failed}/release", json={"error": "Broken"})
+    assert hold(client, failed).status_code == 409
+    assert hold(client, "CLM-0000").status_code == 404

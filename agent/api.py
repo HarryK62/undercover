@@ -6,6 +6,8 @@ from typing import Any, Literal, TypedDict
 
 import httpx
 
+# Where the backend is, if it isn't on this machine.
+URL = "UNDERCOVER_API"
 # Not localhost: on Windows that tries IPv6 first and waits about two seconds a request.
 BACKEND_URL = "http://127.0.0.1:8000"
 # With 25 claims at once, a request may wait a while for its turn on the database.
@@ -26,12 +28,21 @@ class Step(TypedDict):
 
 
 class Refused(Exception):
-    """The backend refused a request, with its status code and reason."""
+    """A request was refused, with its status code and reason: by the backend, or by the
+    Gateway in front of it."""
 
-    def __init__(self, message: str, status: int = 500, detail: str = "") -> None:
+    def __init__(
+        self,
+        message: str,
+        status: int = 500,
+        detail: str = "",
+        *,
+        by_gateway: bool = False,
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.detail = detail
+        self.by_gateway = by_gateway
 
 
 class Stopped(Exception):
@@ -41,7 +52,8 @@ class Stopped(Exception):
 
 def backend() -> httpx.Client:
     """Return a client for the UnderCover backend."""
-    return httpx.Client(base_url=BACKEND_URL, timeout=TIMEOUT)
+    url = os.environ.get(URL) or BACKEND_URL
+    return httpx.Client(base_url=url, timeout=TIMEOUT)
 
 
 def call(
@@ -86,8 +98,8 @@ def search_documents(query: str) -> list[dict[str, Any]]:
     return call("GET", "/documents/search", params={"query": query})
 
 
-def read_section(document: DocumentName, number: str) -> dict[str, Any]:
-    return call("GET", f"/documents/{document}/sections/{number}")
+def read_section(document_name: DocumentName, number: str) -> dict[str, Any]:
+    return call("GET", f"/documents/{document_name}/sections/{number}")
 
 
 def get_current_configuration() -> dict[str, Any]:
@@ -160,6 +172,10 @@ def calculate_payout(
 ) -> dict[str, Any]:
     body = {"benefit": benefit, "lines": lines, "paid_by_others": paid_by_others}
     return call("POST", f"/claims/{claim_id}/payout", body)
+
+
+def hold_claim(claim_id: str) -> dict[str, Any]:
+    return call("POST", f"/claims/{claim_id}/hold")
 
 
 def pay_claim(claim_id: str, amount: float) -> dict[str, Any]:

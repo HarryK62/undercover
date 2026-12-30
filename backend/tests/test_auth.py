@@ -43,6 +43,7 @@ ACCESS = {
             "settle_round",
             "finish_round",
             "get_check_setup",
+            "hold_claim",
         ),
         KEY,
     ),

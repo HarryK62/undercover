@@ -4,6 +4,7 @@ from jwt import PyJWKClient
 from openrouter.decisions import Decisions
 
 from agent import api, dispatcher, harness, service
+from agent.tests import standin
 from backend import agent_service
 from backend.main import app
 from backend.tests import tokens
@@ -14,6 +15,13 @@ from backend.tests.jev import Judge
 def no_supabase(monkeypatch):
     """The tests never reach Supabase, whatever is in the environment."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def direct_route(monkeypatch):
+    """The agent's tools go to the app itself, whatever is in the environment."""
+    for name in ("UNDERCOVER_API", "UNDERCOVER_GATEWAY_URL"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -63,3 +71,19 @@ def api_client(tmp_path, monkeypatch):
     monkeypatch.setattr(dispatcher, "FIRST_WAIT", 0)
     with TestClient(app, headers=tokens.DANA | tokens.AGENT) as client:
         yield client
+
+
+@pytest.fixture
+def on_gateway(api_client, monkeypatch, tmp_path):
+    """The agent's tools go through a stand-in Gateway, signed with made-up
+    credentials."""
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "none"))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "none"))
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "a-made-up-secret")
+    monkeypatch.setenv("AWS_SESSION_TOKEN", "a-session-token")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "eu-west-2")
+    with standin.gateway(api_client) as (gateway, url):
+        monkeypatch.setenv("UNDERCOVER_GATEWAY_URL", url)
+        yield gateway

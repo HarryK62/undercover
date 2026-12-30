@@ -87,7 +87,7 @@ def test_the_check_reads_the_claim_as_the_claim_agent_does(api_client):
     assert read["items"]
     assert read["documents"]
     assert "evaluation_id" not in read
-    assert json.loads(tools.claim_text("CLM-1901")).keys() == read.keys()
+    assert json.loads(tools.claim_text(api.get_claim("CLM-1901"))).keys() == read.keys()
 
 
 class Provider:

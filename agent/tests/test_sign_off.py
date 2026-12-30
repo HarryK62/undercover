@@ -214,8 +214,8 @@ def test_a_claim_signed_off_before_the_agents_last_reply_just_ends(
 ):
     real = api.record_decision
 
-    def signed_at_once(*args):
-        made = real(*args)
+    def signed_at_once(**arguments):
+        made = real(**arguments)
         sign_off(api_client)
         return made
 
