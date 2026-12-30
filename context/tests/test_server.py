@@ -207,6 +207,24 @@ def test_a_search_finds_the_paragraphs_that_mention_a_phrase(call):
     assert found["sources"] == [MANUAL]
 
 
+def test_a_search_takes_its_words_in_any_order(call):
+    found = call("search_documents", query="animal  WILD")
+    assert found == call("search_documents", query="wild animal")
+    assert len(found["sections"]) == 1
+
+
+def test_a_search_finds_words_spread_over_a_section(call):
+    found = call("search_documents", query="receipts flat meals")["sections"]
+    (match,) = [
+        m for m in found if (m["document"], m["number"]) == ("claims_manual", 10)
+    ]
+    # Its title has two of the words, so the paragraph with the third is given.
+    assert match["excerpts"]
+    assert all("flat" in excerpt.lower() for excerpt in match["excerpts"])
+    # One word that isn't there is enough to find nothing.
+    assert call("search_documents", query="meals submarine")["sections"] == []
+
+
 def test_a_search_matches_a_section_title(call):
     found = call("search_documents", query="repeat claims")["sections"]
     assert [m for m in found if m["number"] == 9] == [

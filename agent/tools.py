@@ -232,8 +232,8 @@ def context_tools(route: Route) -> list[BaseTool]:
 
     @tool(response_format="content_and_artifact")
     def search_documents(query: str) -> tuple[str, api.Step]:
-        """Find the sections of the wording and the manual containing a word or phrase,
-        with the paragraphs that contain it."""
+        """Find the sections of the wording and the manual with every word given, and
+        the paragraphs that match. One or two words find the most."""
         return look_up(
             lambda found: (
                 f'Search for "{query}": {count(found["sections"], "section")}'

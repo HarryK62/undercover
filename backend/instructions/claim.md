@@ -13,7 +13,7 @@ Reach the decision a senior handler would agree with: approve the claim with the
 - Facts from outside that claims turn on, such as named storms, strikes, places and product prices (`search_reference_data`).
 - What we remember about this customer from their earlier claims, when you have `search_memory`. It adds what happened on them. The customer's earlier claims in our records are still what counts for repeat claims.
 
-Neither document is given to you whole. Their contents are at the end of these instructions, `search_documents` finds the sections that mention a word or phrase, and `read_section` reads one. Read every section that bears on the claim, and rely on what it says rather than on what you expect it to say.
+Neither document is given to you whole. Their contents are at the end of these instructions, `search_documents` finds the sections that contain every word you give it, so give it one or two, and `read_section` reads one. Read every section that bears on the claim, and rely on what it says rather than on what you expect it to say.
 
 To work out the payout on an approval, give the covered lines of the claim to `calculate_payout`, which applies UnderCover's payout rules: the limits, the deductible, what others have paid and the benefit's maximum. You still judge whether the claim is covered, which lines count and what counts as one item. Record the payout it returns: an approval with any other payout, or with no calculation, is refused.
 

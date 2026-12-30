@@ -67,17 +67,26 @@ def search_reference_data(query: Query) -> str:
     return answer({"facts": facts}, ["reference_data.yaml"])
 
 
+def excerpts(section: files.Section, words: list[str]) -> list[str]:
+    """The paragraphs with every word or, when the words are spread over the section,
+    those with any word its title lacks."""
+    paragraphs = [p.strip() for p in section["text"].split("\n\n")[1:]]
+    whole = [p for p in paragraphs if all(word in p.lower() for word in words)]
+    rest = [word for word in words if word not in section["title"].lower()]
+    return whole or [p for p in paragraphs if any(word in p.lower() for word in rest)]
+
+
 def search_documents(query: Query) -> str:
-    """Find the sections of the wording and the manual containing a word or phrase."""
-    wanted = query.lower()
+    """Find sections of both documents with every word given; one or two are best."""
+    words = query.lower().split()
     matches = []
     for section in files.SECTIONS:
-        paragraphs = section["text"].split("\n\n")[1:]
-        excerpts = [p.strip() for p in paragraphs if wanted in p.lower()]
-        if excerpts or wanted in section["title"].lower():
+        if all(word in section["text"].lower() for word in words):
             found = {name: section[name] for name in ("document", "number", "title")}
             file = f"{section['document']}.md"
-            matches.append({**found, "file": file, "excerpts": excerpts})
+            matches.append(
+                {**found, "file": file, "excerpts": excerpts(section, words)}
+            )
     # A search that finds nothing still looked in both.
     searched = [f"{name}.md" for name in files.DOCUMENTS]
     named = [file for file in searched if any(m["file"] == file for m in matches)]
