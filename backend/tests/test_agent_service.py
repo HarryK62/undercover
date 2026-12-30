@@ -66,6 +66,7 @@ def runtime(monkeypatch):
 
 def test_a_dispatch_is_started_with_n(client, service):
     # The `service` fixture checks the address, the key and the timeout.
+    assert (agent_service.TIMEOUT.connect, agent_service.TIMEOUT.read) == (5, 20)
     sent, _ = service
     reply = start(client)
     assert (reply.status_code, reply.json()) == (202, {"agents": 5})

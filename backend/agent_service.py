@@ -20,7 +20,9 @@ log = logging.getLogger(__name__)
 
 # Not localhost: on Windows that tries IPv6 first and waits about two seconds.
 DEFAULT_URL = "http://127.0.0.1:8080"
-TIMEOUT = 10
+# The agent's first request opens its connections, and after a reseed makes the
+# checkpointer's tables, which took 17 seconds.
+TIMEOUT = httpx.Timeout(20, connect=5)
 # The ARN of the agent's runtime, when it is on AgentCore Runtime.
 RUNTIME = "UNDERCOVER_AGENT_RUNTIME"
 # One attempt, as a second could start the same work twice, and within Lambda's 30
