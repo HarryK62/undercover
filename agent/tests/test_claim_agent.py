@@ -185,7 +185,8 @@ def test_a_failing_model_puts_the_claim_back_then_leaves_it(api_client):
     second = work(calls(reply="x", failures=timeouts(9)))
     assert second.endswith("left for a handler")
     assert claim(api_client)["status"] == "needs_handler"
-    assert work(calls(reply="x")).startswith("CLM-1001: failed (Refused: Error 409")
+    assert work(calls(reply="x")) == "CLM-1001: skipped"
+    assert claim(api_client)["status"] == "needs_handler"
 
 
 def test_finishing_without_a_decision_is_a_failed_attempt(api_client):

@@ -26,10 +26,10 @@ def swarm(monkeypatch, saver=None, **models):
     saver = saver or InMemorySaver()
     real_work = harness.work_claim
 
-    def work(claim_id, _, run_id):
+    def work(claim_id, _, run_id, resuming):
         queue = models.get(claim_id.replace("-", "_"))
         llm = queue.pop(0) if queue else declines()
-        return real_work(claim_id, claim_graph(llm, saver), run_id)
+        return real_work(claim_id, claim_graph(llm, saver), run_id, resuming)
 
     monkeypatch.setattr(dispatcher, "work_claim", work)
     return no_graph
@@ -70,7 +70,7 @@ def test_never_more_than_n_claims_at_once(monkeypatch):
     lock = threading.Lock()
     working, most, order = [], [], []
 
-    def slow(claim_id, graph, run_id):
+    def slow(claim_id, graph, run_id, resuming):
         with lock:
             working.append(claim_id)
             order.append(claim_id)
@@ -141,10 +141,10 @@ def test_an_error_outside_a_claim_doesnt_stop_the_others(api_client, monkeypatch
     graphs = swarm(monkeypatch)
     real_work = dispatcher.work_claim
 
-    def breaks(claim_id, graph, run_id):
+    def breaks(claim_id, graph, run_id, resuming):
         if claim_id == "CLM-1002":
             raise api.Refused("Error 500: The database is down")
-        return real_work(claim_id, graph, run_id)
+        return real_work(claim_id, graph, run_id, resuming)
 
     monkeypatch.setattr(dispatcher, "work_claim", breaks)
     names = [f"CLM-100{i}" for i in range(1, 6)]

@@ -44,7 +44,9 @@ test("a handler's sign-off pays the claim", async ({ page, request }) => {
   await page.getByRole("button", { name: "Sign out" }).click();
   await signIn(page, MARCUS);
   await page.goto("/#/claims/CLM-1003");
-  await expect(page.getByText("You can't sign it off")).toBeVisible();
+  await expect(
+    page.getByText("You can't sign it off or send it back"),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign off" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -132,4 +134,33 @@ test("a claim shows its lookups, a refusal and a complete decision", async ({
     decision.getByRole("row", { name: "Payout $300.00" }),
   ).toBeVisible();
   await expect(decision.getByText("Version 2026.2")).toBeVisible();
+});
+
+test("a handler sends a claim back with a note", async ({ page, request }) => {
+  const claim = "/api/claims/CLM-1006";
+  expect((await request.post(`${claim}/start`)).ok()).toBe(true);
+  await decide(request, claim, {
+    decision: "approve",
+    payout: 1500,
+    reason: "Covered by Emergency Medical.",
+    section: "7. Emergency Medical",
+  });
+  await page.goto("/#/claims/CLM-1006");
+  await page.getByRole("button", { name: "Send back" }).click();
+  await page.getByLabel("Note for the agent").fill("Check the exclusions.");
+  await page.getByRole("button", { name: "Send back to the agent" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByText(/^Dana Whitfield on .*: Check the exclusions\.$/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Sent back: Approved $1,500.00" }),
+  ).toBeVisible();
+  await expect(page.getByText(/the next dispatch will/)).toBeVisible();
+  await expect
+    .poll(async () => {
+      const received = await request.get(`${AGENT}/received`);
+      return (await received.json()) as string[];
+    })
+    .toContain("POST /claims/CLM-1006/resume {}");
 });

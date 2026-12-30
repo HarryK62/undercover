@@ -6,7 +6,7 @@ import os
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -60,6 +60,9 @@ SEED_FILES = (
     "security/customers.json",
 )
 
+# How long after the agent last spoke of some work, in seconds, it counts as stopped.
+QUIET = 5 * 60
+
 # Our tables, and the agent's checkpoints, live in a schema of their own on Postgres.
 SCHEMA = "undercover"
 # Supabase's free plan allows 15 connections at once across every process.
@@ -99,6 +102,8 @@ claims = Table(
     Column("copy_of", Text),
     # The latest one of the attempt in hand, which an approval must match.
     Column("calculation", CALCULATION),
+    # When the agent last said it was working a claim a handler sent back.
+    Column("heard_at", Text),
     Column("body", Text, nullable=False),
 )
 policies = keyed("policies", "policy_id")
@@ -160,6 +165,18 @@ sign_offs = Table(
     Column("claim_id", Text, ForeignKey("claims.claim_id"), primary_key=True),
     Column("handler_id", Text, ForeignKey("handlers.handler_id"), nullable=False),
     Column("signed_off_at", Text, nullable=False),
+)
+# The decisions handlers sent back for the agent to decide again.
+sent_back = Table(
+    "sent_back",
+    metadata,
+    Column("sent_back_id", Integer, primary_key=True, autoincrement=True),
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), nullable=False),
+    # The whole record, as it was in `decisions`.
+    Column("decision", JSON, nullable=False),
+    Column("note", Text, nullable=False),
+    Column("sent_by", Text, ForeignKey("handlers.handler_id"), nullable=False),
+    Column("sent_at", Text, nullable=False),
 )
 steps = Table(
     "steps",
@@ -413,6 +430,12 @@ def now() -> str:
 def precise_now() -> str:
     """The current UTC time to the millisecond, for timing a run."""
     return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+def quiet_since() -> str:
+    """Work the agent hasn't spoken of since this time has stopped."""
+    since = datetime.now(UTC) - timedelta(seconds=QUIET)
+    return since.isoformat(timespec="milliseconds")
 
 
 def read(name: str) -> str:

@@ -2,10 +2,15 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 Status = Literal[
-    "waiting", "in_progress", "awaiting_signoff", "decided", "needs_handler"
+    "waiting",
+    "in_progress",
+    "awaiting_signoff",
+    "sent_back",
+    "decided",
+    "needs_handler",
 ]
 DecisionKind = Literal["approve", "decline", "refer"]
 StepKind = Literal[
@@ -19,6 +24,7 @@ StepKind = Literal[
     "reply",
     "error",
     "payment",
+    "sent_back",
 ]
 RunKind = Literal["dispatch", "evaluation"]
 ClaimSet = Literal["evaluation", "held_out"]
@@ -79,6 +85,17 @@ class SignOff(BaseModel):
     signed_off_at: str
 
 
+class SentBack(BaseModel):
+    """A decision a handler sent back, with the note saying what to look at again."""
+
+    sent_back_id: int
+    decision: Decision
+    note: str
+    # The handler's name.
+    sent_by: str
+    sent_at: str
+
+
 class ClaimSummary(BaseModel):
     claim_id: str
     customer_name: str
@@ -111,6 +128,8 @@ class Claim(BaseModel):
     needs_sign_off: bool
     sign_off: SignOff | None
     payment: Payment | None
+    # The earlier decisions handlers sent back, oldest first.
+    sent_back: list[SentBack]
     # The evaluation this copy was made for, if it is one.
     evaluation_id: int | None
 
@@ -221,6 +240,17 @@ class ReleaseIn(BaseModel):
     error: str = Field(min_length=1)
 
 
+class SendBackIn(BaseModel):
+    note: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+    ]
+
+
+class TakeIn(BaseModel):
+    # Whether a handler's answer has just resumed the claim, outside any dispatch.
+    resuming: bool
+
+
 Benefit = Literal[
     "trip_cancellation",
     "trip_interruption",
@@ -319,6 +349,7 @@ class DispatchSummary(BaseModel):
     declined: int
     referred: int
     held: list[HeldPayout]
+    sent_back: list[str]
     left_for_handler: list[str]
     in_progress: list[str]
     waiting: list[str]

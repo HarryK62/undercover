@@ -84,9 +84,10 @@ class Route(Protocol):
 
 def claim_text(claim: dict[str, Any]) -> str:
     """A claim as the claim agent reads it, which is also what the check reads."""
-    # The model works a copy as it would the claim, so it isn't told which it has.
-    del claim["evaluation_id"]
-    return json.dumps(claim)
+    # The model works a copy as it would the claim, so it isn't told which it has. What
+    # a handler sent back reaches it once, as a message that says how to treat it.
+    hidden = {"evaluation_id", "sent_back"}
+    return json.dumps({name: claim[name] for name in claim if name not in hidden})
 
 
 def answer(route: Route, operation: str, **arguments: Any) -> str:

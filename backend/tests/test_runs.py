@@ -74,6 +74,7 @@ def test_the_summary_is_built_from_the_records(client):
         "declined": 1,
         "referred": 1,
         "held": [{"claim_id": "CLM-1002", "payout": 2240.0}],
+        "sent_back": [],
         "left_for_handler": ["CLM-1005"],
         "in_progress": ["CLM-1006"],
     }

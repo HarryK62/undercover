@@ -10,6 +10,7 @@ const STATUSES: Status[] = [
   "waiting",
   "in_progress",
   "awaiting_signoff",
+  "sent_back",
   "decided",
   "needs_handler",
 ];

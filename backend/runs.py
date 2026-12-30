@@ -61,11 +61,16 @@ def run_of(row: RowMapping) -> dict[str, Any]:
 
 
 def queue_to_work(database: Connection) -> list[str]:
-    """The claims in progress and waiting, oldest submitted first."""
+    """The claims in progress, waiting and sent back, oldest submitted first, but for
+    those the agent is working after a handler's answer."""
     c = db.claims
+    quiet = c.c.heard_at.is_(None) | (c.c.heard_at < db.quiet_since())
+    to_work = c.c.status.in_(("waiting", "sent_back")) | (
+        (c.c.status == "in_progress") & quiet
+    )
     rows = database.execute(
         select(c.c.claim_id, c.c.body)
-        .where(c.c.status.in_(("in_progress", "waiting")), c.c.evaluation_id.is_(None))
+        .where(to_work, c.c.evaluation_id.is_(None))
         .order_by(c.c.position)
     )
     submitted = {row.claim_id: json.loads(row.body)["submitted_on"] for row in rows}
@@ -241,6 +246,7 @@ def summarize(claims: list[DispatchClaim]) -> DispatchSummary:
             for claim in claims
             if claim.status == "awaiting_signoff"
         ],
+        sent_back=standing("sent_back"),
         left_for_handler=standing("needs_handler"),
         in_progress=standing("in_progress"),
         waiting=standing("waiting"),

@@ -20,6 +20,8 @@ ACCESS = {
         (
             "calculate_payout",
             "start_claim",
+            "take_claim",
+            "claim_heard",
             "release_claim",
             "record_steps",
             "record_model_call",
@@ -72,6 +74,7 @@ ACCESS = {
             "list_rounds",
             "get_round",
             "sign_off",
+            "send_back_claim",
             "start_dispatch",
             "start_evaluation",
             "update_settings",
@@ -86,6 +89,7 @@ ACCESS = {
 # Every action a handler takes. Each needs a signed-in handler.
 ACTIONS = [
     ("POST", "/api/claims/CLM-1001/sign-off"),
+    ("POST", "/api/claims/CLM-1001/send-back"),
     ("POST", "/api/dispatches"),
     ("POST", "/api/evaluations"),
     ("PUT", "/api/settings"),

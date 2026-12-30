@@ -55,7 +55,7 @@ def leave_claim(state: Task, error: NodeError) -> dict[str, list[str]]:
 
 
 def dispatcher(
-    new_graph: Callable[[], ClaimGraph], run_id: int | None
+    new_graph: Callable[[], ClaimGraph], run_id: int | None, resuming: bool
 ) -> CompiledStateGraph[Any, Any, Any, Any]:
     """Build the dispatcher for one run, or for claims worked outside any run."""
 
@@ -68,8 +68,10 @@ def dispatcher(
     def work(state: Task) -> dict[str, list[str]]:
         """Work a claim, and once more if it fails and goes back in the queue."""
         claim_id = state["claim_id"]
-        while work_claim(claim_id, new_graph(), run_id).status == "waiting":
-            pass
+        while True:
+            ended = work_claim(claim_id, new_graph(), run_id, resuming)
+            if ended.status != "waiting":
+                break
         return {"results": [claim_id]}
 
     waits = RetryPolicy(max_attempts=TRIES, initial_interval=FIRST_WAIT, retry_on=BUSY)
@@ -92,10 +94,13 @@ def dispatch(
     agents: int,
     run_id: int | None,
     claims: list[str],
+    *,
+    resuming: bool = False,
 ) -> bool:
     """Work a run's claims, or the claims given outside a run, with up to `agents`
-    at once. Return whether every claim was reached."""
-    graph = dispatcher(new_graph, run_id)
+    at once. Return whether every claim was reached. A resume has already taken the
+    claim it gives."""
+    graph = dispatcher(new_graph, run_id, resuming)
     listed: list[str] | None = None
     reached: list[str] = []
     start = {"claims": claims, "results": []}

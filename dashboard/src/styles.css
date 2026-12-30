@@ -204,7 +204,9 @@ tfoot td {
 .badge-waiting,
 .badge-running,
 .badge-under_test,
-.count-waiting .number {
+.badge-sent_back,
+.count-waiting .number,
+.count-sent_back .number {
   background: var(--cerulean);
   color: #ffffff;
 }
@@ -285,6 +287,12 @@ tfoot td {
 
 .sign-off p {
   margin-top: 0;
+}
+
+.sent-back {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
 }
 
 button,

@@ -11,6 +11,7 @@ from langgraph.store.base import BaseStore, Op, PutOp, Result, SearchItem, Searc
 
 from agent import api, harness, memory, service
 from agent.tests.stubs import calls, checker, claim_graph, decision, screening
+from agent.tests.test_sign_off import resume
 from backend.tests.tokens import DANA
 
 OLIVER = "/customers/CUS-3005"
@@ -136,7 +137,7 @@ def test_a_claim_is_saved_once_it_is_signed_off(api_client, remembered):
     # The decision isn't final until a handler has signed it off.
     assert remembered.saved == []
     api_client.post("/api/claims/CLM-1003/sign-off", headers=DANA)
-    harness.continue_claim(harness.answered("CLM-1003", graph), graph)
+    resume("CLM-1003", graph)
     assert claim(api_client, "CLM-1003")["status"] == "decided"
     assert len(remembered.saved) == 2
 

@@ -60,6 +60,7 @@ function Summary({ summary }: Readonly<{ summary: DispatchSummary }>) {
             </dd>
           </>
         )}
+        <ClaimLinks title="Sent back" ids={summary.sent_back} />
         <ClaimLinks title="Left for a handler" ids={summary.left_for_handler} />
         <ClaimLinks title="Still in progress" ids={summary.in_progress} />
         <ClaimLinks title="Still waiting" ids={summary.waiting} />

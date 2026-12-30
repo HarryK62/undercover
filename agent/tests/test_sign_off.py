@@ -47,7 +47,7 @@ def next_node(graph, client):
 
 def resume(claim_id, graph):
     """What the agent's service does when it is asked to resume a claim."""
-    harness.continue_claim(harness.answered(claim_id, graph), graph)
+    service.carry_on_with(harness.answered(claim_id, graph), lambda: graph)
 
 
 def through_the_service(monkeypatch, graph):

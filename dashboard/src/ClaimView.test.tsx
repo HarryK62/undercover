@@ -9,6 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Source } from "./api";
 import { CLAIM_POLL_MS, ClaimView, QUIET_MS } from "./ClaimView";
 import {
+  approved,
   claim,
   claimRoutes,
   dana,
@@ -24,23 +25,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-
-const approved = {
-  decision: "approve" as const,
-  payout: 420,
-  reason: "Covered by Trip Delay.",
-  section: "3. Trip Delay",
-  calculation: {
-    lines: [
-      { step: "Airport hotel", amount: 245 },
-      { step: "Taxis", amount: 175 },
-    ],
-    payout: 420,
-  },
-  decided_by: "UnderCover Agent, version 1",
-  manual_version: "2026.2",
-  decided_at: "2026-12-09T03:10:45+00:00",
-};
 
 it("shows a waiting claim in full", async () => {
   serve(claimRoutes(claim()));
@@ -471,7 +455,9 @@ it("tells a handler why they can't sign off a payout over the limit", async () =
   serve(claimRoutes(held));
   renderAs(marcus, <ClaimView claimId="CLM-1001" />);
   expect(
-    await screen.findByText(/You can't sign it off, because your role/),
+    await screen.findByText(
+      /You can't sign it off or send it back, because your role/,
+    ),
   ).toBeDefined();
   expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
 });

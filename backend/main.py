@@ -5,12 +5,12 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
 from http import HTTPStatus
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from mangum import Mangum
-from sqlalchemy import Connection, RowMapping, Table, insert, select, update
+from sqlalchemy import Connection, RowMapping, Table, delete, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from backend import (
@@ -51,12 +51,15 @@ from backend.models import (
     ReleaseIn,
     Run,
     RunIn,
+    SendBackIn,
+    SentBack,
     SignOff,
     Status,
     Step,
     StepIn,
     StepsIn,
     Stopped,
+    TakeIn,
     WorkPeriod,
 )
 from backend.pages import serve_pages
@@ -135,6 +138,7 @@ class Record:
     decision: Decision | None
     payment: Payment | None
     sign_off: SignOff | None
+    sent_back: list[SentBack]
     limit: float
     # The improver's round an evaluation's copy is part of, if any.
     round_id: int | None
@@ -186,21 +190,23 @@ def part[M: (Decision, Payment, SignOff)](
 
 def read_claim(database: Connection, claim_id: str) -> Record:
     """Read a claim with everything its reply needs in one query: on Supabase each
-    query is a round trip."""
+    query is a round trip. There is a row for each decision sent back."""
     c, d, p, s = db.claims, db.decisions, db.payments, db.sign_offs
-    r = db.runs
+    r, b, h = db.runs, db.sent_back, db.handlers
     limit = (
         select(db.settings.c.value)
         .where(db.settings.c.name == "approval_limit")
         .scalar_subquery()
     )
-    row = (
+    rows = (
         database.execute(
             select(
                 c,
                 *joined(d),
                 *joined(p),
                 *joined(s),
+                *joined(b),
+                h.c.body.label("sent_by_body"),
                 limit.label("limit"),
                 r.c.round_id,
             )
@@ -209,20 +215,35 @@ def read_claim(database: Connection, claim_id: str) -> Record:
                 .outerjoin(p, p.c.claim_id == c.c.claim_id)
                 .outerjoin(s, s.c.claim_id == c.c.claim_id)
                 .outerjoin(r, r.c.run_id == c.c.evaluation_id)
+                .outerjoin(b, b.c.claim_id == c.c.claim_id)
+                .outerjoin(h, h.c.handler_id == b.c.sent_by)
             )
             .where(c.c.claim_id == claim_id)
+            .order_by(b.c.sent_back_id)
         )
         .mappings()
-        .first()
+        .all()
     )
-    if not row:
+    if not rows:
         raise not_found(f"Claim {claim_id}")
+    row = rows[0]
     decision = part(row, d, Decision)
     return Record(
         row={column.name: row[column.name] for column in c.c},
         decision=decision,
         payment=part(row, p, Payment),
         sign_off=part(row, s, SignOff),
+        sent_back=[
+            SentBack(
+                sent_back_id=each["sent_back_sent_back_id"],
+                decision=each["sent_back_decision"],
+                note=each["sent_back_note"],
+                sent_by=json.loads(each["sent_by_body"])["name"],
+                sent_at=each["sent_back_sent_at"],
+            )
+            for each in rows
+            if each["sent_back_sent_back_id"] is not None
+        ],
         limit=decision.approval_limit if decision else row["limit"],
         round_id=row["round_id"],
     )
@@ -243,6 +264,7 @@ def claim_of(record: Record) -> Claim:
         and decision.payout > record.limit,
         sign_off=signed,
         payment=payment,
+        sent_back=record.sent_back,
         evaluation_id=record.row["evaluation_id"],
     )
 
@@ -398,23 +420,49 @@ def start_claim(claim_id: str, database: Db) -> Claim:
     """Count a new attempt at a claim, on a new thread, before the agent works it."""
     record = read_claim(database, claim_id)
     status = record.row["status"]
-    if status not in {"waiting", "in_progress"}:
-        raise conflict(f"Claim {claim_id} is {status} and can't be worked again")
+    if status != "waiting":
+        raise conflict(f"Claim {claim_id} is {status}, not waiting to be worked")
     if record.round_id is not None:
         rounds.check_claim(database, record.round_id)
     attempt = record.row["attempts"] + 1
     # Random, so a thread id is never used twice, even after a reseed.
     thread_id = f"{claim_id}-{attempt}-{uuid4().hex[:6]}"
     started = {
-        "status": "in_progress",
         "attempts": attempt,
         "thread_id": thread_id,
         "calculation": None,
+        "heard_at": None,
     }
+    move(database, record, "in_progress", **started)
+    row = {**record.row, **started, "status": "in_progress"}
+    return claim_of(replace(record, row=row))
+
+
+@app.post("/api/claims/{claim_id}/take", operation_id="take_claim", dependencies=AGENT)
+def take_claim(claim_id: str, body: TakeIn, database: Db) -> Claim:
+    """Take a claim sent back, or for a dispatch one left in progress, to work it."""
+    record = read_claim(database, claim_id)
+    status, heard_at = record.row["status"], record.row["heard_at"]
+    if status not in ({"sent_back"} if body.resuming else {"sent_back", "in_progress"}):
+        raise conflict(f"Claim {claim_id} is {status}, so it can't be taken")
+    if status == "in_progress" and heard_at and heard_at >= db.quiet_since():
+        raise conflict(f"Claim {claim_id} is being worked after a handler's answer")
+    heard = db.precise_now() if body.resuming else None
+    move(database, record, "in_progress", heard_at=heard)
+    return claim_of(with_status(record, "in_progress"))
+
+
+@app.post(
+    "/api/claims/{claim_id}/heard", operation_id="claim_heard", dependencies=AGENT
+)
+def claim_heard(claim_id: str, database: Autocommit) -> None:
+    """Note that the agent is still working a claim a handler sent back."""
+    c = db.claims.c
     database.execute(
-        update(db.claims).where(db.claims.c.claim_id == claim_id).values(**started)
+        update(db.claims)
+        .where(c.claim_id == claim_id, c.status == "in_progress")
+        .values(heard_at=db.precise_now())
     )
-    return claim_of(replace(record, row={**record.row, **started}))
 
 
 @app.post(
@@ -653,17 +701,23 @@ def hold_claim(claim_id: str, database: Db) -> Claim:
     return claim_of(with_status(record, "awaiting_signoff"))
 
 
-def signed_off(database: Connection, claim_id: str, handler: Handler) -> Claim:
-    """Record a sign-off and pay the claim, while it waits for a handler."""
-    record = read_claim(database, claim_id)
-    status, decision = record.row["status"], record.decision
+def decision_to(
+    act: Literal["sign off", "send back"],
+    record: Record,
+    handler: Handler,
+    among: set[Status],
+) -> Decision:
+    """The approval a handler may act on, or a refusal that says why they can't."""
+    claim_id, status = record.row["claim_id"], record.row["status"]
+    decision = record.decision
+    verb, _, way = act.partition(" ")
     if record.row["evaluation_id"] is not None:
         raise conflict(
             f"Claim {claim_id} is a copy made for an evaluation, "
-            "so nobody can sign it off"
+            f"so nobody can {verb} it {way}"
         )
     if (
-        status not in {"awaiting_signoff", "needs_handler"}
+        status not in among
         or decision is None
         or decision.decision != "approve"
         or record.payment
@@ -673,8 +727,16 @@ def signed_off(database: Connection, claim_id: str, handler: Handler) -> Claim:
     if decision.payout > record.limit and not handler.can_approve_over_limit:
         raise HTTPException(
             HTTPStatus.FORBIDDEN,
-            f"{handler.name} can't sign off payouts over the limit",
+            f"{handler.name} can't {act} payouts over the limit",
         )
+    return decision
+
+
+def signed_off(database: Connection, claim_id: str, handler: Handler) -> Claim:
+    """Record a sign-off and pay the claim, while it waits for a handler."""
+    record = read_claim(database, claim_id)
+    waiting: set[Status] = {"awaiting_signoff", "needs_handler"}
+    decision = decision_to("sign off", record, handler, waiting)
     move(database, record, "decided")
     signed = SignOff(handler_id=handler.handler_id, signed_off_at=db.now())
     database.execute(insert(db.sign_offs).values(claim_id=claim_id, **dict(signed)))
@@ -690,6 +752,52 @@ async def sign_off(
     # In a transaction of its own, so the agent hears of the sign-off once it is saved
     # and the request holds no connection while it asks.
     claim = await in_turn(request, lambda db: signed_off(db, claim_id, handler))
+    tasks.add_task(agent_service.resume_claim, claim_id)
+    return claim
+
+
+def sent_back(
+    database: Connection, claim_id: str, handler: Handler, note: str
+) -> Claim:
+    """Keep the decision with the handler's note and clear it, while the claim waits
+    for a sign-off. A new approval then needs a new calculation."""
+    record = read_claim(database, claim_id)
+    decision = decision_to("send back", record, handler, {"awaiting_signoff"})
+    move(database, record, "sent_back", calculation=None, heard_at=None)
+    kept = {"decision": decision.model_dump(), "note": note, "sent_at": db.now()}
+    b = db.sent_back
+    sent_back_id = database.execute(
+        insert(b)
+        .values(claim_id=claim_id, sent_by=handler.handler_id, **kept)
+        .returning(b.c.sent_back_id)
+    ).scalar_one()
+    d = db.decisions
+    database.execute(delete(d).where(d.c.claim_id == claim_id))
+    step = StepIn(kind="sent_back", content=f"{handler.name}: {note}", sources=[])
+    add_steps(database, claim_id, [step])
+    latest = SentBack(
+        sent_back_id=sent_back_id,
+        decision=decision,
+        note=note,
+        sent_by=handler.name,
+        sent_at=kept["sent_at"],
+    )
+    every = [*record.sent_back, latest]
+    return claim_of(with_status(record, "sent_back", decision=None, sent_back=every))
+
+
+@app.post("/api/claims/{claim_id}/send-back", operation_id="send_back_claim")
+async def send_back_claim(
+    claim_id: str,
+    body: SendBackIn,
+    handler: SignedIn,
+    request: Request,
+    tasks: BackgroundTasks,
+) -> Claim:
+    """Send an approval waiting for sign-off back to the agent, with a note."""
+    claim = await in_turn(
+        request, lambda db: sent_back(db, claim_id, handler, body.note)
+    )
     tasks.add_task(agent_service.resume_claim, claim_id)
     return claim
 

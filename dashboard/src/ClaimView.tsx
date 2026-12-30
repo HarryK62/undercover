@@ -22,14 +22,14 @@ const lastKinds = new Set<StepKind>([
   "refusal",
 ]);
 
-/** Whether the page can stop polling: the claim has left the queue, the agent's work
+/** Whether the page can stop polling: the claim needs no work, the agent's work
  * has got to an end, and nothing has been added for a while. */
 function useFinished(claim: Claim | null, last: Step | undefined): boolean {
   // The step nothing has followed for a while, so a new one starts the wait again.
   const [quietAfter, setQuietAfter] = useState<string>();
   const ended =
     claim !== null &&
-    !["waiting", "in_progress"].includes(claim.status) &&
+    !["waiting", "in_progress", "sent_back"].includes(claim.status) &&
     last !== undefined &&
     lastKinds.has(last.kind);
   const lastAt = last?.created_at;
@@ -77,7 +77,7 @@ function SignOffPanel({
     <SignOff
       claim={claim}
       message={`${why} It is paid when a handler signs off.`}
-      onSignedOff={onChange}
+      onAnswered={onChange}
     />
   );
 }
@@ -88,7 +88,13 @@ function DecisionPanel({
 }: Readonly<{ claim: Claim; onChange: () => void }>) {
   const { decision, payment } = claim;
   if (decision === null) {
-    return <p className="muted">No decision yet.</p>;
+    return (
+      <p className="muted">
+        {claim.status === "sent_back"
+          ? "Sent back to the agent. If it hasn't started on it, the next dispatch will."
+          : "No decision yet."}
+      </p>
+    );
   }
   return (
     <>
@@ -113,6 +119,26 @@ function DecisionPanel({
       <SignOffPanel claim={claim} onChange={onChange} />
     </>
   );
+}
+
+/** The decisions handlers sent back, latest first, each with its note. */
+function SentBackDecisions({ claim }: Readonly<{ claim: Claim }>) {
+  return claim.sent_back.toReversed().map((sent) => (
+    <section key={sent.sent_back_id} className="sent-back">
+      <h3>
+        Sent back: {decisionLabels[sent.decision.decision]}{" "}
+        <span className="mono">{money(sent.decision.payout)}</span>
+      </h3>
+      <p>
+        {sent.sent_by} on {when(sent.sent_at)}: {sent.note}
+      </p>
+      <details>
+        <summary>The decision</summary>
+        <p>{sent.decision.reason}</p>
+        <DecisionRecord decision={sent.decision} />
+      </details>
+    </section>
+  ));
 }
 
 function PolicyPanel({ policyId }: Readonly<{ policyId: string }>) {
@@ -256,6 +282,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           <div className="panel">
             <h2>Decision</h2>
             <DecisionPanel claim={claim} onChange={refresh} />
+            <SentBackDecisions claim={claim} />
           </div>
           <div className="panel">
             <h2>Context used</h2>

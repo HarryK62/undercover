@@ -103,18 +103,18 @@ In a scratch folder, with no model calls and nothing sent to AWS or Supabase.
 
 **The instructions.** `claim.md` changes only its line that a decision "can't be changed afterwards".
 
-- [ ] Tests: a send back is refused for a copy, a claim that isn't waiting (409), a handler who can't sign it off (403), and a note that is empty or too long (422)
-- [ ] Tests: a sign-off and a send back at the same moment, where one goes through and the other gets a 409
-- [ ] Tests: the decision is kept with its note, and a claim can be sent back twice
-- [ ] Tests: the resume and a dispatch both ask for a sent-back claim, and one gets it
-- [ ] Tests: a dispatch started during a resume leaves its claim alone, and takes it once the resume has been quiet for five minutes
-- [ ] Tests: after a note, a new decision within the limit is paid, one over it waits again, and an approval without a new calculation is refused
-- [ ] Tests: the model gets the note once, with the handler's name and how to treat it, and has its 30 calls again
-- [ ] Tests: a send back the agent never received is worked by the next dispatch, with the note
-- [ ] Tests: each of the three cases above
-- [ ] Tests: the agent's API document still has exactly its six operations, and the new ones are in `ACCESS`
-- [ ] End to end: a claim is sent back on its page, which shows the decision, the note and who sent it
-- [ ] `npm run check` is green, and `SPEC.md` describes the send back
+- [x] Tests: a send back is refused for a copy, a claim that isn't waiting (409), a handler who can't sign it off (403), and a note that is empty or too long (422)
+- [x] Tests: a sign-off and a send back at the same moment, where one goes through and the other gets a 409
+- [x] Tests: the decision is kept with its note, and a claim can be sent back twice
+- [x] Tests: the resume and a dispatch both ask for a sent-back claim, and one gets it
+- [x] Tests: a dispatch started during a resume leaves its claim alone, and takes it once the resume has been quiet for five minutes
+- [x] Tests: after a note, a new decision within the limit is paid, one over it waits again, and an approval without a new calculation is refused
+- [x] Tests: the model gets the note once, with the handler's name and how to treat it, and has its 30 calls again
+- [x] Tests: a send back the agent never received is worked by the next dispatch, with the note
+- [x] Tests: each of the three cases above
+- [x] Tests: the agent's API document still has exactly its six operations, and the new ones are in `ACCESS`
+- [x] End to end: a claim is sent back on its page, which shows the decision, the note and who sent it
+- [x] `npm run check` is green, and `SPEC.md` describes the send back
 
 ## Phase 3: The agent as an AgentCore app
 

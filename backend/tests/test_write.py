@@ -282,8 +282,10 @@ def test_start_a_decided_claim(client):
 
 
 def test_start_again_while_in_progress(client):
-    started(client)
-    started(client)
+    claim_id = started(client)
+    refused = client.post(f"/api/claims/{claim_id}/start")
+    assert refused.status_code == 409
+    assert "is in_progress, not waiting" in refused.json()["detail"]
 
 
 def test_sign_off_a_claim_not_waiting(client):

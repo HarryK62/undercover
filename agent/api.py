@@ -39,6 +39,7 @@ StepKind = Literal[
     "reply",
     "error",
     "payment",
+    "sent_back",
 ]
 
 
@@ -144,6 +145,14 @@ def get_configuration(version: int) -> dict[str, Any]:
 
 def start_claim(claim_id: str) -> dict[str, Any]:
     return call("POST", f"/claims/{claim_id}/start")
+
+
+def take_claim(claim_id: str, *, resuming: bool) -> dict[str, Any]:
+    return call("POST", f"/claims/{claim_id}/take", {"resuming": resuming})
+
+
+def claim_heard(claim_id: str) -> None:
+    call("POST", f"/claims/{claim_id}/heard")
 
 
 def release_claim(claim_id: str, error: str) -> dict[str, Any]:

@@ -1,7 +1,12 @@
 import { auth, signOut } from "./auth";
 
 export type Status =
-  "waiting" | "in_progress" | "awaiting_signoff" | "decided" | "needs_handler";
+  | "waiting"
+  | "in_progress"
+  | "awaiting_signoff"
+  | "sent_back"
+  | "decided"
+  | "needs_handler";
 export type DecisionKind = "approve" | "decline" | "refer";
 export type StepKind =
   | "check"
@@ -13,7 +18,8 @@ export type StepKind =
   | "refusal"
   | "reply"
   | "error"
-  | "payment";
+  | "payment"
+  | "sent_back";
 export type RunStatus = "running" | "finished" | "stopped";
 
 export interface ClaimSummary {
@@ -70,6 +76,15 @@ export interface SignOff {
   signed_off_at: string;
 }
 
+/** A decision a handler sent back, with the note the agent decides it again by. */
+export interface SentBack {
+  sent_back_id: number;
+  decision: Decision;
+  note: string;
+  sent_by: string;
+  sent_at: string;
+}
+
 export interface Claim {
   claim_id: string;
   policy_id: string;
@@ -90,6 +105,7 @@ export interface Claim {
   needs_sign_off: boolean;
   sign_off: SignOff | null;
   payment: Payment | null;
+  sent_back: SentBack[];
   /** The evaluation this copy was made for, if it is one. */
   evaluation_id: number | null;
 }
@@ -173,6 +189,7 @@ export interface DispatchSummary {
   declined: number;
   referred: number;
   held: { claim_id: string; payout: number }[];
+  sent_back: string[];
   left_for_handler: string[];
   in_progress: string[];
   waiting: string[];

@@ -4,14 +4,16 @@ import { post } from "./api";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { errorText } from "./errors";
 
-/** A button for an action a senior handler takes, which asks before it goes ahead.
- * `ask` adds a field that must be filled in, sent as the action's reason. */
+/** A button for an action a handler takes, which asks before it goes ahead.
+ * `ask` adds a field that must be filled in, sent as `field`. */
 export function ConfirmAction({
   label,
   title,
   action,
   path,
   ask,
+  field = "reason",
+  longest,
   secondary = false,
   children,
   onDone,
@@ -22,6 +24,9 @@ export function ConfirmAction({
   action: string;
   path: string;
   ask?: string;
+  field?: string;
+  /** The most characters the field takes. */
+  longest?: number;
   secondary?: boolean;
   children: ReactNode;
   onDone: () => void;
@@ -39,7 +44,7 @@ export function ConfirmAction({
   const goAhead = () => {
     setBusy(true);
     setError(null);
-    post(path, ask === undefined ? {} : { reason: reason.trim() })
+    post(path, ask === undefined ? {} : { [field]: reason.trim() })
       .then(
         () => {
           close();
@@ -79,6 +84,7 @@ export function ConfirmAction({
               {ask}
               <textarea
                 rows={4}
+                maxLength={longest}
                 value={reason}
                 onChange={(event) => {
                   setReason(event.target.value);

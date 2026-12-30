@@ -7,9 +7,9 @@ import logging
 import os
 import threading
 import time
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
-from functools import cache
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from functools import cache, partial
 from http import HTTPStatus
 from typing import Any, Literal
 
@@ -25,7 +25,7 @@ from agent.harness import (
     Saver,
     answered,
     claim_graphs,
-    continue_claim,
+    end_claim,
     model,
     savers,
 )
@@ -38,6 +38,8 @@ building = threading.Lock()
 ready = threading.Event()
 # How often to look for the backend, which may start after this service.
 LOOK_AGAIN = 1.0
+# How often the backend hears that some work is still going. It allows five minutes.
+SPEAK_EVERY = 60.0
 
 
 class OneAtATime:
@@ -157,6 +159,36 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="UnderCover Agent", lifespan=lifespan)
 
 
+@contextmanager
+def heard(tell: Callable[[], None]) -> Iterator[None]:
+    """Tell the backend every minute that some work is still going."""
+    done = threading.Event()
+
+    def speak() -> None:
+        while not done.wait(SPEAK_EVERY):
+            try:
+                tell()
+            except (httpx.HTTPError, api.Refused) as error:
+                log.warning(f"The backend wasn't told of work going on: {error}")
+
+    threading.Thread(target=speak, daemon=True).start()
+    try:
+        yield
+    finally:
+        done.set()
+
+
+def carry_on_with(claim: dict[str, Any], new_graph: Callable[[], ClaimGraph]) -> None:
+    """End a claim a handler signed off, or decide one they sent back again, beside any
+    dispatch. The second waits for a busy provider as a dispatch does."""
+    if claim["sign_off"]:
+        end_claim(claim, new_graph())
+        return
+    claim_id = claim["claim_id"]
+    with heard(partial(api.claim_heard, claim_id)):
+        dispatch(new_graph, 1, None, [claim_id], resuming=True)
+
+
 @app.get("/health", operation_id="health")
 def health() -> dict[str, str]:
     """Check that the agent's service is running."""
@@ -165,13 +197,13 @@ def health() -> dict[str, str]:
 
 @app.post("/claims/{claim_id}/resume", operation_id="resume_claim", status_code=202)
 def resume_claim(claim_id: str, tasks: BackgroundTasks) -> dict[str, str]:
-    """Carry on in the background with a paused claim a handler has signed off."""
-    graph = graphs()()
+    """Carry on in the background with a paused claim a handler has answered."""
+    new_graph = graphs()
     try:
-        claim = answered(claim_id, graph)
+        claim = answered(claim_id, new_graph())
     except CantResume as refused:
         raise HTTPException(HTTPStatus.CONFLICT, str(refused)) from refused
-    tasks.add_task(continue_claim, claim, graph)
+    tasks.add_task(carry_on_with, claim, new_graph)
     return {"claim_id": claim_id}
 
 

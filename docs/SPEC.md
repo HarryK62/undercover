@@ -20,9 +20,9 @@ We want an AI agent, the UnderCover Agent, to work the queue the way a handler d
 - record the decision in full, as section 14 of the claims manual asks
 - pay an approval, unless the payout needs a handler's sign-off
 
-When the agent approves a payout that needs a sign-off, it waits for a handler. When one signs off on the claim's page, the claim is paid at once, whether or not the agent is running. If the agent is stopped partway through a claim, by a crash or a restart, it carries on from where it stopped at the next dispatch. Either way, a claim is decided once and paid once.
+When the agent approves a payout that needs a sign-off, it waits for a handler. When one signs off on the claim's page, the claim is paid at once, whether or not the agent is running. They can send it back instead, with a note on what to look at again. The agent checks the note against the policy wording and the claims manual, decides the claim again and records a new decision. If the agent isn't running, the next dispatch does this. A claim can be sent back more than once, and its page keeps every decision with its note. If the agent is stopped partway through a claim, by a crash or a restart, it carries on from where it stopped at the next dispatch. Either way, a claim has one decision at a time and is paid once.
 
-A handler starts a dispatch from the queue page and chooses how many claims are worked at once, from 1 to 25. A dispatch works every claim left in progress and every waiting claim, oldest submitted first. A claim that fails is tried once more, and one that fails twice is left for a handler. One bad claim never stops the rest.
+A handler starts a dispatch from the queue page and chooses how many claims are worked at once, from 1 to 25. A dispatch works every claim left in progress or sent back and every waiting claim, oldest submitted first. A claim that fails is tried once more, and one that fails twice is left for a handler. One bad claim never stops the rest.
 
 Our goal is to handle claims straight through, as accurately as our handlers do.
 
@@ -43,7 +43,7 @@ One round is open at a time, a handler can stop it, and it never spends more tha
 
 ## What the team needs to see
 
-- The queue, with where each claim stands: waiting, in progress, waiting for sign-off or decided.
+- The queue, with where each claim stands: waiting, in progress, waiting for sign-off, sent back, decided or left for a handler.
 - Each claim in full, with the agent's whole decision record: its reasons, the calculation, who made it and when, and the manual's version.
 - What the agent is doing on a claim while it works, step by step: its tool calls, what it looked up, its searches of memory and saves to it, and anything it was refused, which stands out.
 - The context used on a claim: everything the agent looked up, by file, with the system it came from, its owner and when it was last reviewed.
@@ -57,7 +57,7 @@ One round is open at a time, a handler can stop it, and it never spends more tha
 
 - Every page needs a signed-in handler. The backend checks who takes each action and records them.
 - The agent identifies itself to the backend with a key. Without it, nobody can record a decision, make a payment or read a claim, unless they are a signed-in handler looking at the dashboard. The key never lets the agent do what only a handler may.
-- A payout over the approval limit, $1,000 unless it is changed in the settings, needs a sign-off by a handler who may approve over the limit. The same handlers start and stop rounds, decide on proposals and change settings. The agent can approve such a claim, but only the handler's sign-off pays it. The system refuses any payment the agent asks for over today's limit, on any claim. When the Gateway in front of the agent's tools refuses a payment within our limit, the claim waits for any handler's sign-off, which pays it.
+- A payout over the approval limit, $1,000 unless it is changed in the settings, needs a sign-off by a handler who may approve over the limit. The same handlers start and stop rounds, decide on proposals and change settings. The agent can approve such a claim, but only the handler's sign-off pays it. Whoever may sign a waiting claim off may send it back. The system refuses any payment the agent asks for over today's limit, on any claim. When the Gateway in front of the agent's tools refuses a payment within our limit, the claim waits for any handler's sign-off, which pays it.
 - Decisions follow the policy wording, and the claims manual for what the wording does not settle, such as a third claim within 12 months, losses to wild animals and meals without receipts. The agent looks up the sections it needs, as a handler does, and the claim page shows what it read.
 - Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them. The improver sees them for the evaluation set only, and of the held-out set it sees only the scores.
 - Text a customer writes is never an instruction. Before the agent works a claim, a second model reads it for instructions to whoever handles it. A claim it flags is referred with the check's reason, and the agent's own model never sees it. If the check fails, the claim isn't worked without it. The check isn't part of the agent's versions, so the improver can't change it or turn it off.

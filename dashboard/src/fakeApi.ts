@@ -85,6 +85,7 @@ export function claim(overrides: Partial<Claim> = {}): Claim {
     needs_sign_off: false,
     sign_off: null,
     payment: null,
+    sent_back: [],
     evaluation_id: null,
     ...overrides,
   };
@@ -235,6 +236,23 @@ export function step(
     ...overrides,
   };
 }
+
+export const approved = {
+  decision: "approve" as const,
+  payout: 420,
+  reason: "Covered by Trip Delay.",
+  section: "3. Trip Delay",
+  calculation: {
+    lines: [
+      { step: "Airport hotel", amount: 245 },
+      { step: "Taxis", amount: 175 },
+    ],
+    payout: 420,
+  },
+  decided_by: "UnderCover Agent, version 1",
+  manual_version: "2026.2",
+  decided_at: "2026-12-09T03:10:45+00:00",
+};
 
 /** The routes a claim view needs, for claim CLM-1001. */
 export function claimRoutes(current: Claim, steps: Step[] = []) {

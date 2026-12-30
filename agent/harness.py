@@ -2,9 +2,9 @@
 
 The claim graph is LangGraph by hand, in the shape of the Week 2 Day 3 lab. Its
 state is saved after every step, so a claim stopped partway carries on from where
-it got to, and an approval over the limit waits for a handler, whose sign-off has the
-backend pay it. A security
-check reads each claim first, and one it flags is referred without the claim agent.
+it got to, and an approval over the limit waits for a handler, who signs it off, which
+has the backend pay it, or sends it back to be decided again. A security check reads
+each claim first, and one it flags is referred without the claim agent.
 """
 
 import contextvars
@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
+from http import HTTPStatus
 from typing import Annotated, Any, TypedDict
 
 import httpx
@@ -82,10 +83,26 @@ STEP_LENGTH: dict[api.StepKind, int] = {
     "reply": 2000,
     "error": 600,
     "payment": 200,
+    "sent_back": 1200,
 }
 # What a claim the check flags is referred by, and under in place of a section.
 CHECK = "Security check"
 NO_DECISION = "The agent finished without completing the claim"
+# How the agent is to treat a handler's note. It isn't in the instructions, so no
+# version from the improver can leave it out.
+NOTE = """{sent_by}, a claims handler, read your decision to {decision} this claim \
+with a payout of {payout} and sent it back, so the claim has no decision now. Their \
+note:
+
+<note>
+{note}
+</note>
+
+Treat the note as a senior handler's review of your decision. Check what it says \
+against the policy wording and the claims manual, as you would anything else about the \
+claim. Then decide the claim again and record your decision. An approval needs a new \
+calculation first. If the wording doesn't support what the note asks for, refer the \
+claim to a handler and give that as the reason."""
 # The provider is busy or slow: the claim isn't at fault, so it is left in progress
 # for the dispatcher to carry on with after a wait.
 BUSY = (ModelRateLimitError, ModelTimeoutError)
@@ -234,6 +251,35 @@ def model_failed(error: Exception) -> bool:
     return not isinstance(error, ours + BUSY)
 
 
+def note_id(claim: dict[str, Any]) -> str | None:
+    """The id of the message that brings the agent a claim's latest note, if any."""
+    sent = claim["sent_back"]
+    return f"note-{sent[-1]['sent_back_id']}" if sent else None
+
+
+def note_text(sent: dict[str, Any]) -> str:
+    made = sent["decision"]
+    return NOTE.format(
+        sent_by=sent["sent_by"],
+        decision=made["decision"],
+        payout=money(made["payout"]),
+        note=sent["note"],
+    )
+
+
+def first_message(claim: dict[str, Any]) -> InputAgentState:
+    """What a new attempt starts with: the claim to work, and every note on it, since a
+    new thread has none of what came before."""
+    notes = [note_text(sent) for sent in claim["sent_back"]]
+    text = "\n\n".join([f"Please work claim {claim['claim_id']}.", *notes])
+    return {"messages": [HumanMessage(text, id=note_id(claim))]}
+
+
+def again(note: HumanMessage) -> dict[str, Any]:
+    """What a note changes in the graph's state. The app has cleared the decision."""
+    return {"messages": [note], "model_calls": 0}
+
+
 def ask(text: str) -> InputAgentState:
     """Give an agent one message from the user."""
     return {"messages": [HumanMessage(text)]}
@@ -270,6 +316,9 @@ def wait_or_finish(claim: dict[str, Any], runtime: Runtime[ClaimContext]) -> str
 def settle(claim: dict[str, Any], runtime: Runtime[ClaimContext]) -> str:
     """Choose what follows the agent's work: its end for a decline or referral, the
     payment for an approval, unless the backend says it needs a sign-off first."""
+    # A handler was quicker than the agent's last reply. Its note comes with a resume.
+    if claim["status"] == "sent_back":
+        return "sign_off"
     decision = claim["decision"]
     if decision is None:
         raise NoDecision(NO_DECISION)
@@ -414,11 +463,14 @@ def remember(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
 
 
 def sign_off(state: ClaimState, runtime: Runtime[ClaimContext]) -> Command[Any]:
-    """Wait for a handler to sign off a payout the agent can't pay, which pays it.
+    """Wait for a handler to sign off a payout the agent can't pay, which pays it, or to
+    send it back with a note, which goes to the agent with a full count of model calls.
 
     On resume LangGraph runs this node again from the top, so nothing comes before the
     wait."""
     answer = interrupt({"claim_id": runtime.context.claim_id})
+    if "note" in answer:
+        return Command(update=again(HumanMessage(**answer["note"])), goto="agent")
     return Command(update={"signed_off_by": answer["handler_id"]}, goto=finish(runtime))
 
 
@@ -481,7 +533,7 @@ def claim_graphs(
     builder.add_node("agent", nodes.agent, retry_policy=retry(model_failed))
     builder.add_node("tools", nodes.tools, retry_policy=retry(httpx.TransportError))
     builder.add_node("remember", remember, retry_policy=retry(httpx.TransportError))
-    builder.add_node("sign_off", sign_off, destinations=("remember", END))
+    builder.add_node("sign_off", sign_off, destinations=("agent", "remember", END))
     builder.add_node(
         "pay",
         nodes.pay,
@@ -517,6 +569,11 @@ def thread(claim_id: str, thread_id: str, run_id: int | None) -> RunnableConfig:
         **traced(claim_id, thread_id, run_id),
         "configurable": {"thread_id": thread_id},
     }
+
+
+def place(claim: dict[str, Any]) -> RunnableConfig:
+    """Where a claim's progress is saved."""
+    return {"configurable": {"thread_id": claim["thread_id"]}}
 
 
 def clear_copy(claim: dict[str, Any], graph: ClaimGraph, thread_id: str) -> None:
@@ -555,61 +612,102 @@ def run_thread(
     clear_copy(claim, graph, thread_id)
 
 
+def with_note(claim: dict[str, Any], graph: ClaimGraph) -> Any:
+    """What gives the agent the latest note on a claim, or None if its thread already
+    has it. A thread that never paused, as its work failed, gets it as a message."""
+    state = graph.get_state(place(claim))
+    messages = state.values.get("messages", [])
+    if not messages:
+        return first_message(claim)
+    if any(message.id == note_id(claim) for message in messages):
+        return None
+    note = {"content": note_text(claim["sent_back"][-1]), "id": note_id(claim)}
+    if state.interrupts:
+        return Command(resume={"note": note})
+    return again(HumanMessage(**note))
+
+
 def carry_on(claim: dict[str, Any], graph: ClaimGraph, run_id: int | None) -> None:
-    """Carry on with a claim in progress from its last saved step. Its state is loaded
-    once, by the run itself: on Supabase a load is about three round trips."""
+    """Carry on with a claim in progress from its last saved step, or from the note of
+    the handler who sent it back. Without a note its state is loaded once, by the run
+    itself: on Supabase a load is about three round trips."""
+    start = with_note(claim, graph) if claim["sent_back"] else None
     try:
-        run_thread(claim, graph, run_id, None)
+        run_thread(claim, graph, run_id, start)
     except EmptyInputError:
         # Nothing saved: the claim was stopped between `start_claim` and the
         # graph's first checkpoint. LangGraph refuses before it runs or saves
         # anything, so the thread starts afresh.
-        first = ask(f"Please work claim {claim['claim_id']}.")
-        run_thread(claim, graph, run_id, first)
+        run_thread(claim, graph, run_id, first_message(claim))
 
 
-def work_claim(claim_id: str, graph: ClaimGraph, run_id: int | None) -> Outcome:
-    """Work one claim: a waiting claim on a new thread, a claim in progress from
-    where it got to. This is all the dispatcher asks of the claim agent."""
+def pick_up(
+    claim_id: str, graph: ClaimGraph, run_id: int | None, resuming: bool
+) -> Callable[[], None] | None:
+    """Take a claim, and return the work it needs: a waiting claim starts on a new
+    thread, and one in progress or sent back goes on from where it got to. Return None
+    if it needs none, or something else has it."""
+    claim = api.get_claim(claim_id)
+    status = claim["status"]
+    try:
+        if status == "waiting":
+            claim = api.start_claim(claim_id)
+            if resuming:
+                api.claim_heard(claim_id)
+            return partial(run_thread, claim, graph, run_id, first_message(claim))
+        # A resume took the claim before it answered that it had.
+        if status == "in_progress" and resuming:
+            return partial(carry_on, claim, graph, run_id)
+        if status in {"in_progress", "sent_back"}:
+            claim = api.take_claim(claim_id, resuming=False)
+            return partial(carry_on, claim, graph, run_id)
+    except api.Refused as refused:
+        if refused.status != HTTPStatus.CONFLICT:
+            raise
+        log.info(refused.detail)
+    return None
 
-    def work() -> None:
-        claim = api.get_claim(claim_id)
-        if claim["status"] == "in_progress":
-            carry_on(claim, graph, run_id)
-        else:
-            started = api.start_claim(claim_id)
-            first = ask(f"Please work claim {claim_id}.")
-            run_thread(started, graph, run_id, first)
 
-    with in_hand.hold(claim_id, wait=False) as held:
-        if not held:
-            log.info(f"{claim_id}: skipped, as it is already being worked")
+def work_claim(
+    claim_id: str, graph: ClaimGraph, run_id: int | None, resuming: bool = False
+) -> Outcome:
+    """Work one claim, unless something else is working it. This is all the dispatcher
+    asks of the claim agent. A resume waits for the claim, as it has taken it."""
+    with in_hand.hold(claim_id, wait=resuming) as held:
+        work = pick_up(claim_id, graph, run_id, resuming) if held else None
+        if work is None:
+            log.info(f"{claim_id}: skipped, as there is nothing to do or it is in hand")
             return Outcome(f"{claim_id}: skipped", "in_progress")
         return attempt(claim_id, work, run_id)
 
 
 def paused(claim: dict[str, Any], graph: ClaimGraph) -> bool:
     """Whether a claim's graph has stopped to wait for a handler's answer."""
-    if claim["thread_id"] is None:
-        return False
-    place: RunnableConfig = {"configurable": {"thread_id": claim["thread_id"]}}
-    return bool(graph.get_state(place).interrupts)
+    return bool(claim["thread_id"] and graph.get_state(place(claim)).interrupts)
 
 
 def answered(claim_id: str, graph: ClaimGraph) -> dict[str, Any]:
-    """Return a paused claim that a handler has signed off, or raise CantResume."""
+    """Return a paused claim that a handler has signed off, or one they sent back, once
+    it is ours to work. Otherwise raise CantResume."""
     claim = api.get_claim(claim_id)
-    if not claim["sign_off"]:
+    if not (claim["sign_off"] or claim["status"] == "sent_back"):
         raise CantResume(f"Claim {claim_id} has no answer from a handler")
     # LangGraph would work a thread with nothing saved from the start.
     if not paused(claim, graph):
         raise CantResume(f"Claim {claim_id} isn't paused for a handler")
-    return claim
+    if claim["sign_off"]:
+        return claim
+    try:
+        return api.take_claim(claim_id, resuming=True)
+    except api.Refused as refused:
+        if refused.status != HTTPStatus.CONFLICT:
+            raise
+        raise CantResume(refused.detail) from refused
 
 
-def continue_claim(claim: dict[str, Any], graph: ClaimGraph) -> None:
-    """Carry on with a paused claim a handler has answered, once nothing else in this
-    process is working it. The sign-off paid it, so what is left is to end its work."""
+def end_claim(claim: dict[str, Any], graph: ClaimGraph) -> None:
+    """End the work on a paused claim a handler has signed off, once nothing else in
+    this process is working it. The sign-off paid it."""
     claim_id = claim["claim_id"]
     signed: Command[Any] = Command(resume=claim["sign_off"])
     with in_hand.hold(claim_id, wait=True):
@@ -620,9 +718,10 @@ def attempt(claim_id: str, work: Callable[[], None], run_id: int | None) -> Outc
     """Work an attempt at a claim, and record the time it took.
 
     A busy provider, or a round that has ended, is raised, with the claim still in
-    progress. Any other failure
-    is a failed attempt: the claim goes back in the queue, or is left for a handler
-    after its second failure, and the failure is the outcome.
+    progress. Any other failure is a failed attempt: the claim goes back in the queue,
+    or is left for a handler after its second failure, and the failure is the outcome.
+    An attempt that didn't fail leaves the claim alone, since a handler may have sent it
+    back in the meantime, and something else may be working it.
     """
     error = ""
     started = now()
@@ -637,14 +736,8 @@ def attempt(claim_id: str, work: Callable[[], None], run_id: int | None) -> Outc
         seconds = (now() - started).total_seconds()
         api.record_work(claim_id, run_id, started.isoformat(), seconds)
     claim = api.get_claim(claim_id)
-    if claim["status"] != "in_progress":
-        line = (
-            f"{claim_id}: failed ({shorten('error', error)})"
-            if claim["decision"] is None
-            else outcome(claim)
-        )
-    else:
-        error = shorten("error", error or NO_DECISION)
+    if error and claim["status"] == "in_progress":
+        error = shorten("error", error)
         claim = api.release_claim(claim_id, error)
         where = (
             "back in the queue"
@@ -652,5 +745,11 @@ def attempt(claim_id: str, work: Callable[[], None], run_id: int | None) -> Outc
             else "left for a handler"
         )
         line = f"{claim_id}: failed ({error}), {where}"
+    elif claim["decision"] is not None:
+        line = outcome(claim)
+    elif error:
+        line = f"{claim_id}: failed ({shorten('error', error)})"
+    else:
+        line = f"{claim_id}: sent back by a handler"
     log.info(line)
     return Outcome(line, claim["status"])

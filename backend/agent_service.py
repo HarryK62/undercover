@@ -22,8 +22,8 @@ def url() -> str:
 
 
 def resume_claim(claim_id: str) -> None:
-    """Tell the service that a claim it paused is signed off and paid, so that it can
-    finish its work. If it can't be told, only that is left undone."""
+    """Tell the service that a handler has answered on a claim it paused. If it can't be
+    told, a sign-off has paid the claim, and the next dispatch works one sent back."""
     try:
         start(f"/claims/{claim_id}/resume", {})
     except HTTPException as error:

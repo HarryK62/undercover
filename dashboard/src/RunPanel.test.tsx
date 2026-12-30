@@ -76,6 +76,7 @@ it("shows the summary, the cost and the time once it has finished", async () => 
         declined: 1,
         referred: 0,
         held: [{ claim_id: "CLM-1008", payout: 2240 }],
+        sent_back: [],
         left_for_handler: ["CLM-1009"],
         in_progress: ["CLM-1010"],
         waiting: [],

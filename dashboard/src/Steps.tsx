@@ -11,6 +11,7 @@ const kindLabels: Record<StepKind, string> = {
   reply: "Reply",
   error: "Error",
   payment: "Paid",
+  sent_back: "Sent back",
 };
 
 /** The kinds whose content is what a tool was sent or answered. */
