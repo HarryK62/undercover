@@ -71,7 +71,7 @@ def test_a_claim_is_read_in_one_statement_without_a_transaction(client, sent):
 def test_a_model_call_sends_two_statements_without_a_transaction(client, sent):
     call = {"run_id": None, "input_tokens": 9, "output_tokens": 1, "cost": 0.001}
     call["seconds"] = 2
-    steps = [{"kind": "reply", "content": "Hello."}]
+    steps = [{"kind": "reply", "content": "Hello.", "sources": []}]
     path = "/api/claims/CLM-1001/model-calls"
     assert client.post(path, json={**call, "steps": steps}).status_code == 200
     assert (sent.statements, sent.commits) == (["INSERT", "INSERT"], 0)

@@ -9,7 +9,16 @@ Status = Literal[
 ]
 DecisionKind = Literal["approve", "decline", "refer"]
 StepKind = Literal[
-    "check", "tool_call", "tool_result", "read", "reply", "error", "payment"
+    "check",
+    "tool_call",
+    "tool_result",
+    "lookup",
+    "memory_search",
+    "memory_save",
+    "refusal",
+    "reply",
+    "error",
+    "payment",
 ]
 RunKind = Literal["dispatch", "evaluation"]
 ClaimSet = Literal["evaluation", "held_out"]
@@ -164,9 +173,20 @@ class Handler(BaseModel):
     can_approve_over_limit: bool
 
 
+class Source(BaseModel):
+    """A file of the context layer, and where it comes from."""
+
+    file: str
+    system: str
+    owner: str
+    reviewed: str
+
+
 class StepIn(BaseModel):
     kind: StepKind
     content: str = Field(min_length=1)
+    # The files a lookup's answer came from. No other step has any.
+    sources: list[Source]
 
 
 class Step(StepIn):

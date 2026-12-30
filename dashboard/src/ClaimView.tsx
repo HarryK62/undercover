@@ -1,6 +1,8 @@
-import { useState } from "react";
-import type { Claim, ClaimHistory, Policy, Step } from "./api";
+import { useEffect, useState } from "react";
+import type { Claim, ClaimHistory, Policy, Step, StepKind } from "./api";
 import { day, decisionLabels, label, money, when } from "./format";
+import { ContextUsed } from "./ContextUsed";
+import { DecisionRecord } from "./DecisionRecord";
 import { PageHeader, Pending, Stale } from "./Page";
 import { SignOff } from "./SignOff";
 import { StatusBadge } from "./StatusBadge";
@@ -8,6 +10,44 @@ import { Steps } from "./Steps";
 import { useResource } from "./useResource";
 
 export const CLAIM_POLL_MS = 2000;
+/** How long after the last step another may still come, such as a save to memory. */
+export const QUIET_MS = 30_000;
+/** The kinds of step an agent's work can end with. */
+const lastKinds = new Set<StepKind>([
+  "check",
+  "reply",
+  "error",
+  "payment",
+  "memory_save",
+  "refusal",
+]);
+
+/** Whether the page can stop polling: the claim has left the queue, the agent's work
+ * has got to an end, and nothing has been added for a while. */
+function useFinished(claim: Claim | null, last: Step | undefined): boolean {
+  // The step nothing has followed for a while, so a new one starts the wait again.
+  const [quietAfter, setQuietAfter] = useState<string>();
+  const ended =
+    claim !== null &&
+    !["waiting", "in_progress"].includes(claim.status) &&
+    last !== undefined &&
+    lastKinds.has(last.kind);
+  const lastAt = last?.created_at;
+  useEffect(() => {
+    if (!ended || lastAt === undefined) return;
+    const left = Date.parse(lastAt) + QUIET_MS - Date.now();
+    const timer = setTimeout(
+      () => {
+        setQuietAfter(lastAt);
+      },
+      Math.max(0, left),
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [ended, lastAt]);
+  return ended && quietAfter === lastAt;
+}
 
 /** The sign-off an approval is waiting for, if it is waiting for one. */
 function SignOffPanel({
@@ -59,7 +99,7 @@ function DecisionPanel({
         )}
       </p>
       <p>{decision.reason}</p>
-      <p className="muted small">Policy section: {decision.section}</p>
+      <DecisionRecord decision={decision} />
       {payment && (
         <p className="paid">
           Paid {money(payment.amount)}
@@ -72,20 +112,6 @@ function DecisionPanel({
       )}
       <SignOffPanel claim={claim} onChange={onChange} />
     </>
-  );
-}
-
-function ReadPanel({ steps }: Readonly<{ steps: Step[] }>) {
-  const reads = steps.filter((s) => s.kind === "read");
-  if (reads.length === 0) {
-    return <p className="muted">The agent hasn't looked anything up yet.</p>;
-  }
-  return (
-    <ul className="reads">
-      {reads.map((s) => (
-        <li key={s.step_id}>{s.content}</li>
-      ))}
-    </ul>
   );
 }
 
@@ -190,20 +216,14 @@ function ClaimDetails({ claim }: Readonly<{ claim: Claim }>) {
 
 export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
   const claimPath = `/api/claims/${claimId}`;
-  // Once the agent has replied, or the check has flagged the claim, and the claim
-  // has left the queue, nothing changes without a handler, so polling stops.
-  const [finished, setFinished] = useState(false);
-  const pollMs = finished ? null : CLAIM_POLL_MS;
+  const [pollMs, setPollMs] = useState<number | null>(CLAIM_POLL_MS);
   const { data: claim, error, refresh } = useResource<Claim>(claimPath, pollMs);
   const { data: steps, error: stepsError } = useResource<Step[]>(
     `${claimPath}/steps`,
     pollMs,
   );
-  const nowFinished =
-    claim !== null &&
-    !["waiting", "in_progress"].includes(claim.status) &&
-    ["check", "reply", "error", "payment"].includes(steps?.at(-1)?.kind ?? "");
-  if (nowFinished !== finished) setFinished(nowFinished);
+  const wanted = useFinished(claim, steps?.at(-1)) ? null : CLAIM_POLL_MS;
+  if (wanted !== pollMs) setPollMs(wanted);
 
   if (claim === null) return <Pending error={error} />;
 
@@ -238,11 +258,11 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
             <DecisionPanel claim={claim} onChange={refresh} />
           </div>
           <div className="panel">
-            <h2>What the agent read</h2>
+            <h2>Context used</h2>
             {steps === null ? (
               <Pending error={stepsError} />
             ) : (
-              <ReadPanel steps={steps} />
+              <ContextUsed steps={steps} />
             )}
           </div>
           <div className="panel">

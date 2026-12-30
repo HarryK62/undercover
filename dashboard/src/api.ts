@@ -7,7 +7,10 @@ export type StepKind =
   | "check"
   | "tool_call"
   | "tool_result"
-  | "read"
+  | "lookup"
+  | "memory_search"
+  | "memory_save"
+  | "refusal"
   | "reply"
   | "error"
   | "payment";
@@ -126,10 +129,20 @@ export interface Handler {
   can_approve_over_limit: boolean;
 }
 
+/** A file of the context layer, and where it comes from. */
+export interface Source {
+  file: string;
+  system: string;
+  owner: string;
+  reviewed: string;
+}
+
 export interface Step {
   step_id: number;
   kind: StepKind;
   content: string;
+  /** The files a lookup's answer came from. No other step has any. */
+  sources: Source[];
   created_at: string;
 }
 

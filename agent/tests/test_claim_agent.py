@@ -1,4 +1,5 @@
 import json
+import re
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -65,7 +66,7 @@ def test_a_payout_over_the_limit_waits_for_sign_off(api_client):
 
 
 def test_steps_match_the_run(api_client):
-    llm = calls(("get_claim_rules", {}), decision("refer", 0), reply="Referred.")
+    llm = calls(("get_claim", {}), decision("refer", 0), reply="Referred.")
     work(llm)
     recorded = steps(api_client)
     assert [s["kind"] for s in recorded] == [
@@ -75,8 +76,8 @@ def test_steps_match_the_run(api_client):
         "tool_result",
         "reply",
     ]
-    assert recorded[0]["content"] == "get_claim_rules({})"
-    assert recorded[1]["content"].startswith('get_claim_rules: {"rules": [')
+    assert recorded[0]["content"] == "get_claim({})"
+    assert recorded[1]["content"].startswith('get_claim: {"claim_id": ')
     assert recorded[1]["content"].endswith("…")
     assert len(recorded[1]["content"]) == 201
     assert recorded[2]["content"].startswith('record_decision({"decision": "refer"')
@@ -93,13 +94,13 @@ def test_sections_read_are_steps_of_their_own(api_client):
     )
     work(llm)
     recorded = [(s["kind"], s["content"]) for s in steps(api_client)]
-    assert [s for s in recorded if s[0] == "read"] == [
-        ("read", "Claims manual: 9. Repeat claims"),
-        ("read", "Policy wording: 5. Baggage and Personal Effects"),
+    assert [s for s in recorded if s[0] == "lookup"] == [
+        ("lookup", "Claims manual: 9. Repeat claims"),
+        ("lookup", "Policy wording: 5. Baggage and Personal Effects"),
     ]
     missing = [s for s in recorded if "Section 99" in s[1] and s[0] != "tool_call"]
     ((kind, text),) = missing
-    assert kind == "tool_result"
+    assert kind == "refusal"
     assert text.startswith("read_section: Error")
     assert text.endswith("Section 99 of the claims_manual not found")
     assert claim(api_client)["decision"]["decision"] == "decline"
@@ -125,18 +126,43 @@ def test_read_tools(api_client):
     assert '"title": "10. Meals without receipts"' in found
 
 
-def test_a_search_is_recorded_as_a_step(api_client):
+def test_each_lookup_is_a_step_that_says_where_it_came_from(api_client):
     llm = calls(
-        ("search_documents", {"query": "wild animal"}),
+        ("lookup_term", {"term": "UNATTENDED"}),
+        ("lookup_term", {"term": "submarine"}),
+        ("describe_fields", {"record": "previous_claim"}),
+        ("get_plan", {"plan": "premium"}),
+        ("get_claim_rules", {}),
+        ("search_reference_data", {"query": "strike lisbon"}),
+        ("search_documents", {"query": "receipts"}),
+        ("read_section", {"document": "claims_manual", "number": 9}),
         decision("decline", 0),
         reply="Declined.",
     )
     work(llm)
-    recorded = steps(api_client)
-    assert recorded[0]["content"] == 'search_documents({"query": "wild animal"})'
-    assert recorded[1]["content"].startswith(
-        'search_documents: {"sections": [{"document": "claims_manual", "number": 7'
-    )
+    lookups = [s for s in steps(api_client) if s["kind"] == "lookup"]
+    found = [(s["content"], [f["file"] for f in s["sources"]]) for s in lookups]
+    documents = ["policy_wording.md", "claims_manual.md"]
+    searched = found.pop(6)
+    assert re.fullmatch(r'Search for "receipts": \d+ sections', searched[0])
+    assert searched[1] == documents
+    assert found == [
+        ("Term: Unattended", ["glossary.yaml"]),
+        ("Term: submarine, which has no definition", ["glossary.yaml"]),
+        ("The fields of a previous claim", ["data_dictionary.yaml"]),
+        ("Plan: UnderCover Premium", ["plans.yaml"]),
+        ("The claim rules", ["claim_rules.yaml"]),
+        ('Search for "strike lisbon": 1 fact', ["reference_data.yaml"]),
+        ("Claims manual: 9. Repeat claims", ["claims_manual.md"]),
+    ]
+    assert lookups[-1]["sources"][0] == {
+        "file": "claims_manual.md",
+        "system": "Claims operations",
+        "owner": "Head of claims operations",
+        "reviewed": "2026-09-01",
+    }
+    others = [s for s in steps(api_client) if s["kind"] != "lookup"]
+    assert all(s["sources"] == [] for s in others)
 
 
 def test_the_api_raises_a_refusal(api_client):
@@ -461,7 +487,7 @@ def test_a_turn_with_two_tools_sends_one_call_for_each_kind_of_record(
         content="",
         tool_calls=[
             {"name": "get_claim", "args": {}, "id": "a"},
-            {"name": "get_claim_rules", "args": {}, "id": "b"},
+            {"name": "get_policy", "args": {}, "id": "b"},
         ],
     )
     rest = calls(decision("decline", 0), reply="Declined.")

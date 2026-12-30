@@ -2,6 +2,7 @@
 Gateway or directly, and fills in what the agent already knows about its claim."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, Literal, Protocol
@@ -170,51 +171,88 @@ def record_tools(route: Route, version: int) -> list[BaseTool]:
     ]
 
 
+def count(things: list[Any], name: str) -> str:
+    return f"{len(things)} {name}" if len(things) == 1 else f"{len(things)} {name}s"
+
+
+def term_found(found: dict[str, Any], term: str) -> str:
+    return f"Term: {found.get('term', f'{term}, which has no definition')}"
+
+
 def context_tools(route: Route) -> list[BaseTool]:
-    """The tools that look things up in the context layer."""
-    ask = partial(answer, route)
+    """The tools that look things up in the context layer. Each gives the answer, and as
+    its artifact the step that says what was looked up and where that came from."""
 
-    @tool
-    def lookup_term(term: str) -> str:
+    def look_up(
+        said: Callable[[dict[str, Any]], str], operation: str, **arguments: Any
+    ) -> tuple[str, api.Step]:
+        found = route.call(operation, arguments)
+        looked_up: api.Step = {
+            "kind": "lookup",
+            "content": said(found),
+            "sources": found["sources"],
+        }
+        return json.dumps(found), looked_up
+
+    @tool(response_format="content_and_artifact")
+    def lookup_term(term: str) -> tuple[str, api.Step]:
         """Look up a term the policy wording defines, such as "unattended"."""
-        return ask("lookup_term", term=term)
+        return look_up(partial(term_found, term=term), "lookup_term", term=term)
 
-    @tool
-    def describe_fields(record: Literal["claim", "policy", "previous_claim"]) -> str:
+    @tool(response_format="content_and_artifact")
+    def describe_fields(
+        record: Literal["claim", "policy", "previous_claim"],
+    ) -> tuple[str, api.Step]:
         """Get what each field means in a claim, a policy or a previous claim."""
-        return ask("describe_fields", record=record)
+        name = record.replace("_", " ")
+        return look_up(
+            lambda _: f"The fields of a {name}", "describe_fields", record=record
+        )
 
-    @tool
-    def get_plan(plan: Literal["economy", "premium", "first"]) -> str:
+    @tool(response_format="content_and_artifact")
+    def get_plan(plan: Literal["economy", "premium", "first"]) -> tuple[str, api.Step]:
         """Get a plan's limits, waiting periods and deductible, and the add-ons."""
-        return ask("get_plan", plan=plan)
+        return look_up(lambda found: f"Plan: {found['name']}", "get_plan", plan=plan)
 
-    @tool
-    def get_claim_rules() -> str:
+    @tool(response_format="content_and_artifact")
+    def get_claim_rules() -> tuple[str, api.Step]:
         """Get the rules for every claim: the filing window, the pre-existing condition
         look-back, repeat claims and meals without receipts."""
-        return ask("get_claim_rules")
+        return look_up(lambda _: "The claim rules", "get_claim_rules")
 
-    @tool
-    def search_reference_data(query: str) -> str:
+    @tool(response_format="content_and_artifact")
+    def search_reference_data(query: str) -> tuple[str, api.Step]:
         """Find facts from outside, such as storms, strikes, places and product prices,
         that contain every word given."""
-        return ask("search_reference_data", query=query)
+        return look_up(
+            lambda found: f'Search for "{query}": {count(found["facts"], "fact")}',
+            "search_reference_data",
+            query=query,
+        )
 
-    @tool
-    def search_documents(query: str) -> str:
+    @tool(response_format="content_and_artifact")
+    def search_documents(query: str) -> tuple[str, api.Step]:
         """Find the sections of the wording and the manual containing a word or phrase,
         with the paragraphs that contain it."""
-        return ask("search_documents", query=query)
+        return look_up(
+            lambda found: (
+                f'Search for "{query}": {count(found["sections"], "section")}'
+            ),
+            "search_documents",
+            query=query,
+        )
 
     @tool(response_format="content_and_artifact")
     def read_section(
         document: Literal["policy_wording", "claims_manual"], number: int
-    ) -> tuple[str, tuple[api.StepKind, str]]:
+    ) -> tuple[str, api.Step]:
         """Read one section of the wording or the manual by its number."""
-        found = route.call("read_section", {"document": document, "number": number})
-        read = f"{DOCUMENT_TITLES[document]}: {found['title']}"
-        return json.dumps(found), ("read", read)
+        return look_up(
+            lambda found: f"{DOCUMENT_TITLES[document]}: {found['title']}",
+            "read_section",
+            document=document,
+            number=number,
+        )
 
     return [
         lookup_term,
@@ -227,15 +265,22 @@ def context_tools(route: Route) -> list[BaseTool]:
     ]
 
 
-@tool(memory.TOOL)
-def search_memory(query: str, runtime: ToolRuntime[ClaimContext]) -> str:
+@tool(memory.TOOL, response_format="content_and_artifact")
+def search_memory(
+    query: str, runtime: ToolRuntime[ClaimContext]
+) -> tuple[str, api.Step]:
     """Search what we remember about this claim's customer from their earlier claims."""
     claim = runtime.context
     if runtime.store is None:
         raise api.Refused("There is no memory to search")
-    return json.dumps(
-        memory.search(runtime.store, claim.customer_id, claim.claim_id, query)
-    )
+    found = memory.search(runtime.store, claim.customer_id, claim.claim_id, query)
+    memories = "\n".join(found) or "Nothing found"
+    searched: api.Step = {
+        "kind": "memory_search",
+        "content": f'Search for "{query}": {memories}',
+        "sources": [],
+    }
+    return json.dumps(found), searched
 
 
 def claim_tools(route: Route, version: int, *, remembers: bool) -> list[BaseTool]:

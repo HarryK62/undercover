@@ -137,14 +137,14 @@ The sign-off panel can tell the two cases apart without a new field: a claim tha
 
 **Polling.** The page stops polling today as soon as the agent has replied on a decided claim. The save to memory comes after that, so the page would miss it. It will keep polling for 30 seconds after the last new step.
 
-- [ ] Tests cover each kind of step, on the backend, in the agent and on the page
-- [ ] Tests: tool calls have the Gateway's names on that route and their own on the direct one
-- [ ] Tests: the section 14 refusal shows, followed by the agent's next attempt
-- [ ] Tests: the Context used panel lists a repeated lookup once, and a search that found both documents under each
-- [ ] Tests: the decision panel shows a calculation, and says who decided, when, and under which manual version
-- [ ] Tests: a memory save that arrives after the reply appears, and polling then stops
-- [ ] End to end: a claim with lookups, a refusal and a complete decision shows all of them
-- [ ] `npm run check` is green, and `SPEC.md`, `TECH_STACK.md` with its Deployment section, `PROCESS.md`, `CODE_STANDARDS.md`, `STATUS.md` and `data/README.md` describe the product as it now is
+- [x] Tests cover each kind of step, on the backend, in the agent and on the page
+- [x] Tests: tool calls have the Gateway's names on that route and their own on the direct one
+- [x] Tests: the section 14 refusal shows, followed by the agent's next attempt
+- [x] Tests: the Context used panel lists a repeated lookup once, and a search that found both documents under each
+- [x] Tests: the decision panel shows a calculation, and says who decided, when, and under which manual version
+- [x] Tests: a memory save that arrives after the reply appears, and polling then stops
+- [x] End to end: a claim with lookups, a refusal and a complete decision shows all of them
+- [x] `npm run check` is green, and `SPEC.md`, `TECH_STACK.md` with its Deployment section, `PROCESS.md`, `CODE_STANDARDS.md`, `STATUS.md` and `data/README.md` describe the product as it now is
 
 ## The live checks
 

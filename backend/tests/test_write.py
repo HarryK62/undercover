@@ -273,13 +273,15 @@ def test_a_sign_off_over_the_limit_needs_authority(client, told):
 
 def test_steps_in_order(client):
     steps = [
-        {"kind": "tool_call", "content": "get_claim"},
-        {"kind": "tool_result", "content": "{...}"},
+        {"kind": "tool_call", "content": "get_claim", "sources": []},
+        {"kind": "tool_result", "content": "{...}", "sources": []},
     ]
     path = "/api/claims/CLM-1001/steps"
     recorded = client.post(path, json={"steps": steps})
     assert recorded.status_code == 200
-    client.post(path, json={"steps": [{"kind": "reply", "content": "Approved."}]})
+    client.post(
+        path, json={"steps": [{"kind": "reply", "content": "Approved.", "sources": []}]}
+    )
     listed = client.get(path, headers=DANA).json()
     assert [s["kind"] for s in listed] == ["tool_call", "tool_result", "reply"]
     assert listed[0]["step_id"] < listed[1]["step_id"] < listed[2]["step_id"]
@@ -294,7 +296,7 @@ def test_a_model_call_is_recorded_with_its_steps(client):
         "output_tokens": 80,
         "cost": 0.0004,
         "seconds": 1.5,
-        "steps": [{"kind": "reply", "content": "Approved."}],
+        "steps": [{"kind": "reply", "content": "Approved.", "sources": []}],
     }
     path = "/api/claims/CLM-1001/model-calls"
     assert client.post(path, json=call).json()[0]["content"] == "Approved."
@@ -307,7 +309,7 @@ def test_a_model_call_is_recorded_with_its_steps(client):
 
 def test_records_for_an_unknown_claim(client):
     assert client.get("/api/claims/CLM-0000/steps", headers=DANA).status_code == 404
-    step = {"steps": [{"kind": "reply", "content": "x"}]}
+    step = {"steps": [{"kind": "reply", "content": "x", "sources": []}]}
     assert client.post("/api/claims/CLM-0000/steps", json=step).status_code == 404
     work = {"run_id": None, "started_at": "2026-12-28T09:00:00+00:00", "seconds": 5}
     assert client.post("/api/claims/CLM-0000/work", json=work).status_code == 404
@@ -455,3 +457,24 @@ def test_the_others_have_no_calculation(client, decision):
         "2026.2",
         "UnderCover Agent, version 1",
     )
+
+
+MANUAL = {
+    "file": "claims_manual.md",
+    "system": "Claims operations",
+    "owner": "Head of claims operations",
+    "reviewed": "2026-09-01",
+}
+
+
+def test_each_kind_of_step_is_kept_and_a_lookup_with_its_sources(client):
+    kinds = ["lookup", "memory_search", "memory_save", "refusal"]
+    steps = [
+        {"kind": k, "content": k, "sources": [MANUAL] if k == "lookup" else []}
+        for k in kinds
+    ]
+    sent = client.post("/api/claims/CLM-1001/steps", json={"steps": steps}).json()
+    listed = client.get("/api/claims/CLM-1001/steps", headers=DANA).json()
+    assert listed == sent
+    assert [s["kind"] for s in listed] == kinds
+    assert [s["sources"] for s in listed] == [[MANUAL], [], [], []]

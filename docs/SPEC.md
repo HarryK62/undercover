@@ -44,8 +44,9 @@ One round is open at a time, a handler can stop it, and it never spends more tha
 ## What the team needs to see
 
 - The queue, with where each claim stands: waiting, in progress, waiting for sign-off or decided.
-- Each claim in full, with the agent's decision and its reasons.
-- What the agent is doing on a claim while it works, step by step.
+- Each claim in full, with the agent's whole decision record: its reasons, the calculation, who made it and when, and the manual's version.
+- What the agent is doing on a claim while it works, step by step: its tool calls, what it looked up, its searches of memory and saves to it, and anything it was refused, which stands out.
+- The context used on a claim: everything the agent looked up, by file, with the system it came from, its owner and when it was last reviewed.
 - The agent's configuration in versions, read only: the instructions, the model and the reasoning effort, with what each version changed, its held-out scores, who proposed it and who approved it.
 - The latest dispatch: where each of its claims stands, what it cost and how long it took, and when it ends a summary of what was approved, declined and referred, and what still needs a handler.
 - The Scoreboard: how often the agent agrees with our handlers on our two labelled sets of claims, what its mistakes would cost, the judge's grade for its explanations, and its cost and time per claim. An evaluation works copies of the claims, so it never changes the queue.

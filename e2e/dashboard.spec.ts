@@ -71,18 +71,65 @@ test("the claim agent's current version is shown", async ({ page }) => {
   await expect(page.getByText(/You are the UnderCover Agent/)).toBeVisible();
 });
 
-test("a claim lists the sections the agent read", async ({ page, request }) => {
-  const recorded = await request.post("/api/claims/CLM-1004/steps", {
+test("a claim shows its lookups, a refusal and a complete decision", async ({
+  page,
+  request,
+}) => {
+  const claim = "/api/claims/CLM-1004";
+  const manual = {
+    file: "claims_manual.md",
+    system: "Claims operations",
+    owner: "Head of claims operations",
+    reviewed: "2026-09-01",
+  };
+  const read = "Claims manual: 9. Repeat claims";
+  await request.post(`${claim}/start`);
+  // The backend's own refusal, as the agent records it.
+  const refused = await request.post(`${claim}/decision`, {
     data: {
-      steps: [{ kind: "read", content: "Claims manual: 9. Repeat claims" }],
+      decision: "approve",
+      payout: 300,
+      reason: "Covered.",
+      section: "7. Emergency Medical",
+      decided_by: "UnderCover Agent, version 1",
+    },
+  });
+  expect(refused.status()).toBe(422);
+  const { detail } = (await refused.json()) as { detail: string };
+  const recorded = await request.post(`${claim}/steps`, {
+    data: {
+      steps: [
+        { kind: "lookup", content: read, sources: [manual] },
+        { kind: "refusal", content: `record_decision: ${detail}`, sources: [] },
+      ],
     },
   });
   expect(recorded.ok()).toBe(true);
-  await page.goto("/#/claims/CLM-1004");
-  const reads = page.locator(".panel", {
-    has: page.getByRole("heading", { name: "What the agent read" }),
+  await decide(request, claim, {
+    decision: "approve",
+    payout: 300,
+    reason: "Covered.",
+    section: "7. Emergency Medical",
   });
+
+  await page.goto("/#/claims/CLM-1004");
+  const panel = (name: string) =>
+    page.locator(".panel", { has: page.getByRole("heading", { name }) });
+  const context = panel("Context used");
+  await expect(context.getByText(read)).toBeVisible();
   await expect(
-    reads.getByText("Claims manual: 9. Repeat claims"),
+    context.getByText(/^Claims operations\. Owner: Head/),
   ).toBeVisible();
+  await expect(
+    panel("What the agent did").getByText(
+      /falls short of claims manual section 14/,
+    ),
+  ).toBeVisible();
+  const decision = panel("Decision");
+  await expect(decision.getByText("UnderCover Agent, version 1")).toBeVisible();
+  await expect(decision.getByText("What is covered")).toBeVisible();
+  await expect(
+    decision.getByRole("row", { name: "Payout $300.00" }),
+  ).toBeVisible();
+  await expect(decision.getByText("Version 2026.2")).toBeVisible();
 });

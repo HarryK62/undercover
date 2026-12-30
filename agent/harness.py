@@ -29,6 +29,7 @@ from langchain_core.messages import (
     AnyMessage,
     HumanMessage,
     SystemMessage,
+    ToolMessage,
 )
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
@@ -74,7 +75,10 @@ STEP_LENGTH: dict[api.StepKind, int] = {
     "check": 600,
     "tool_call": 600,
     "tool_result": 200,
-    "read": 200,
+    "lookup": 200,
+    "memory_search": 600,
+    "memory_save": 1200,
+    "refusal": 600,
     "reply": 2000,
     "error": 600,
     "payment": 200,
@@ -196,7 +200,7 @@ def shorten(kind: api.StepKind, text: str) -> str:
 
 
 def step(kind: api.StepKind, content: str) -> api.Step:
-    return {"kind": kind, "content": shorten(kind, content)}
+    return {"kind": kind, "content": shorten(kind, content), "sources": []}
 
 
 def now() -> datetime:
@@ -346,17 +350,21 @@ class ClaimNodes:
     def tools(
         self, state: ClaimState, runtime: Runtime[ClaimContext]
     ) -> dict[str, Any]:
-        """Run the tools the model asked for, and record each result. A tool's
-        artifact, such as a section it read, is recorded as its step."""
+        """Run the tools the model asked for, and record each result."""
         result = self.tool_node.invoke(state)
-        steps = [
-            step(*m.artifact)
-            if m.artifact
-            else step("tool_result", f"{self.route.shown(m.name)}: {m.text}")
-            for m in result["messages"]
-        ]
+        steps = [self.result_step(message) for message in result["messages"]]
         api.record_steps(runtime.context.claim_id, steps)
         return result
+
+    def result_step(self, message: ToolMessage) -> api.Step:
+        """A tool's result as a step. A lookup or a search of memory brings its own as
+        its artifact."""
+        if message.artifact:
+            brought: api.Step = message.artifact
+            content = shorten(brought["kind"], brought["content"])
+            return {**brought, "content": content}
+        kind = "refusal" if message.status == "error" else "tool_result"
+        return step(kind, f"{self.route.shown(message.name or '')}: {message.text}")
 
     def pay(
         self, state: ClaimState, runtime: Runtime[ClaimContext]
@@ -374,7 +382,7 @@ class ClaimNodes:
                 raise
             api.hold_claim(claim_id)
             refusal = f"{self.route.shown('pay_claim')}: {refused}"
-            api.record_steps(claim_id, [step("error", refusal)])
+            api.record_steps(claim_id, [step("refusal", refusal)])
             return Command(goto="sign_off")
         paid = f"Paid {money(claim['payment']['amount'])}"
         api.record_steps(claim_id, [step("payment", paid)])
@@ -388,7 +396,9 @@ def remember(state: ClaimState, runtime: Runtime[ClaimContext]) -> Command[Any]:
     then = settle(claim)
     # A copy may be worked by name, outside its evaluation.
     if runtime.store and claim["evaluation_id"] is None:
-        memory.save(runtime.store, claim)
+        saved = memory.save(runtime.store, claim)
+        if saved:
+            api.record_steps(claim["claim_id"], [step("memory_save", saved)])
     return Command(goto=then)
 
 

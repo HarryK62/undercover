@@ -57,7 +57,7 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
         output_tokens: 60,
         cost: 0.005,
         seconds: 3,
-        steps: [{ kind: "reply", content: "Done." }],
+        steps: [{ kind: "reply", content: "Done.", sources: [] }],
       },
     });
     await request.post(`${path}/work`, {

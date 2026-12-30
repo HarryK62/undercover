@@ -131,6 +131,21 @@ def test_a_refused_approval_is_put_right_on_each_route(api_client, route):
     assert record["calculation"]["payout"] == 420.0
     assert record["calculation"]["lines"] == [{"step": "Hotel night", "amount": 420.0}]
     assert record["decided_by"] == "UnderCover Agent, version 1"
+    # The page shows each refusal, then the agent's next attempt.
+    recorded = route.shown("record_decision")
+    told = [
+        (kind, text.split(maxsplit=1)[0][: len(recorded)])
+        for kind, text in steps(api_client)
+        if text.startswith(recorded)
+    ]
+    assert told == [
+        ("tool_call", recorded),
+        ("refusal", recorded),
+        ("tool_call", recorded),
+        ("refusal", recorded),
+        ("tool_call", recorded),
+        ("tool_result", recorded),
+    ]
 
 
 def test_the_context_layer_answers_on_each_route(api_client, route):
@@ -149,6 +164,25 @@ def test_the_context_layer_answers_on_each_route(api_client, route):
 def test_the_context_layers_tools_have_a_target_of_their_own(api_client, on_gateway):
     work(calls(("get_claim_rules", {}), decision("decline", 0), reply="Declined."))
     assert on_gateway.called[0] == ("undercover-context___get_claim_rules", {})
+
+
+def test_the_page_names_every_tool_as_its_route_does(api_client, route):
+    llm = calls(
+        ("get_claim", {}),
+        ("lookup_term", {"term": "carrier"}),
+        decision("decline", 0),
+        reply="Declined.",
+    )
+    work(llm)
+    called = [t.split("(")[0] for kind, t in steps(api_client) if kind == "tool_call"]
+    if route is gateway:
+        assert called == [
+            "undercover-app___get_claim",
+            "undercover-context___lookup_term",
+            "undercover-app___record_decision",
+        ]
+    else:
+        assert called == ["get_claim", "lookup_term", "record_decision"]
 
 
 def test_the_context_layer_is_on_this_machine_unless_told(monkeypatch):
@@ -177,9 +211,9 @@ def test_a_tool_the_gateway_refuses_doesnt_stop_the_claim(api_client, on_gateway
     llm = calls(("get_policy", {}), decision("decline", 0), reply="Declined.")
     assert work(llm).status == "decided"
     assert llm.seen[1].startswith("The Gateway refused this: Tool Execution Denied")
-    refused = [text for _, text in steps(api_client) if "Gateway refused" in text]
-    assert len(refused) == 1
-    assert refused[0].startswith("undercover-app___get_policy: The Gateway refused")
+    ((kind, text),) = [s for s in steps(api_client) if "Gateway refused" in s[1]]
+    assert kind == "refusal"
+    assert text.startswith("undercover-app___get_policy: The Gateway refused")
 
 
 @pytest.fixture
@@ -205,6 +239,7 @@ def test_a_payment_the_gateway_refuses_waits_for_a_sign_off(
     waiting = claim(api_client)
     assert (waiting["needs_sign_off"], waiting["payment"]) == (False, None)
     kind, text = steps(api_client)[-1]
+    assert kind == "refusal"
     assert text.startswith("undercover-app___pay_claim: The Gateway refused this")
 
     monkeypatch.setattr(service, "graphs", lambda: lambda: held)

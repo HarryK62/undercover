@@ -29,13 +29,33 @@ OPERATIONS = frozenset(
 
 DecisionKind = Literal["approve", "decline", "refer"]
 StepKind = Literal[
-    "check", "tool_call", "tool_result", "read", "reply", "error", "payment"
+    "check",
+    "tool_call",
+    "tool_result",
+    "lookup",
+    "memory_search",
+    "memory_save",
+    "refusal",
+    "reply",
+    "error",
+    "payment",
 ]
+
+
+class Source(TypedDict):
+    """A file of the context layer, and where it comes from."""
+
+    file: str
+    system: str
+    owner: str
+    reviewed: str
 
 
 class Step(TypedDict):
     kind: StepKind
     content: str
+    # The files a lookup's answer came from. No other step has any.
+    sources: list[Source]
 
 
 class DecisionRecord(TypedDict):

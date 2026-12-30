@@ -48,7 +48,7 @@ test("the queue follows a dispatch to its summary", async ({
       output_tokens: 60,
       cost: 0.0021,
       seconds: 3,
-      steps: [{ kind: "reply", content: "Declined." }],
+      steps: [{ kind: "reply", content: "Declined.", sources: [] }],
     },
   });
   await decide(request, claim, {

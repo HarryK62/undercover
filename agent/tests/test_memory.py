@@ -257,3 +257,27 @@ def test_memory_isnt_named_as_the_gateways(api_client, remembered, on_gateway):
     called = [s["content"] for s in steps if s["kind"] == "tool_call"]
     assert called[0] == 'search_memory({"query": "drones"})'
     assert called[1].startswith("undercover-app___record_decision(")
+
+
+def test_the_page_shows_each_search_and_save(api_client, remembered):
+    remembered.memories = [(f"{OLIVER}/facts/", "He flies drones.")]
+    llm = calls(
+        ("search_memory", {"query": "drones"}),
+        decision("decline", 0),
+        reply="Declined.",
+    )
+    work(llm)
+    steps = api_client.get("/api/claims/CLM-1005/steps").json()
+    kinds = [s["kind"] for s in steps]
+    assert kinds == [
+        "check",
+        "tool_call",
+        "memory_search",
+        "tool_call",
+        "tool_result",
+        "reply",
+        "memory_save",
+    ]
+    assert steps[2]["content"] == 'Search for "drones": He flies drones.'
+    saved = "\n".join(text for _, _, text in remembered.saved)
+    assert steps[-1]["content"] == saved

@@ -275,7 +275,7 @@ def known(what: str) -> Iterator[None]:
 def release(database: Connection, claim_id: str, error: str) -> None:
     """Record a failed attempt and put the claim back, or leave it for a handler."""
     attempts = claim_row(database, claim_id)["attempts"]
-    add_steps(database, claim_id, [StepIn(kind="error", content=error)])
+    add_steps(database, claim_id, [StepIn(kind="error", content=error, sources=[])])
     set_status(
         database, claim_id, "needs_handler" if attempts >= MAX_ATTEMPTS else "waiting"
     )

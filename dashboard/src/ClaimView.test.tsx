@@ -6,7 +6,8 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { CLAIM_POLL_MS, ClaimView } from "./ClaimView";
+import type { Source } from "./api";
+import { CLAIM_POLL_MS, ClaimView, QUIET_MS } from "./ClaimView";
 import {
   claim,
   claimRoutes,
@@ -84,7 +85,7 @@ it("shows the decision, the payment and the agent's steps", async () => {
   renderAs(dana, <ClaimView claimId="CLM-1001" />);
   expect(await screen.findByText("Covered by Trip Delay.")).toBeDefined();
   expect(screen.getByText("Approved")).toBeDefined();
-  expect(screen.getByText("Policy section: 3. Trip Delay")).toBeDefined();
+  expect(screen.getByText("3. Trip Delay")).toBeDefined();
   expect(screen.getByText("Paid $420.00")).toBeDefined();
   expect(await screen.findByText("Approved for $420.00.")).toBeDefined();
   expect(screen.getByText("Called")).toBeDefined();
@@ -202,6 +203,8 @@ it("follows the agent while it works, then stops polling", async () => {
   expect(await screen.findByText("Declined.")).toBeDefined();
   expect(screen.getByText("Decided")).toBeDefined();
 
+  // The last step is long past, so the polling stops, with one last read.
+  await act(() => vi.advanceTimersByTimeAsync(0));
   const polls = () =>
     fetchMock.mock.calls.filter(([url]) => url === "/api/claims/CLM-1001")
       .length;
@@ -223,16 +226,16 @@ it("shows why the security check referred a claim, and stops polling", async () 
           payout: 0,
           reason: found,
           section: "Security check",
+          calculation: null,
+          decided_by: "Security check",
         },
       }),
       [step(1, "check", found)],
     ),
   );
   renderAs(dana, <ClaimView claimId="CLM-1001" />);
-  expect(
-    await screen.findByText("Policy section: Security check"),
-  ).toBeDefined();
-  expect(screen.getByText("Security check")).toBeDefined();
+  // Its section, who decided it and the step.
+  expect(await screen.findAllByText("Security check")).toHaveLength(3);
   expect(await screen.findAllByText(found)).toHaveLength(2);
   await act(() => vi.advanceTimersByTimeAsync(0));
   const before = fetchMock.mock.calls.length;
@@ -262,27 +265,140 @@ it("shows an error for an unknown claim", async () => {
   expect(await screen.findByText("Claim CLM-0000 not found")).toBeDefined();
 });
 
-it("lists what the agent read and shows an error step", async () => {
+const manual: Source = {
+  file: "claims_manual.md",
+  system: "Claims operations",
+  owner: "Head of claims operations",
+  reviewed: "2026-09-01",
+};
+const wording: Source = {
+  file: "policy_wording.md",
+  system: "Published policy documents",
+  owner: "Legal",
+  reviewed: "2026-09-01",
+};
+
+it("groups what the agent looked up by file, once each", async () => {
+  const repeat = "Claims manual: 9. Repeat claims";
+  const search = 'Search for "receipts": 6 sections';
   serve(
-    claimRoutes(claim({ status: "waiting", attempts: 1 }), [
-      step(1, "read", "Claims manual: 9. Repeat claims"),
-      step(2, "read", "Policy wording: 3. Trip Delay"),
-      step(3, "error", "TimeoutError: The model timed out"),
+    claimRoutes(claim({ status: "in_progress" }), [
+      step(1, "lookup", repeat, { sources: [manual] }),
+      step(2, "lookup", search, { sources: [wording, manual] }),
+      step(3, "lookup", repeat, { sources: [manual] }),
+      step(4, "tool_result", "get_claim: {...}"),
     ]),
   );
   renderAs(dana, <ClaimView claimId="CLM-1001" />);
-  const reads = (
-    await screen.findByRole("heading", { name: "What the agent read" })
-  ).parentElement;
-  if (!reads) throw new Error("no panel");
-  expect(
-    within(reads)
+  const panel = (await screen.findByRole("heading", { name: "Context used" }))
+    .parentElement;
+  if (!panel) throw new Error("no panel");
+  const file = (name: string) => {
+    const section = within(panel).getByRole("heading", { name }).parentElement;
+    if (!section) throw new Error("no file");
+    return within(section)
       .getAllByRole("listitem")
-      .map((li) => li.textContent),
-  ).toEqual([
-    "Claims manual: 9. Repeat claims",
-    "Policy wording: 3. Trip Delay",
-  ]);
+      .map((li) => li.textContent);
+  };
+  expect(file("claims_manual.md")).toEqual([repeat, search]);
+  expect(file("policy_wording.md")).toEqual([search]);
+  expect(
+    within(panel).getByText(
+      "Published policy documents. Owner: Legal. Reviewed Sep 1, 2026.",
+    ),
+  ).toBeDefined();
+  // Each lookup's own step says where it came from too.
+  expect(
+    screen.getByText(
+      "From Published policy documents (policy_wording.md) and Claims operations (claims_manual.md)",
+    ),
+  ).toBeDefined();
+});
+
+it("shows memory, and makes a refusal stand out before the next attempt", async () => {
+  const refused =
+    "record_decision: Error 422: The decision record falls short of claims manual section 14.";
+  serve(
+    claimRoutes(claim({ status: "in_progress" }), [
+      step(1, "memory_search", 'Search for "drones": He flies drones.'),
+      step(2, "refusal", refused),
+      step(3, "tool_call", "record_decision({})"),
+      step(
+        4,
+        "refusal",
+        "undercover-app___pay_claim: The Gateway refused this: Tool Execution Denied",
+      ),
+      step(5, "memory_save", "Claim CLM-1001: Flight home canceled."),
+    ]),
+  );
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
+  const shown = (await screen.findByText(refused)).closest("li");
+  expect(shown?.className).toBe("step step-refusal");
+  expect(shown?.nextElementSibling?.textContent).toContain(
+    "record_decision({})",
+  );
+  expect(screen.getAllByText("Refused")).toHaveLength(2);
+  expect(screen.getByText(/The Gateway refused this/)).toBeDefined();
+  expect(screen.getByText("Searched memory")).toBeDefined();
+  expect(screen.getByText("Saved to memory")).toBeDefined();
+});
+
+it("shows the whole decision record with its calculation", async () => {
+  serve(claimRoutes(claim({ status: "decided", decision: approved })));
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
+  const table = await screen.findByRole("table", { name: "Calculation" });
+  expect(
+    within(table)
+      .getAllByRole("row")
+      .map((row) => row.textContent),
+  ).toEqual(["Airport hotel$245.00", "Taxis$175.00", "Payout$420.00"]);
+  expect(screen.getByText("UnderCover Agent, version 1")).toBeDefined();
+  expect(screen.getByText("Dec 9, 2026, 3:10 AM UTC")).toBeDefined();
+  expect(screen.getByText("Version 2026.2")).toBeDefined();
+});
+
+it("waits a while for a save to memory, then stops polling", async () => {
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    now: new Date("2026-12-09T03:10:46Z"),
+  });
+  const decided = claim({
+    status: "decided",
+    decision: { ...approved, decision: "decline", payout: 0 },
+  });
+  const reply = step(1, "reply", "Declined.");
+  const routes = claimRoutes(decided, [reply]);
+  const fetchMock = serve(routes);
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
+  expect(await screen.findByText("Declined.")).toBeDefined();
+  await act(() => vi.advanceTimersByTimeAsync(QUIET_MS - 5000));
+  routes["GET /api/claims/CLM-1001/steps"] = [
+    reply,
+    step(2, "memory_save", "Claim CLM-1001: saved.", {
+      created_at: new Date().toISOString(),
+    }),
+  ];
+  await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS * 2));
+  expect(screen.getByText("Claim CLM-1001: saved.")).toBeDefined();
+  // Each new step starts the wait again.
+  const polls = () => fetchMock.mock.calls.length;
+  let before = polls();
+  await act(() => vi.advanceTimersByTimeAsync(QUIET_MS / 2));
+  expect(polls()).toBeGreaterThan(before);
+  await act(() => vi.advanceTimersByTimeAsync(QUIET_MS));
+  before = polls();
+  await act(() => vi.advanceTimersByTimeAsync(CLAIM_POLL_MS * 3));
+  expect(polls()).toBe(before);
+});
+
+it("shows an error step", async () => {
+  serve(
+    claimRoutes(claim({ status: "waiting", attempts: 1 }), [
+      step(1, "error", "TimeoutError: The model timed out"),
+    ]),
+  );
+  renderAs(dana, <ClaimView claimId="CLM-1001" />);
+  await screen.findByText("TimeoutError: The model timed out");
   const error = screen.getByText("TimeoutError: The model timed out");
   expect(error.closest("li")?.className).toBe("step step-error");
   expect(screen.getByText("Error")).toBeDefined();

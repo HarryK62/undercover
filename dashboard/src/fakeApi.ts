@@ -224,8 +224,16 @@ export function step(
   step_id: number,
   kind: Step["kind"],
   content: string,
+  overrides: Partial<Step> = {},
 ): Step {
-  return { step_id, kind, content, created_at: "2026-12-09T03:10:45+00:00" };
+  return {
+    step_id,
+    kind,
+    content,
+    sources: [],
+    created_at: "2026-12-09T03:10:45+00:00",
+    ...overrides,
+  };
 }
 
 /** The routes a claim view needs, for claim CLM-1001. */

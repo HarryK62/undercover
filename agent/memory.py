@@ -61,9 +61,9 @@ def outcome(claim: dict[str, Any]) -> str:
     )
 
 
-def save(memory: BaseStore, claim: dict[str, Any]) -> bool:
-    """Save a claim, as the customer's message, and its decision, as ours. The claim
-    keeps its decision if memory can't be reached."""
+def save(memory: BaseStore, claim: dict[str, Any]) -> str | None:
+    """Save a claim, as the customer's message, and its decision, as ours, and
+    say what was saved. The claim keeps its decision if memory can't be reached."""
     events: list[BaseMessage] = [HumanMessage(about(claim)), AIMessage(outcome(claim))]
     session = (claim["customer_id"], claim["claim_id"])
     try:
@@ -72,8 +72,8 @@ def save(memory: BaseStore, claim: dict[str, Any]) -> bool:
             memory.put(session, uuid4().hex, {"message": message})
     except AWS_ERRORS as error:
         log.warning(f"{claim['claim_id']}: not saved to memory ({error})")
-        return False
-    return True
+        return None
+    return "\n".join(message.text for message in events)
 
 
 def search(memory: BaseStore, customer_id: str, claim_id: str, query: str) -> list[str]:

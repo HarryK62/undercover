@@ -168,6 +168,8 @@ steps = Table(
     Column("claim_id", Text, ForeignKey("claims.claim_id"), nullable=False),
     Column("kind", Text, nullable=False),
     Column("content", Text, nullable=False),
+    # The files a lookup's answer came from.
+    Column("sources", JSON, nullable=False),
     Column("created_at", Text, nullable=False),
 )
 # The claim agent's instructions, model and reasoning effort, in versions. The current
