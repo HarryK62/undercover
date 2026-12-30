@@ -170,6 +170,8 @@ export interface Run {
   model: string;
   reasoning_effort: string;
   status: RunStatus;
+  /** Why it stopped, if it did. */
+  stop_reason: string | null;
   started_at: string;
   finished_at: string | null;
 }

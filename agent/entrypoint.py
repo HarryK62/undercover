@@ -12,11 +12,11 @@ import random
 import secrets
 import threading
 from http import HTTPStatus
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar
 
 from bedrock_agentcore import BedrockAgentCoreApp
 from bedrock_agentcore.runtime import RequestContext
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 from starlette.exceptions import HTTPException
 
 from agent import api, identity, work
@@ -48,37 +48,25 @@ class Health(Operation):
         """Nothing more: a request is only answered once the agent is ready."""
 
 
-class StartDispatch(Operation):
-    agents: int = Field(ge=1, le=25)
+class WorkRun(Operation):
+    run_id: int
 
     def run(self) -> None:
-        work.start_run(app, None, False, self.agents)
+        work.start_run(app, self.run_id)
 
 
-class StartEvaluation(StartDispatch):
-    claim_set: Literal["evaluation", "held_out"]
-    tiny: bool
-
-    def run(self) -> None:
-        work.start_run(app, self.claim_set, self.tiny, self.agents)
-
-
-class StartRound(Operation):
-    handler_id: str
+class WorkRound(Operation):
+    round_id: int
 
     def run(self) -> None:
-        work.start_round(app, self.handler_id)
+        work.start_round(app, self.round_id)
 
 
-class DecideProposal(StartRound):
+class CarryRoundOn(WorkRound):
     proposal_id: int
-    decision: Literal["approved", "rejected"]
-    reason: str | None
 
     def run(self) -> None:
-        work.decide_proposal(
-            app, self.proposal_id, self.model_dump(exclude={"proposal_id"})
-        )
+        work.carry_round_on(app, self.round_id, self.proposal_id)
 
 
 class ResumeClaim(Operation):
@@ -90,10 +78,9 @@ class ResumeClaim(Operation):
 
 OPERATIONS: dict[str, type[Operation]] = {
     "health": Health,
-    "start_dispatch": StartDispatch,
-    "start_evaluation": StartEvaluation,
-    "start_round": StartRound,
-    "decide_proposal": DecideProposal,
+    "work_run": WorkRun,
+    "work_round": WorkRound,
+    "carry_round_on": CarryRoundOn,
     "resume_claim": ResumeClaim,
 }
 
@@ -143,8 +130,6 @@ def get_ready() -> None:
             )
         # Opens the checkpointer's pool.
         work.new_saver()
-        # Whatever a stopped process left running.
-        api.stop_open_runs()
         ready.set()
 
 

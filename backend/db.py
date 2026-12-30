@@ -260,6 +260,8 @@ rounds = Table(
     Column("note", Text),
     Column("started_by", Text, ForeignKey("handlers.handler_id"), nullable=False),
     Column("started_at", Text, nullable=False),
+    # When we last asked the agent to work it, or the agent last said it was.
+    Column("heard_at", Text, nullable=False),
     Column("finished_at", Text),
 )
 # What the improver proposed: the claim agent's instructions, model and effort, or a
@@ -304,12 +306,25 @@ runs = Table(
     Column("model", Text, nullable=False),
     Column("reasoning_effort", Text, nullable=False),
     Column("status", Text, nullable=False),
+    # Why it stopped, if it did.
+    Column("stop_reason", Text),
     Column("started_at", Text, nullable=False),
+    # When we started it, or the agent last said it was working it. One of a round's
+    # evaluations goes by its round's.
+    Column("heard_at", Text, nullable=False),
     Column("finished_at", Text),
     # The improver's round it is part of, if any.
     Column("round_id", Integer, ForeignKey("rounds.round_id")),
     # What the judge cost, apart from the claim agent.
     Column("judge_cost", Float, nullable=False, default=0),
+)
+# One row, which a start of the agent's work updates first. That locks it until the
+# start is saved, so of two at the same moment the second sees the first.
+start_lock = Table(
+    "start_lock",
+    metadata,
+    Column("lock_id", Integer, primary_key=True),
+    Column("taken_at", Text),
 )
 # The judge's grade for each claim of an evaluation, unless it couldn't grade it. The
 # checks are probabilities.
@@ -507,6 +522,7 @@ def seed(db: Connection) -> None:
     )
     seed_answers(db, files)
     seed_improvement(db, files)
+    db.execute(insert(start_lock).values(lock_id=1))
 
 
 def seed_answers(db: Connection, files: dict[str, str]) -> None:

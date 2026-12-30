@@ -4,18 +4,19 @@ import { errorText } from "./errors";
 
 const MOST_AGENTS = 25;
 
-/** Choose N, the number of claim agents at once, and start a run. */
+/** Choose N, the number of claim agents at once, and start a run. The backend refuses a
+ * second one, or stops a first that the agent no longer speaks of, so this doesn't. */
 export function StartRun({
   path,
   body,
   label,
-  running,
+  ready = true,
   onStarted,
 }: Readonly<{
   path: string;
   body: object;
   label: string;
-  running: boolean;
+  ready?: boolean;
   onStarted: () => void;
 }>) {
   const id = useId();
@@ -53,7 +54,7 @@ export function StartRun({
           setAgents(event.target.value);
         }}
       />
-      <button type="button" disabled={!valid || running} onClick={start}>
+      <button type="button" disabled={!valid || !ready} onClick={start}>
         {label}
       </button>
       {!valid && <p className="error">Choose from 1 to 25.</p>}

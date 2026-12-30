@@ -24,6 +24,8 @@ When the agent approves a payout that needs a sign-off, it waits for a handler. 
 
 A handler starts a dispatch from the queue page and chooses how many claims are worked at once, from 1 to 25. A dispatch works every claim left in progress or sent back and every waiting claim, oldest submitted first. A claim that fails is tried once more, and one that fails twice is left for a handler. One bad claim never stops the rest.
 
+One dispatch, evaluation or round of the improver is worked at a time. A handler who starts another is told what is going, and a round that waits for a handler's review doesn't count. Work the agent hasn't spoken of for five minutes counts as stopped, and the next start goes ahead.
+
 Our goal is to handle claims straight through, as accurately as our handlers do.
 
 ## Improving the agent
@@ -48,6 +50,7 @@ One round is open at a time, a handler can stop it, and it never spends more tha
 - What the agent is doing on a claim while it works, step by step: its tool calls, what it looked up, its searches of memory and saves to it, and anything it was refused, which stands out.
 - The context used on a claim: everything the agent looked up, by file, with the system it came from, its owner and when it was last reviewed.
 - The agent's configuration in versions, read only: the instructions, the model and the reasoning effort, with what each version changed, its held-out scores, who proposed it and who approved it.
+- Why a dispatch, an evaluation or a round stopped, if it did.
 - The latest dispatch: where each of its claims stands, what it cost and how long it took, and when it ends a summary of what was approved, declined and referred, and what still needs a handler.
 - The Scoreboard: how often the agent agrees with our handlers on our two labelled sets of claims, what its mistakes would cost, the judge's grade for its explanations, and its cost and time per claim. An evaluation works copies of the claims, so it never changes the queue.
 - The improver's rounds: where the open one has got to, the proposal waiting for approval, and each round's scores before and after, verdict and cost.

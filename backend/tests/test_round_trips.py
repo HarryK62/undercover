@@ -42,7 +42,10 @@ def sent(client):
 
 
 def start(client, claim_id="CLM-1003"):
-    assert client.post(f"/api/claims/{claim_id}/start").status_code == 200
+    assert (
+        client.post(f"/api/claims/{claim_id}/start", json={"run_id": None}).status_code
+        == 200
+    )
 
 
 def approve(client, payout, claim_id="CLM-1003"):
@@ -79,7 +82,7 @@ def test_a_model_call_sends_two_statements_without_a_transaction(client, sent):
 
 
 def test_a_start_sends_two_statements_in_one_transaction(client, sent):
-    reply = client.post("/api/claims/CLM-1003/start")
+    reply = client.post("/api/claims/CLM-1003/start", json={"run_id": None})
     assert (sent.statements, sent.commits) == (["SELECT", "UPDATE"], 1)
     assert reply.json() == client.get("/api/claims/CLM-1003").json()
 

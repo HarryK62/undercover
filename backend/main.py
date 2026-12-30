@@ -16,7 +16,6 @@ from sqlalchemy.exc import IntegrityError
 from backend import (
     agent_document,
     agent_service,
-    configuration,
     db,
     judge,
     records,
@@ -25,6 +24,7 @@ from backend import (
     routes,
     runs,
     settings,
+    starting,
 )
 from backend.auth import AGENT, AGENT_OR_HANDLER, HANDLER, SignedIn
 from backend.judge import Graded
@@ -49,16 +49,17 @@ from backend.models import (
     PayoutIn,
     Policy,
     ReleaseIn,
+    RoundRunIn,
     Run,
     RunIn,
     SendBackIn,
     SentBack,
     SignOff,
+    StartIn,
     Status,
     Step,
     StepIn,
     StepsIn,
-    Stopped,
     TakeIn,
     WorkPeriod,
 )
@@ -70,7 +71,6 @@ from backend.requests import (
     Db,
     Read,
     conflict,
-    gone,
     in_turn,
     new_turns,
     not_found,
@@ -416,8 +416,10 @@ def get_me(handler: SignedIn) -> Handler:
 @app.post(
     "/api/claims/{claim_id}/start", operation_id="start_claim", dependencies=AGENT
 )
-def start_claim(claim_id: str, database: Db) -> Claim:
+def start_claim(claim_id: str, body: StartIn, database: Db) -> Claim:
     """Count a new attempt at a claim, on a new thread, before the agent works it."""
+    if body.run_id is not None:
+        runs.check_running(database, body.run_id)
     record = read_claim(database, claim_id)
     status = record.row["status"]
     if status != "waiting":
@@ -441,6 +443,8 @@ def start_claim(claim_id: str, database: Db) -> Claim:
 @app.post("/api/claims/{claim_id}/take", operation_id="take_claim", dependencies=AGENT)
 def take_claim(claim_id: str, body: TakeIn, database: Db) -> Claim:
     """Take a claim sent back, or for a dispatch one left in progress, to work it."""
+    if body.run_id is not None:
+        runs.check_running(database, body.run_id)
     record = read_claim(database, claim_id)
     status, heard_at = record.row["status"], record.row["heard_at"]
     if status not in ({"sent_back"} if body.resuming else {"sent_back", "in_progress"}):
@@ -498,7 +502,7 @@ def record_model_call(
     # A crash between the two would only lose steps from the claim's page.
     with known(f"Claim {claim_id} or run {body.run_id}"):
         if not runs.record_call(database, claim_id, body):
-            raise gone(f"The round of run {body.run_id} has ended")
+            raise runs.has_ended(body.run_id)
         return add_steps(database, claim_id, body.steps)
 
 
@@ -803,13 +807,22 @@ async def send_back_claim(
 
 
 @app.post("/api/runs", operation_id="create_run", dependencies=AGENT)
-def create_run(body: RunIn, database: Db, known: Known) -> Run:
-    """Create a run for the agent's service, with the claims it will work."""
-    if body.round_id is None or body.claim_set is None:
-        used = configuration.current(database)
-    else:
-        used = rounds.config_for(database, known, body.round_id, body.claim_set)
-    return runs.create(database, body, used)
+def create_run(body: RoundRunIn, database: Db, known: Known) -> Run:
+    """Create one of a round's evaluations, with copies of the claims it will work."""
+    # This also holds the round, so a handler can't stop it before the run is saved.
+    rounds.heard(database, body.round_id)
+    used = rounds.config_for(database, known, body.round_id, body.claim_set)
+    run = RunIn(kind="evaluation", tiny=False, **body.model_dump())
+    return runs.create(database, run, used)
+
+
+@app.get("/api/runs/{run_id}", operation_id="get_run", dependencies=AGENT)
+def get_run(run_id: int, database: Read) -> Run:
+    """Get a run for the agent to work."""
+    found = runs.read(database, run_id)
+    if found is None:
+        raise not_found(f"Run {run_id}")
+    return found
 
 
 @app.get(
@@ -820,8 +833,14 @@ def list_run_claims(run_id: int, database: Read) -> list[str]:
     return runs.claim_ids(database, run_id)
 
 
+@app.post("/api/runs/{run_id}/heard", operation_id="run_heard", dependencies=AGENT)
+def run_heard(run_id: int, database: Autocommit) -> None:
+    """Note that the agent is still working a run, or tell it the run has ended."""
+    runs.heard(database, run_id)
+
+
 @app.post("/api/runs/{run_id}/finish", operation_id="finish_run", dependencies=AGENT)
-async def finish_run(run_id: int, body: FinishIn, request: Request) -> Stopped:
+async def finish_run(run_id: int, body: FinishIn, request: Request) -> None:
     """Mark a running run as finished, once the judge has graded it, or as stopped."""
     graded = Graded({})
     # One cut short has claims the agent never reached, so it isn't graded.
@@ -829,28 +848,17 @@ async def finish_run(run_id: int, body: FinishIn, request: Request) -> Stopped:
         claims = await in_turn(request, lambda db: runs.to_grade(db, run_id))
         if claims:
             graded = await judge.grade(claims)
-    ended = await in_turn(
-        request, lambda db: runs.finish(db, run_id, body.status, graded)
-    )
-    if not ended:
-        raise conflict(f"Run {run_id} isn't running")
-    return Stopped(stopped=ended)
-
-
-@app.post("/api/runs/stop", operation_id="stop_open_runs", dependencies=AGENT)
-def stop_open_runs(database: Db) -> Stopped:
-    """Mark every run still running as stopped, as the agent's service starts, and
-    every round it was working on."""
-    rounds.stop_working(database)
-    return Stopped(stopped=runs.end(database, "stopped"))
+    await in_turn(request, lambda db: runs.finish(db, run_id, body, graded))
 
 
 @app.post(
     "/api/dispatches", operation_id="start_dispatch", status_code=HTTPStatus.ACCEPTED
 )
-def start_dispatch(body: DispatchIn, _: SignedIn) -> DispatchIn:
+async def start_dispatch(body: DispatchIn, _: SignedIn, request: Request) -> DispatchIn:
     """Start a dispatch of the queue, with up to N claim agents at once."""
-    agent_service.start("start_dispatch", **body.model_dump())
+    await starting.start_run(
+        request, kind="dispatch", claim_set=None, tiny=False, **body.model_dump()
+    )
     return body
 
 
@@ -865,9 +873,11 @@ def get_latest_dispatch(database: Read) -> Dispatch | None:
 @app.post(
     "/api/evaluations", operation_id="start_evaluation", status_code=HTTPStatus.ACCEPTED
 )
-def start_evaluation(body: EvaluationIn, _: SignedIn) -> EvaluationIn:
+async def start_evaluation(
+    body: EvaluationIn, _: SignedIn, request: Request
+) -> EvaluationIn:
     """Start an evaluation of a labelled set, with up to N claim agents at once."""
-    agent_service.start("start_evaluation", **body.model_dump())
+    await starting.start_run(request, kind="evaluation", **body.model_dump())
     return body
 
 

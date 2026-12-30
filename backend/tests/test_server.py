@@ -90,10 +90,11 @@ def test_everything_works_without_the_startup_hook(ask, no_startup):
     assert (status, len(json.loads(body))) == (200, 26)
     status, body = ask("/api/configuration/current", headers=AGENT)
     assert (status, "9. Repeat claims" in json.loads(body)["contents"]) == (200, True)
-    status, body = ask("/api/claims/CLM-1001/start", "POST", headers=AGENT)
+    sent = {**AGENT, "content-type": "application/json"}
+    start = {"run_id": None}
+    status, body = ask("/api/claims/CLM-1001/start", "POST", headers=sent, body=start)
     assert (status, json.loads(body)["status"]) == (200, "in_progress")
     step = {"steps": [{"kind": "reply", "content": "Done.", "sources": []}]}
-    sent = {**AGENT, "content-type": "application/json"}
     status, _ = ask("/api/claims/CLM-1001/steps", "POST", headers=sent, body=step)
     assert status == 200
 

@@ -10,6 +10,7 @@ from agent import api, harness, work
 from agent.tests.asking import ask, idle, wait_for
 from agent.tests.stubs import calls, claim_graph, decision
 from backend import agent_service, main
+from backend.tests.making import make_run
 from backend.tests.test_configuration import add_version
 from backend.tests.tokens import signed_in
 
@@ -43,7 +44,7 @@ def next_node(graph, client):
 
 
 def resume(claim_id, graph):
-    """What the agent's service does when it is asked to resume a claim."""
+    """What the agent does when it is asked to resume a claim."""
     work.carry_on_with(harness.answered(claim_id, graph), lambda: graph)
 
 
@@ -113,7 +114,7 @@ def test_a_sign_off_while_the_agent_is_away_still_pays(api_client, told, paying)
     assert told == ["CLM-1003"]
     assert (signed["status"], signed["payment"]["amount"]) == ("decided", 3750.0)
     # So the next dispatch leaves it out.
-    run_id = api.create_run("dispatch", None, False, 1)["run_id"]
+    run_id = make_run("dispatch", None, False, 1)["run_id"]
     assert "CLM-1003" not in api.list_run_claims(run_id)
     assert paying == []
 
@@ -381,7 +382,7 @@ def test_a_claim_stopped_in_pay_is_paid_once(api_client, monkeypatch):
 
 def test_a_claim_started_with_nothing_saved_is_worked_from_the_start(api_client):
     # As if stopped between start_claim and the graph's first checkpoint.
-    api_client.post("/api/claims/CLM-1001/start")
+    api_client.post("/api/claims/CLM-1001/start", json={"run_id": None})
     graph = claim_graph(
         calls(decision("decline", 0), reply="Declined."), InMemorySaver()
     )

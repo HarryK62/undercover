@@ -26,7 +26,9 @@ test("a claim opens from the queue and back", async ({ page }) => {
 
 test("a handler's sign-off pays the claim", async ({ page, request }) => {
   const claim = "/api/claims/CLM-1003";
-  expect((await request.post(`${claim}/start`)).ok()).toBe(true);
+  expect(
+    (await request.post(`${claim}/start`, { data: { run_id: null } })).ok(),
+  ).toBe(true);
   await decide(request, claim, {
     decision: "approve",
     payout: 1500,
@@ -82,7 +84,7 @@ test("a claim shows its lookups, a refusal and a complete decision", async ({
     reviewed: "2026-09-01",
   };
   const read = "Claims manual: 9. Repeat claims";
-  await request.post(`${claim}/start`);
+  await request.post(`${claim}/start`, { data: { run_id: null } });
   // The backend's own refusal, as the agent records it.
   const refused = await request.post(`${claim}/decision`, {
     data: {
@@ -135,7 +137,9 @@ test("a claim shows its lookups, a refusal and a complete decision", async ({
 
 test("a handler sends a claim back with a note", async ({ page, request }) => {
   const claim = "/api/claims/CLM-1006";
-  expect((await request.post(`${claim}/start`)).ok()).toBe(true);
+  expect(
+    (await request.post(`${claim}/start`, { data: { run_id: null } })).ok(),
+  ).toBe(true);
   await decide(request, claim, {
     decision: "approve",
     payout: 1500,

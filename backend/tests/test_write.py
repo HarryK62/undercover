@@ -15,9 +15,9 @@ resume_claim = agent_service.resume_claim
 
 
 def started(client, claim_id="CLM-1001"):
-    assert client.post(f"/api/claims/{claim_id}/start").json()["status"] == (
-        "in_progress"
-    )
+    assert client.post(f"/api/claims/{claim_id}/start", json={"run_id": None}).json()[
+        "status"
+    ] == ("in_progress")
     return claim_id
 
 
@@ -265,13 +265,17 @@ def test_a_repeated_decision_is_done_once(client, decision, payout):
 
 
 def test_each_attempt_has_a_thread_of_its_own(client):
-    first = client.post("/api/claims/CLM-1001/start").json()["thread_id"]
+    first = client.post("/api/claims/CLM-1001/start", json={"run_id": None}).json()[
+        "thread_id"
+    ]
     assert first.startswith("CLM-1001-1-")
     released = client.post(
         "/api/claims/CLM-1001/release", json={"error": "The model timed out"}
     ).json()
     assert released["thread_id"] is None
-    second = client.post("/api/claims/CLM-1001/start").json()["thread_id"]
+    second = client.post("/api/claims/CLM-1001/start", json={"run_id": None}).json()[
+        "thread_id"
+    ]
     assert second.startswith("CLM-1001-2-")
     assert client.get("/api/claims/CLM-1002").json()["thread_id"] is None
 
@@ -287,12 +291,15 @@ def test_the_backend_says_when_a_claim_needs_sign_off(client):
 def test_start_a_decided_claim(client):
     claim_id = started(client)
     decide(client, claim_id, "decline", 0)
-    assert client.post(f"/api/claims/{claim_id}/start").status_code == 409
+    assert (
+        client.post(f"/api/claims/{claim_id}/start", json={"run_id": None}).status_code
+        == 409
+    )
 
 
 def test_start_again_while_in_progress(client):
     claim_id = started(client)
-    refused = client.post(f"/api/claims/{claim_id}/start")
+    refused = client.post(f"/api/claims/{claim_id}/start", json={"run_id": None})
     assert refused.status_code == 409
     assert "is in_progress, not waiting" in refused.json()["detail"]
 

@@ -111,6 +111,14 @@ it("says when a dispatch had nothing to work", async () => {
   expect(screen.getByText(/^Stopped\. Started/)).toBeDefined();
 });
 
+it("says why a dispatch stopped", async () => {
+  const reason = "The agent stopped answering.";
+  serve({ [LATEST]: dispatch({ status: "stopped", stop_reason: reason }) });
+  render(<RunPanel pollMs={3000} />);
+  expect(await screen.findByText(reason)).toBeDefined();
+  expect(startButton().disabled).toBe(false);
+});
+
 it("says when there has been no dispatch", async () => {
   serve({ [LATEST]: null });
   render(<RunPanel pollMs={3000} />);
@@ -164,20 +172,25 @@ it("says why a dispatch didn't start", async () => {
   serve({
     [LATEST]: null,
     "POST /api/dispatches": new Reply(503, {
-      detail: "The agent's service isn't running. Start it, then try again.",
+      detail:
+        "The agent couldn't take this. Check that it's running, then try again.",
     }),
   });
   render(<RunPanel pollMs={3000} />);
   await agentsAtOnce();
   fireEvent.click(startButton());
-  expect(
-    await screen.findByText(/The agent's service isn't running/),
-  ).toBeDefined();
+  expect(await screen.findByText(/The agent couldn't take this/)).toBeDefined();
 });
 
-it("can't start a dispatch while one is running", async () => {
-  serve({ [LATEST]: dispatch() });
+it("shows the refusal of a second dispatch while one is running", async () => {
+  const detail =
+    "A dispatch is already running. Try again when it has finished.";
+  serve({
+    [LATEST]: dispatch(),
+    "POST /api/dispatches": new Reply(409, { detail }),
+  });
   render(<RunPanel pollMs={3000} />);
   await screen.findByText("Current dispatch");
-  expect(startButton().disabled).toBe(true);
+  fireEvent.click(startButton());
+  expect(await screen.findByText(detail)).toBeDefined();
 });

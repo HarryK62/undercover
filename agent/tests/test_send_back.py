@@ -22,6 +22,7 @@ from agent.tests.test_sign_off import (
 )
 from backend import db
 from backend.tests.decisions import body
+from backend.tests.making import make_run
 
 NOTE = "The hotel isn't covered."
 
@@ -43,7 +44,7 @@ def deciding(*decisions, failures=()):
 
 def queued():
     """The claims a new dispatch would work."""
-    run_id = api.create_run("dispatch", None, False, 1)["run_id"]
+    run_id = make_run("dispatch", None, False, 1)["run_id"]
     claims = api.list_run_claims(run_id)
     api.finish_run(run_id, "finished")
     return claims

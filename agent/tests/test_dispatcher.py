@@ -10,6 +10,7 @@ from agent import __main__ as cli
 from agent import api, dispatcher, harness
 from agent.dispatcher import dispatch
 from agent.tests.stubs import calls, checker, claim_graph, decision, timeouts
+from backend.tests.making import make_run
 
 
 def no_graph() -> Any:
@@ -36,7 +37,7 @@ def swarm(monkeypatch, saver=None, **models):
 
 
 def run(graphs, agents=25):
-    run_id = api.create_run("dispatch", None, False, agents)["run_id"]
+    run_id = make_run("dispatch", None, False, agents)["run_id"]
     return run_id, dispatch(graphs, agents, run_id, [])
 
 
@@ -119,7 +120,7 @@ def test_a_claim_that_stays_busy_is_left_in_progress(api_client, monkeypatch):
     left = claim(api_client, "CLM-1001")
     assert (left["status"], left["attempts"]) == ("in_progress", 1)
     assert claim(api_client, "CLM-1002")["status"] == "decided"
-    run_id = api.create_run("dispatch", None, False, 3)["run_id"]
+    run_id = make_run("dispatch", None, False, 3)["run_id"]
     assert "CLM-1001" in api.list_run_claims(run_id)
     assert "CLM-1002" not in api.list_run_claims(run_id)
 

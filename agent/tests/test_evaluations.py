@@ -8,6 +8,7 @@ from agent import api, direct, harness, tools, work
 from agent.dispatcher import dispatch
 from agent.tests.asking import ask, idle, wait_for
 from agent.tests.stubs import calls, claim_graph, decision
+from backend.tests.making import make_run
 
 
 def evaluation(client, run_id=1):
@@ -46,8 +47,8 @@ def test_an_evaluation_from_start_to_scoreboard(api_client, agent, monkeypatch):
         calls(decision("refer", 0), reply="Referred.", cost=0.001),
     )
     monkeypatch.setattr(work, "graphs", lambda *_: graphs)
-    body = {"agents": 1, "claim_set": "evaluation", "tiny": True}
-    assert ask(agent, "start_evaluation", **body) == (200, {"accepted": True})
+    run_id = make_run("evaluation", "evaluation", True, 1)["run_id"]
+    assert ask(agent, "work_run", run_id=run_id) == (200, {"accepted": True})
     wait_for(ended(api_client))
     shown = evaluation(api_client)
     assert (shown["status"], shown["claim_set"], shown["tiny"]) == (
@@ -66,7 +67,7 @@ def test_an_evaluation_from_start_to_scoreboard(api_client, agent, monkeypatch):
     assert saved(saver) == []
     assert api_client.get("/api/claims").json() == before
     # A dispatch afterwards works the queue and no copies.
-    run_id = api.create_run("dispatch", None, False, 3)["run_id"]
+    run_id = make_run("dispatch", None, False, 3)["run_id"]
     queue = api.list_run_claims(run_id)
     assert len(queue) == 26
     assert not any(claim.startswith("EV") for claim in queue)
@@ -87,7 +88,7 @@ def ended_with(graph):
 
 @pytest.mark.parametrize("claim_id", ["EV1-CLM-1015", "CLM-1003"])
 def test_only_a_copy_over_the_limit_ends_without_a_pause(api_client, claim_id):
-    api.create_run("evaluation", "evaluation", True, 1)
+    make_run("evaluation", "evaluation", True, 1)
     llm = calls(decision("approve", 2000), reply="Waiting.")
     saver = InMemorySaver()
     graph = claim_graph(llm, saver)
@@ -100,7 +101,7 @@ def test_only_a_copy_over_the_limit_ends_without_a_pause(api_client, claim_id):
 
 
 def test_a_copy_whose_payment_is_refused_ends_without_a_pause(api_client, on_gateway):
-    api.create_run("evaluation", "evaluation", True, 1)
+    make_run("evaluation", "evaluation", True, 1)
     on_gateway.forbidden = {"undercover-app___pay_claim"}
     saver = InMemorySaver()
     graph = claim_graph(calls(decision("approve", 300), reply="Approved."), saver)
@@ -127,7 +128,7 @@ def test_a_failed_copy_is_tried_again_and_leaves_nothing_saved(api_client):
         calls(reply="", failures=list(broken)),
         *(calls(decision("decline", 0), reply="Declined.") for _ in range(4)),
     )
-    run_id = api.create_run("evaluation", "evaluation", True, 1)["run_id"]
+    run_id = make_run("evaluation", "evaluation", True, 1)["run_id"]
     assert dispatch(graphs, 1, run_id, [])
     api.finish_run(run_id, "finished")
     first = evaluation(api_client)["claims"][0]
@@ -141,23 +142,22 @@ def test_an_evaluation_stopped_partway_shows_as_stopped(api_client):
     stopping = calls(("get_claim", {}), reply="x")
     stopping.stop_at = 2
     declines = [calls(decision("decline", 0), reply="Declined.") for _ in range(4)]
-    run_id = api.create_run("evaluation", "held_out", True, 1)["run_id"]
+    run_id = make_run("evaluation", "held_out", True, 1)["run_id"]
     with pytest.raises(KeyboardInterrupt):
         dispatch(answers(InMemorySaver(), stopping, *declines), 1, run_id, [])
-    # As the agent does when it starts again.
-    api.stop_open_runs()
+    api.finish_run(run_id, "stopped")
     shown = evaluation(api_client)
     assert shown["status"] == "stopped"
     left = [c["claim_id"] for c in shown["claims"] if c["status"] == "in_progress"]
     assert len(left) == 1
-    run_id = api.create_run("dispatch", None, False, 3)["run_id"]
+    run_id = make_run("dispatch", None, False, 3)["run_id"]
     assert left[0] not in api.list_run_claims(run_id)
 
 
 def test_the_agent_isnt_told_it_has_a_copy(api_client):
     saver = InMemorySaver()
     llm = calls(("get_claim", {}), decision("decline", 0), reply="Declined.")
-    api.create_run("evaluation", "evaluation", True, 1)
+    make_run("evaluation", "evaluation", True, 1)
     harness.work_claim("EV1-CLM-1015", claim_graph(llm, saver), 1)
     assert "EV1-CLM-1015" in llm.seen[1]
     assert "evaluation" not in llm.seen[1]

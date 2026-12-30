@@ -1,13 +1,14 @@
-"""The agent's work: a dispatch, an evaluation or a round of the improver, one at a
-time, and a claim a handler has answered on, beside them. Each piece runs on a thread of
-its own, and is a task of the AgentCore app until it ends."""
+"""The agent's work: a dispatch, an evaluation, a round of the improver, or a claim a
+handler has answered on. Each piece runs on a thread of its own, and is a task of the
+AgentCore app until it ends. The app keeps the first three to one at a time."""
 
 import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import cache, partial
-from typing import Any, Literal
+from http import HTTPStatus
+from typing import Any
 
 import httpx
 from bedrock_agentcore import BedrockAgentCoreApp
@@ -26,38 +27,15 @@ from agent.harness import (
 
 log = logging.getLogger(__name__)
 
-type Kind = Literal["dispatch", "evaluation"]
-
 building = threading.Lock()
+# Why a run stopped, if nothing in it failed.
+UNREACHED = "The agent didn't reach every claim."
 # How often the backend hears that some work is still going. It allows five minutes.
 SPEAK_EVERY = 60.0
 
 
 class CantTake(Exception):
     """The agent can't take some work now, and why."""
-
-
-class OneAtATime:
-    """The agent's one place for work: a dispatch, an evaluation or a stretch of the
-    improver's work on a round."""
-
-    def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.doing = ""
-
-    def hold(self, what: str) -> None:
-        """Take the place, or refuse, saying what has it."""
-        if not self.lock.acquire(blocking=False):
-            raise CantTake(
-                f"{self.doing} is already running. Try again when it has finished."
-            )
-        self.doing = what
-
-    def release(self) -> None:
-        self.lock.release()
-
-
-running = OneAtATime()
 
 
 def in_background(
@@ -136,6 +114,9 @@ def heard(tell: Callable[[], None]) -> Iterator[None]:
         while not done.wait(SPEAK_EVERY):
             try:
                 tell()
+            except api.Stopped as stopped:
+                log.info(str(stopped))
+                return
             except (httpx.HTTPError, api.Refused) as error:
                 log.warning(f"The backend wasn't told of work going on: {error}")
 
@@ -172,14 +153,18 @@ def work_through(run: dict[str, Any]) -> bool:
         if run["round_id"] is not None:
             new_graph = tagged(new_graph, f"round-{run['round_id']}")
         finished = dispatch(new_graph, run["agents"], run_id, [])
-    except Exception:
+        if finished:
+            api.finish_run(run_id, "finished")
+        else:
+            api.finish_run(run_id, "stopped", UNREACHED)
+    except api.Stopped as stopped:
+        # The app stopped it, or a handler its round.
+        log.info(f"Run {run_id}: {stopped}")
+        return False
+    except Exception as error:
         log.exception(f"Run {run_id} failed")
-        finished = False
-    try:
-        api.finish_run(run_id, "finished" if finished else "stopped")
-    except api.Stopped:
-        # Its round was stopped as the last claims finished.
-        api.finish_run(run_id, "stopped")
+        reason = f"The agent failed ({type(error).__name__})."
+        api.finish_run(run_id, "stopped", reason)
         return False
     return finished
 
@@ -189,67 +174,54 @@ def tagged(new_graph: Callable[[], ClaimGraph], tag: str) -> Callable[[], ClaimG
     return lambda: new_graph().with_config(tags=[tag])
 
 
-def work_run(kind: Kind, claim_set: str | None, tiny: bool, agents: int) -> None:
-    """Create a run and work its claims."""
+@contextmanager
+def taking() -> Iterator[None]:
+    """Refuse work the backend says isn't there to be done."""
     try:
-        # A run whose end couldn't be recorded, as the backend was down.
-        api.stop_open_runs()
-        work_through(api.create_run(kind, claim_set, tiny, agents))
-    finally:
-        running.release()
+        yield
+    except api.Stopped as stopped:
+        raise CantTake(str(stopped)) from stopped
+    except api.Refused as refused:
+        if refused.status not in (HTTPStatus.NOT_FOUND, HTTPStatus.CONFLICT):
+            raise
+        raise CantTake(refused.detail) from refused
 
 
-def start_run(
-    app: BedrockAgentCoreApp, claim_set: str | None, tiny: bool, agents: int
-) -> None:
-    """Start a dispatch, or an evaluation of a set, unless something else is going."""
-    kind: Kind = "evaluation" if claim_set else "dispatch"
-    name = "An evaluation" if claim_set else "A dispatch"
-    running.hold(name)
-    in_background(app, name, partial(work_run, kind, claim_set, tiny, agents))
+def work_run(run: dict[str, Any]) -> None:
+    with heard(partial(api.run_heard, run["run_id"])):
+        work_through(run)
+
+
+def start_run(app: BedrockAgentCoreApp, run_id: int) -> None:
+    """Work a dispatch or an evaluation the app has created."""
+    with taking():
+        run = api.get_run(run_id)
+    if run["status"] != "running":
+        raise CantTake(f"Run {run_id} is {run['status']}")
+    in_background(app, f"Run {run_id}", partial(work_run, run))
 
 
 def evaluate(work: dict[str, Any], claim_set: str) -> bool:
     """Run one of a round's evaluations, as part of the improver's own work."""
-    return work_through(
-        api.create_run("evaluation", claim_set, False, work["agents"], work["round_id"])
-    )
+    return work_through(api.create_run(work["round_id"], claim_set, work["agents"]))
 
 
 def work_round(work: dict[str, Any], decision: dict[str, Any] | None) -> None:
-    try:
+    # The round's evaluations are part of it, so this speaks for them too.
+    with heard(partial(improver_api.round_heard, work["round_id"])):
         improver.work_round(work, evaluate, new_saver, decision)
-    finally:
-        running.release()
 
 
-def start_round_work(
-    app: BedrockAgentCoreApp,
-    record: Callable[[], dict[str, Any]],
-    decision: dict[str, Any] | None,
-) -> None:
-    """Record a start or a decision with the backend, then work the round. If either
-    can't happen now, nothing is recorded."""
-    running.hold("The improver's work on a round")
-    try:
-        work = record()
-    except api.Refused as refused:
-        running.release()
-        raise CantTake(refused.detail) from refused
-    except (api.Stopped, httpx.HTTPError):
-        running.release()
-        raise
-    in_background(app, f"Round {work['round_id']}", partial(work_round, work, decision))
+def start_round(app: BedrockAgentCoreApp, round_id: int) -> None:
+    """Work a round the app has created."""
+    with taking():
+        work = improver_api.get_round_work(round_id)
+    in_background(app, f"Round {round_id}", partial(work_round, work, None))
 
 
-def start_round(app: BedrockAgentCoreApp, handler_id: str) -> None:
-    """Start a round of improvement, unless one is open."""
-    start_round_work(app, partial(improver_api.create_round, handler_id), None)
-
-
-def decide_proposal(
-    app: BedrockAgentCoreApp, proposal_id: int, decision: dict[str, Any]
-) -> None:
-    """Record a handler's decision on a proposal, then let the improver carry on."""
-    record = partial(improver_api.record_proposal_decision, proposal_id, decision)
-    start_round_work(app, record, decision)
+def carry_round_on(app: BedrockAgentCoreApp, round_id: int, proposal_id: int) -> None:
+    """Carry on with a round after a handler's review of its proposal."""
+    with taking():
+        work = improver_api.get_round_work(round_id)
+        decision = improver_api.get_review(round_id, proposal_id)
+    in_background(app, f"Round {round_id}", partial(work_round, work, decision))

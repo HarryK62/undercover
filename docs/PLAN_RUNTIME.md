@@ -160,19 +160,19 @@ In a scratch folder, with no model calls and nothing sent to AWS or Supabase.
 
 **What goes.** `OneAtATime`, `stop_open_runs`, `create_round` and `record_proposal_decision` as the agent's operations, and stopping everything when the agent gets ready. `create_run` stays for a round's evaluations only. A failure stops its own run or round by id, and stopping a round stops its running evaluation. The agent refuses a run that isn't running and a round that isn't open.
 
-**The end-to-end tests.** They share one database, so two files starting work at once would now refuse each other. They run one file at a time, and the stand-in gets the app's address and the key so it can end the work it's given.
+**The end-to-end tests.** They share one database, so two files starting work at once would now refuse each other. They run one file at a time, and each test ends the work it started, through the app's address and with the key, as the agent would. (This plan first had the stand-in do that, but then a test couldn't look at work while it was going.)
 
-- [ ] Tests: a second start is refused, naming what is going, during a dispatch, an evaluation and a working round, and allowed while a round waits for a review
-- [ ] Tests: of two starts at the same moment, one goes through
-- [ ] Tests: work quiet for five minutes is stopped with its reason at the next start, a round with its evaluation, and an evaluation is never stopped without its round
-- [ ] Tests: a start the agent didn't take is stopped with the reason, and the next start goes through
-- [ ] Tests: a review the agent didn't take is cleared, its new version or recipe is gone, and the proposal can be reviewed again
-- [ ] Tests: a timeout leaves the run, the round or the review as it is
-- [ ] Tests: a failed run stops only itself, and a run the app has stopped starts no more claims
-- [ ] Tests: a resume runs beside a dispatch
-- [ ] Tests: each start uses one database connection at a time, and holds none while it waits for the agent
-- [ ] End to end: the app creates the runs, rounds and reviews, and the dashboard shows why a run or a round stopped
-- [ ] `npm run check` is green, and `SPEC.md`, `TECH_STACK.md` with its Deployment section, `PROCESS.md`, `CODE_STANDARDS.md` and `STATUS.md` describe the product as it now is
+- [x] Tests: a second start is refused, naming what is going, during a dispatch, an evaluation and a working round, and allowed while a round waits for a review
+- [x] Tests: of two starts at the same moment, one goes through
+- [x] Tests: work quiet for five minutes is stopped with its reason at the next start, a round with its evaluation, and an evaluation is never stopped without its round
+- [x] Tests: a start the agent didn't take is stopped with the reason, and the next start goes through
+- [x] Tests: a review the agent didn't take is cleared, its new version or recipe is gone, and the proposal can be reviewed again
+- [x] Tests: a timeout leaves the run, the round or the review as it is
+- [x] Tests: a failed run stops only itself, and a run the app has stopped starts no more claims
+- [x] Tests: a resume runs beside a dispatch
+- [x] Tests: each start uses one database connection at a time, and holds none while it waits for the agent
+- [x] End to end: the app creates the runs, rounds and reviews, and the dashboard shows why a run or a round stopped
+- [x] `npm run check` is green, and `SPEC.md`, `TECH_STACK.md` with its Deployment section, `PROCESS.md`, `CODE_STANDARDS.md` and `STATUS.md` describe the product as it now is
 
 ## The live checks
 

@@ -1,5 +1,6 @@
 import itertools
 import threading
+import time
 
 import httpx
 import pytest
@@ -12,8 +13,13 @@ from agent.tests.asking import ask, idle, wait_for
 from agent.tests.stubs import StubModel, calls, checker, claim_graph, decision
 from backend import agent_service
 from backend.tests import tokens
+from backend.tests.making import go_quiet, make_run
 from backend.tests.test_configuration import add_version
 from backend.tests.tokens import DANA
+
+
+def work_run(agent, run_id):
+    return ask(agent, "work_run", run_id=run_id)
 
 
 def latest(client):
@@ -39,22 +45,100 @@ def held_dispatch(monkeypatch):
     wait_for(idle)
 
 
-def test_a_second_start_is_refused(api_client, agent, held_dispatch):
-    assert ask(agent, "start_dispatch", agents=5) == (200, {"accepted": True})
-    wait_for(lambda: latest(api_client))
-    second = ask(agent, "start_dispatch", agents=5)
-    assert second == (
-        200,
-        {"refused": "A dispatch is already running. Try again when it has finished."},
-    )
+def test_a_run_is_worked_to_its_end(api_client, agent, held_dispatch):
+    run_id = make_run(agents=5)["run_id"]
+    assert work_run(agent, run_id) == (200, {"accepted": True})
+    assert latest(api_client)["status"] == "running"
     held_dispatch.set()
     wait_for(ended(api_client))
-    run = latest(api_client)
-    assert (run["run_id"], run["status"], run["agents"]) == (1, "finished", 5)
-    assert (run["model"], run["reasoning_effort"]) == ("openai/gpt-6-luna", "low")
-    assert ask(agent, "start_dispatch", agents=1)[1] == {"accepted": True}
-    wait_for(lambda: latest(api_client)["run_id"] == 2)
-    wait_for(ended(api_client))
+    assert latest(api_client)["status"] == "finished"
+
+
+def test_work_that_isnt_there_is_refused(api_client, agent, held_dispatch):
+    run_id = make_run()["run_id"]
+    api.finish_run(run_id, "stopped")
+    assert work_run(agent, run_id) == (200, {"refused": "Run 1 is stopped"})
+    assert work_run(agent, 9) == (200, {"refused": "Run 9 not found"})
+    for operation, inputs in (
+        ("work_round", {}),
+        ("carry_round_on", {"proposal_id": 1}),
+    ):
+        refused = ask(agent, operation, round_id=3, **inputs)
+        assert refused == (200, {"refused": "Round 3 not found"})
+    assert idle()
+
+
+def test_a_backend_that_is_down_is_an_error_and_not_a_refusal(agent, monkeypatch):
+    def down(_):
+        raise httpx.ConnectError("The backend is down")
+
+    monkeypatch.setattr(api, "get_run", down)
+    assert work_run(agent, 1)[0] == 500
+
+    def broken(_):
+        raise api.Refused("Error 500", 500, "Supabase is down")
+
+    monkeypatch.setattr(api, "get_run", broken)
+    assert work_run(agent, 1)[0] == 500
+    assert idle()
+
+
+def test_the_agent_speaks_of_a_run_until_it_ends(
+    api_client, agent, held_dispatch, monkeypatch
+):
+    spoken = []
+    monkeypatch.setattr(work, "SPEAK_EVERY", 0.01)
+    monkeypatch.setattr(api, "run_heard", spoken.append)
+    work_run(agent, make_run()["run_id"])
+    wait_for(lambda: len(spoken) > 2)
+    held_dispatch.set()
+    wait_for(idle)
+    assert set(spoken) == {1}
+
+
+def test_the_agent_stops_speaking_of_a_run_the_app_has_stopped(monkeypatch):
+    spoken = []
+
+    def tell():
+        spoken.append(1)
+        raise api.Stopped("Run 1 has ended")
+
+    monkeypatch.setattr(work, "SPEAK_EVERY", 0.01)
+    with work.heard(tell):
+        wait_for(lambda: spoken)
+        time.sleep(0.1)
+    assert spoken == [1]
+
+
+def test_a_run_the_app_has_stopped_starts_no_more_claims(
+    api_client, agent, monkeypatch
+):
+    """As when a laptop wakes up, and a handler has started something else."""
+
+    class Sleeping(StubModel):
+        def _generate(self, messages, *args, **kwargs):
+            go_quiet()
+            started = api_client.post(
+                "/api/dispatches", json={"agents": 1}, headers=DANA
+            )
+            assert started.status_code == 202, started.text
+            return super()._generate(messages, *args, **kwargs)
+
+    never_asked = AIMessage("I'll decide it.")
+    llm = Sleeping(messages=iter([never_asked]))
+    graph = claim_graph(llm, InMemorySaver())
+    monkeypatch.setattr(work, "graphs", lambda *_: lambda: graph)
+    monkeypatch.setattr(agent_service, "start", lambda *_, **__: None)
+    work_run(agent, make_run(agents=1)["run_id"])
+    wait_for(idle)
+    first = api.get_run(1)
+    assert first["stop_reason"] == "The agent stopped answering."
+    statuses = [c["status"] for c in api_client.get("/api/claims").json()]
+    assert statuses.count("in_progress") == 1
+    assert set(statuses) == {"in_progress", "waiting"}
+    # The new one is left alone.
+    assert latest(api_client)["run_id"] == 2
+    assert latest(api_client)["status"] == "running"
 
 
 def test_the_ping_is_busy_while_work_is_going(api_client, agent, held_dispatch):
@@ -62,33 +146,35 @@ def test_the_ping_is_busy_while_work_is_going(api_client, agent, held_dispatch):
         return agent.get("/ping").json()["status"]
 
     assert status() == "Healthy"
-    ask(agent, "start_dispatch", agents=5)
+    work_run(agent, make_run()["run_id"])
     assert status() == "HealthyBusy"
     held_dispatch.set()
     wait_for(lambda: status() == "Healthy")
     assert latest(api_client)["status"] == "finished"
 
 
-def test_a_dispatch_that_breaks_is_stopped_and_lets_go(api_client, agent, monkeypatch):
+def test_a_run_that_breaks_stops_only_itself(api_client, agent, monkeypatch):
     def broken(*_):
         raise KeyError("OPENROUTER_API_KEY")
 
     monkeypatch.setattr(work, "graphs", broken)
-    ask(agent, "start_dispatch", agents=5)
+    other = make_run("evaluation", "evaluation", True)["run_id"]
+    work_run(agent, make_run()["run_id"])
     wait_for(ended(api_client))
-    assert latest(api_client)["status"] == "stopped"
+    stopped = latest(api_client)
+    assert (stopped["status"], stopped["stop_reason"]) == (
+        "stopped",
+        "The agent failed (KeyError).",
+    )
+    assert api.get_run(other)["status"] == "running"
 
 
-def test_a_run_that_cant_be_recorded_lets_go(agent, monkeypatch, caplog):
-    def down():
-        raise httpx.ConnectError("The backend is down")
-
-    monkeypatch.setattr(api, "stop_open_runs", down)
-    assert ask(agent, "start_dispatch", agents=5)[0] == 200
-    wait_for(idle)
-    assert "A dispatch failed" in caplog.text
-    assert ask(agent, "start_dispatch", agents=5)[1] == {"accepted": True}
-    wait_for(idle)
+def test_a_run_with_claims_unreached_says_so(api_client, agent, monkeypatch):
+    monkeypatch.setattr(work, "graphs", lambda *_: None)
+    monkeypatch.setattr(work, "dispatch", lambda *_: False)
+    work_run(agent, make_run()["run_id"])
+    wait_for(ended(api_client))
+    assert latest(api_client)["stop_reason"] == work.UNREACHED
 
 
 def test_a_thread_that_cant_start_leaves_nothing_registered(monkeypatch):
@@ -116,7 +202,7 @@ def test_a_sign_off_is_paid_during_a_dispatch(
         "resume_claim",
         lambda claim_id: ask(agent, "resume_claim", claim_id=claim_id),
     )
-    ask(agent, "start_dispatch", agents=3)
+    work_run(agent, make_run()["run_id"])
     wait_for(lambda: latest(api_client))
     signed = api_client.post("/api/claims/CLM-1003/sign-off", headers=DANA).json()
     thread = harness.thread("CLM-1003", signed["thread_id"], None)
@@ -157,10 +243,10 @@ def test_a_run_uses_the_version_it_recorded(api_client, agent, monkeypatch):
     monkeypatch.setattr(work, "model", model)
     monkeypatch.setattr(harness, "CLAIM_MODEL_CALLS", 1)
     work.shared_savers.cache_clear()
-    body = {"agents": 1, "claim_set": "evaluation", "tiny": True}
-    first = api.create_run("evaluation", "evaluation", True, 1)
+    evaluation = ("evaluation", "evaluation", True, 1)
+    first = make_run(*evaluation)
     add_version(instructions="The second version.")
-    ask(agent, "start_evaluation", **body)
+    work_run(agent, make_run(*evaluation)["run_id"])
     wait_for(
         lambda: api_client.get("/api/evaluations").json()[0]["finished_at"] and idle()
     )

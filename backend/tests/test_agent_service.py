@@ -10,6 +10,7 @@ from botocore import exceptions as aws
 from botocore.response import StreamingBody
 
 from backend import agent_service
+from backend.tests.test_runs import finish
 from backend.tests.tokens import DANA
 
 ARN = "arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/agent-x"
@@ -68,7 +69,9 @@ def test_a_dispatch_is_started_with_n(client, service):
     sent, _ = service
     reply = start(client)
     assert (reply.status_code, reply.json()) == (202, {"agents": 5})
-    assert sent == [{"operation": "start_dispatch", "agents": 5}]
+    assert sent == [{"operation": "work_run", "run_id": 1}]
+    run = client.get("/api/runs/1").json()
+    assert (run["kind"], run["agents"]) == ("dispatch", 5)
 
 
 @pytest.mark.parametrize("agents", [0, 26])
@@ -98,7 +101,8 @@ def test_work_the_agent_didnt_take(client, service, reply):
     service[1].append(reply)
     said = start(client)
     assert (said.status_code, said.json()["detail"]) == (503, NOT_TAKEN)
-    assert client.get("/api/dispatches/latest", headers=DANA).json() is None
+    run = client.get("/api/dispatches/latest", headers=DANA).json()
+    assert (run["status"], run["stop_reason"]) == ("stopped", NOT_TAKEN)
 
 
 @pytest.mark.parametrize(
@@ -117,11 +121,12 @@ def test_an_answer_that_never_came(client, service, reply):
 
 
 def test_the_agents_runtime_is_asked_in_a_new_session(client, service, runtime):
-    for _ in range(2):
+    for run_id in (1, 2):
         assert start(client).status_code == 202
+        finish(client, run_id)
     assert service[0] == []
     first, second = runtime.asked
-    assert json.loads(first["payload"]) == {"operation": "start_dispatch", "agents": 5}
+    assert json.loads(first["payload"]) == {"operation": "work_run", "run_id": 1}
     assert set(first) == {"agentRuntimeArn", "runtimeSessionId", "payload"}
     assert first["agentRuntimeArn"] == ARN
     assert len(first["runtimeSessionId"]) >= 33

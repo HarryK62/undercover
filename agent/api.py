@@ -87,8 +87,8 @@ class Refused(Exception):
 
 
 class Stopped(Exception):
-    """The improver's round has ended or spent its limit, so its work stops here. The
-    claim in hand isn't at fault, and isn't tried again."""
+    """The run or the improver's round has ended, or the round has spent its limit, so
+    its work stops here. The claim in hand isn't at fault, and isn't tried again."""
 
 
 def backend() -> httpx.Client:
@@ -143,12 +143,15 @@ def get_configuration(version: int) -> dict[str, Any]:
     return call("GET", f"/configuration/versions/{version}")
 
 
-def start_claim(claim_id: str) -> dict[str, Any]:
-    return call("POST", f"/claims/{claim_id}/start")
+def start_claim(claim_id: str, run_id: int | None = None) -> dict[str, Any]:
+    return call("POST", f"/claims/{claim_id}/start", {"run_id": run_id})
 
 
-def take_claim(claim_id: str, *, resuming: bool) -> dict[str, Any]:
-    return call("POST", f"/claims/{claim_id}/take", {"resuming": resuming})
+def take_claim(
+    claim_id: str, run_id: int | None = None, *, resuming: bool
+) -> dict[str, Any]:
+    path = f"/claims/{claim_id}/take"
+    return call("POST", path, {"run_id": run_id, "resuming": resuming})
 
 
 def claim_heard(claim_id: str) -> None:
@@ -207,30 +210,26 @@ def pay_claim(claim_id: str, amount: float) -> dict[str, Any]:
     return call("POST", f"/claims/{claim_id}/payment", {"amount": amount})
 
 
-def create_run(
-    kind: Literal["dispatch", "evaluation"],
-    claim_set: str | None,
-    tiny: bool,
-    agents: int,
-    round_id: int | None = None,
-) -> dict[str, Any]:
-    body = {
-        "kind": kind,
-        "claim_set": claim_set,
-        "tiny": tiny,
-        "agents": agents,
-        "round_id": round_id,
-    }
+def create_run(round_id: int, claim_set: str, agents: int) -> dict[str, Any]:
+    """Create one of a round's evaluations. The app creates every other run."""
+    body = {"claim_set": claim_set, "agents": agents, "round_id": round_id}
     return call("POST", "/runs", body)
+
+
+def get_run(run_id: int) -> dict[str, Any]:
+    return call("GET", f"/runs/{run_id}")
+
+
+def run_heard(run_id: int) -> None:
+    call("POST", f"/runs/{run_id}/heard")
 
 
 def list_run_claims(run_id: int) -> list[str]:
     return call("GET", f"/runs/{run_id}/claims")
 
 
-def finish_run(run_id: int, status: Literal["finished", "stopped"]) -> None:
-    call("POST", f"/runs/{run_id}/finish", {"status": status})
-
-
-def stop_open_runs() -> None:
-    call("POST", "/runs/stop")
+def finish_run(
+    run_id: int, status: Literal["finished", "stopped"], reason: str | None = None
+) -> None:
+    body = {"status": status, "reason": reason}
+    call("POST", f"/runs/{run_id}/finish", body)

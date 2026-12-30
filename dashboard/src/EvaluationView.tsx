@@ -166,6 +166,7 @@ export function EvaluationView({ runId }: Readonly<{ runId: string }>) {
         {evaluation.version}, {modelName(evaluation)}. Started{" "}
         {when(evaluation.started_at)}.
       </PageHeader>
+      {evaluation.stop_reason && <p>{evaluation.stop_reason}</p>}
       {scores && <Measures scores={scores} evaluation={evaluation} />}
       <div className="panel">
         <h2>

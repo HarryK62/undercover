@@ -26,7 +26,7 @@ def send_back(client, note=NOTE, headers=DANA, claim_id="CLM-1001"):
 
 
 def take(client, *, resuming):
-    return client.post(f"{CLAIM}/take", json={"resuming": resuming})
+    return client.post(f"{CLAIM}/take", json={"run_id": None, "resuming": resuming})
 
 
 def to_work(client):
@@ -166,8 +166,8 @@ def test_one_caller_gets_a_claim_sent_back(client, monkeypatch):
     replies = at_once(
         client,
         monkeypatch,
-        (f"{CLAIM}/take", {"json": {"resuming": True}}),
-        (f"{CLAIM}/take", {"json": {"resuming": False}}),
+        (f"{CLAIM}/take", {"json": {"run_id": None, "resuming": True}}),
+        (f"{CLAIM}/take", {"json": {"run_id": None, "resuming": False}}),
     )
     assert sorted(reply.status_code for reply in replies) == [200, 409]
     assert client.get(CLAIM).json()["status"] == "in_progress"
@@ -205,7 +205,7 @@ def test_only_a_claim_to_be_worked_is_taken(client):
 
 
 def test_two_starts_at_the_same_moment_start_one_attempt(client, monkeypatch):
-    request = (f"{CLAIM}/start", {})
+    request = (f"{CLAIM}/start", {"json": {"run_id": None}})
     replies = at_once(client, monkeypatch, request, request)
     assert sorted(reply.status_code for reply in replies) == [200, 409]
     assert client.get(CLAIM).json()["attempts"] == 1

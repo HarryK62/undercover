@@ -4,6 +4,7 @@ started with. Once it is closed, everything it still tries to do is refused."""
 
 import json
 from collections.abc import Collection
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import uuid4
 
@@ -11,6 +12,7 @@ from sqlalchemy import (
     ColumnElement,
     Connection,
     RowMapping,
+    delete,
     func,
     insert,
     select,
@@ -29,6 +31,7 @@ from backend.models import (
     Proposal,
     ProposalDecisionIn,
     RecipeIn,
+    Review,
     Round,
     RoundDetail,
     RoundWork,
@@ -145,8 +148,8 @@ def close(
     note: str | None,
     among: Collection[Stage] = WORKING,
 ) -> None:
-    """End a round. A version it hadn't judged yet never becomes the current one, and a
-    verdict already given stands."""
+    """End a round, and any evaluation still running in it. A version it hadn't judged
+    yet never becomes the current one, and a verdict already given stands."""
     values: dict[str, Any] = {"note": note, "finished_at": db.precise_now()}
     unjudged = row["version"] is not None and row["verdict"] is None
     if unjudged:
@@ -155,6 +158,7 @@ def close(
         values |= {"verdict": state, "why": why}
         set_state(database, row["version"], state)
     move(database, row["round_id"], stage, among, **values)
+    runs.end(database, db.runs.c.round_id == row["round_id"], "stopped", note)
 
 
 def set_state(database: Connection, version: int, state: str) -> None:
@@ -162,20 +166,46 @@ def set_state(database: Connection, version: int, state: str) -> None:
     database.execute(update(c).where(c.c.version == version).values(state=state))
 
 
-def stop_working(database: Connection) -> int:
-    """Close the rounds a stopped process was working on. One waiting for a handler
-    carries on, as its progress is saved."""
+def working(database: Connection, *which: Any) -> list[RowMapping]:
+    """The rounds the improver is working on, held until we are done with them."""
     r = db.rounds
-    left = database.execute(select(r).where(r.c.stage.in_(WORKING))).mappings().all()
-    for row in left:
-        close(database, row, "stopped", "The agent's service restarted.")
-    return len(left)
+    query = select(r).where(r.c.stage.in_(WORKING), *which).with_for_update()
+    return list(database.execute(query).mappings())
+
+
+def stop_quiet(database: Connection, reason: str) -> None:
+    """Close the rounds the agent has stopped speaking of. One waiting for a handler
+    carries on, as its progress is saved."""
+    for row in working(database, db.rounds.c.heard_at < db.quiet_since()):
+        close(database, row, "stopped", reason)
+
+
+def heard(database: Connection, round_id: int) -> None:
+    """Note that the improver is still working on a round, or tell it that it isn't."""
+    r = db.rounds.c
+    noted = database.execute(
+        update(db.rounds)
+        .where(r.round_id == round_id, r.stage.in_(WORKING))
+        .values(heard_at=db.precise_now())
+    ).rowcount
+    if not noted:
+        raise gone(f"Round {round_id} isn't being worked")
+
+
+def to_work(database: Connection, known: Records, round_id: int) -> RoundWork:
+    """A round for the agent to work, with the evaluations it needs first."""
+    row = open_round(database, round_id)
+    if row["stage"] in WAITING:
+        raise conflict(f"Round {round_id} is waiting for a handler")
+    first = row["stage"] == "first_evaluations"
+    sets = missing(scores_by_set(database, row["base_version"])) if first else []
+    return work_of(database, known, round_id, sets)
 
 
 def work_of(
     database: Connection, known: Records, round_id: int, sets: list[ClaimSet]
 ) -> RoundWork:
-    """What the agent's service needs to carry on with a round."""
+    """What the agent needs to work a round."""
     row, _ = find(database, round_id)
     texts = db.recipes
     latest = database.execute(select(func.max(texts.c.version))).scalar_one()
@@ -197,11 +227,8 @@ def work_of(
     )
 
 
-def create(database: Connection, known: Records, handler_id: str) -> RoundWork:
-    """Open a round, with the evaluations the current version still needs."""
-    # The service has nothing else in hand, so a round still working is a dead one.
-    runs.end(database, "stopped")
-    stop_working(database)
+def create(database: Connection, handler_id: str) -> int:
+    """Open a round, unless one waits for a handler, and return its id."""
     r = db.rounds
     waiting = database.execute(
         select(r.c.round_id).where(r.c.stage.in_(WAITING))
@@ -211,7 +238,8 @@ def create(database: Connection, known: Records, handler_id: str) -> RoundWork:
     current = configuration.current(database).version
     sets = missing(scores_by_set(database, current))
     recipe = select(func.max(db.recipes.c.version)).scalar_subquery()
-    round_id = database.execute(
+    now = db.precise_now()
+    return database.execute(
         insert(r)
         .values(
             token=uuid4().hex[:6],
@@ -221,11 +249,17 @@ def create(database: Connection, known: Records, handler_id: str) -> RoundWork:
             base_version=current,
             planned=len(sets),
             started_by=handler_id,
-            started_at=db.precise_now(),
+            started_at=now,
+            heard_at=now,
         )
         .returning(r.c.round_id)
     ).scalar_one()
-    return work_of(database, known, round_id, sets)
+
+
+def cancel(database: Connection, round_id: int, reason: str) -> None:
+    """Stop a new round the agent didn't take, unless a handler already has."""
+    for row in working(database, db.rounds.c.round_id == round_id):
+        close(database, row, "stopped", reason)
 
 
 def start_improving(database: Connection, known: Records, round_id: int) -> RoundWork:
@@ -342,9 +376,21 @@ def check_model(known: Records, model: str, effort: str) -> None:
         raise conflict(f"{model} at {effort} isn't one of the models allowed")
 
 
+@dataclass(frozen=True)
+class Reviewed:
+    """A proposal a handler has just reviewed, with the version or the recipe that an
+    approval saved."""
+
+    proposal_id: int
+    round_id: int
+    waited: Stage
+    version: int | None = None
+    recipe: int | None = None
+
+
 def decide(
     database: Connection, known: Records, proposal_id: int, body: ProposalDecisionIn
-) -> RoundWork:
+) -> Reviewed:
     """Record a handler's decision on the proposal a round is waiting on. An approval
     saves the new version or recipe."""
     p = db.proposals
@@ -359,7 +405,8 @@ def decide(
     current, _ = find(database, round_id)
     if row["decision"] or current["stage"] not in WAITING:
         raise conflict("This proposal isn't waiting for a decision any more")
-    values: dict[str, Any] = {}
+    reviewed = Reviewed(proposal_id, round_id, current["stage"])
+    values: dict[str, Any] = {"heard_at": db.precise_now()}
     if body.decision == "approved":
         saved = {
             "reason": row["reason"],
@@ -368,11 +415,15 @@ def decide(
             "round_id": round_id,
         }
         if row["kind"] == "recipe":
-            database.execute(insert(db.recipes).values(recipe=row["text"], **saved))
+            t = db.recipes
+            recipe = database.execute(
+                insert(t).values(recipe=row["text"], **saved).returning(t.c.version)
+            ).scalar_one()
+            reviewed = replace(reviewed, recipe=recipe)
         else:
             check_model(known, row["model"], row["reasoning_effort"])
             c = db.configurations
-            values["version"] = database.execute(
+            version = database.execute(
                 insert(c)
                 .values(
                     instructions=row["text"],
@@ -384,6 +435,8 @@ def decide(
                 )
                 .returning(c.c.version)
             ).scalar_one()
+            values["version"] = version
+            reviewed = replace(reviewed, version=version)
     move(database, round_id, "improving", WAITING, **values)
     database.execute(
         update(p)
@@ -395,7 +448,51 @@ def decide(
             decided_at=db.now(),
         )
     )
-    return work_of(database, known, round_id, [])
+    return reviewed
+
+
+def clear_review(database: Connection, reviewed: Reviewed) -> None:
+    """Undo a review the agent wasn't given, with the version or the recipe it saved,
+    which nothing has used yet. If a handler has stopped the round since, it stands."""
+    r, p = db.rounds.c, db.proposals.c
+    # A recipe is reviewed after a version, which the round keeps.
+    version = {"version": None} if reviewed.version is not None else {}
+    waiting = database.execute(
+        update(db.rounds)
+        .where(r.round_id == reviewed.round_id, r.stage == "improving")
+        .values(stage=reviewed.waited, **version)
+    ).rowcount
+    if not waiting:
+        return
+    undecided = dict.fromkeys(
+        ("decision", "decision_reason", "decided_by", "decided_at")
+    )
+    database.execute(
+        update(db.proposals)
+        .where(p.proposal_id == reviewed.proposal_id)
+        .values(undecided)
+    )
+    for table, saved in (
+        (db.configurations, reviewed.version),
+        (db.recipes, reviewed.recipe),
+    ):
+        if saved is not None:
+            database.execute(delete(table).where(table.c.version == saved))
+
+
+def review(database: Connection, round_id: int, proposal_id: int) -> Review:
+    """What a handler decided on a round's proposal, for the improver."""
+    p = db.proposals.c
+    row = database.execute(
+        select(p.decision, p.decision_reason).where(
+            p.proposal_id == proposal_id, p.round_id == round_id
+        )
+    ).first()
+    if row is None:
+        raise not_found(f"Round {round_id}'s proposal {proposal_id}")
+    if row.decision is None:
+        raise conflict(f"Proposal {proposal_id} is waiting for a handler")
+    return Review(decision=row.decision, reason=row.decision_reason)
 
 
 def record_call(database: Connection, round_id: int, usage: dict[str, Any]) -> float:

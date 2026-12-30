@@ -246,7 +246,12 @@ class SendBackIn(BaseModel):
     ]
 
 
-class TakeIn(BaseModel):
+class StartIn(BaseModel):
+    # The run it is worked in, if any.
+    run_id: int | None
+
+
+class TakeIn(StartIn):
     # Whether a handler's answer has just resumed the claim, outside any dispatch.
     resuming: bool
 
@@ -307,6 +312,13 @@ class RunIn(DispatchIn):
     round_id: int | None
 
 
+class RoundRunIn(DispatchIn):
+    """One of a round's evaluations, which the agent creates as it goes."""
+
+    claim_set: ClaimSet
+    round_id: int
+
+
 class Run(RunIn):
     """A run, with the version of the claim agent it used, which we choose."""
 
@@ -315,16 +327,16 @@ class Run(RunIn):
     model: str
     reasoning_effort: str
     status: RunStatus
+    # Why it stopped, if it did.
+    stop_reason: str | None
     started_at: str
     finished_at: str | None
 
 
 class FinishIn(BaseModel):
     status: Literal["finished", "stopped"]
-
-
-class Stopped(BaseModel):
-    stopped: int
+    # Why, if it stopped.
+    reason: str | None
 
 
 class DispatchClaim(BaseModel):
@@ -630,12 +642,8 @@ class RejectIn(BaseModel):
     reason: Text
 
 
-class RoundIn(BaseModel):
-    handler_id: str
-
-
 class RoundWork(BaseModel):
-    """What the agent's service needs to carry on with a round."""
+    """What the agent needs to work a round."""
 
     round_id: int
     thread_id: str
@@ -680,6 +688,13 @@ class RecipeIn(BaseModel):
 
 class ProposalId(BaseModel):
     proposal_id: int
+
+
+class Review(BaseModel):
+    """What the improver is told of a handler's review of its proposal."""
+
+    decision: Literal["approved", "rejected"]
+    reason: str | None
 
 
 class ProposalDecisionIn(BaseModel):

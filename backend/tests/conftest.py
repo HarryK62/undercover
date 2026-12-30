@@ -48,7 +48,7 @@ def judge(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def told(monkeypatch):
-    """The claims the backend told the agent's service about. The tests never
+    """The claims the backend told the agent about. The tests never
     reach a real agent."""
     claims = []
     monkeypatch.setattr(agent_service, "resume_claim", claims.append)
@@ -63,9 +63,10 @@ def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
         yield test_client
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def service(monkeypatch):
-    """The agent, as a reply the test chooses, and the payloads it was sent."""
+    """The agent, as a reply the test chooses, and the payloads it was sent. It takes
+    all work unless a test says otherwise, and does none of it."""
     sent = []
     replies = [httpx.Response(200, json={"accepted": True})]
 

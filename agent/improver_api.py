@@ -7,8 +7,16 @@ from typing import Any, Literal
 from agent.api import call
 
 
-def create_round(handler_id: str) -> dict[str, Any]:
-    return call("POST", "/runs/rounds", {"handler_id": handler_id})
+def get_round_work(round_id: int) -> dict[str, Any]:
+    return call("GET", f"/runs/rounds/{round_id}")
+
+
+def get_review(round_id: int, proposal_id: int) -> dict[str, Any]:
+    return call("GET", f"/runs/rounds/{round_id}/proposals/{proposal_id}")
+
+
+def round_heard(round_id: int) -> None:
+    call("POST", f"/runs/rounds/{round_id}/heard")
 
 
 def start_improving(round_id: int) -> dict[str, Any]:
@@ -32,12 +40,6 @@ def record_improver_call(round_id: int, usage: dict[str, Any]) -> float:
 def record_proposal(round_id: int, proposal: dict[str, Any]) -> int:
     path = f"/runs/rounds/{round_id}/proposals"
     return call("POST", path, proposal)["proposal_id"]
-
-
-def record_proposal_decision(
-    proposal_id: int, decision: dict[str, Any]
-) -> dict[str, Any]:
-    return call("POST", f"/runs/proposals/{proposal_id}/decision", decision)
 
 
 def check_evaluations(round_id: int) -> dict[str, Any]:

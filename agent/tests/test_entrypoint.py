@@ -8,28 +8,24 @@ import sys
 import pytest
 
 from agent import api, harness, identity, work
-from agent.tests.asking import BEARER, ask, idle, wait_for
+from agent.tests.asking import BEARER, ask, idle
+from backend.tests.making import make_run
 from backend.tests.tokens import API_KEY
 
 INPUTS = {
-    "start_dispatch": {"agents": 5},
-    "start_evaluation": {"agents": 5, "claim_set": "held_out", "tiny": True},
-    "start_round": {"handler_id": "HND-01"},
-    "decide_proposal": {
-        "proposal_id": 4,
-        "decision": "rejected",
-        "reason": "Too short.",
-        "handler_id": "HND-01",
-    },
+    "work_run": {"run_id": 5},
+    "work_round": {"round_id": 2},
+    "carry_round_on": {"round_id": 2, "proposal_id": 4},
     "resume_claim": {"claim_id": "CLM-1003"},
 }
+WORK = ("start_run", "start_round", "carry_round_on", "resume_claim")
 
 
 @pytest.fixture
 def taken(monkeypatch):
     """What the agent was asked to do, with stand-ins for the work itself."""
     asked = []
-    for name in ("start_run", "start_round", "decide_proposal", "resume_claim"):
+    for name in WORK:
         monkeypatch.setattr(
             work, name, lambda _, *inputs, name=name: asked.append((name, *inputs))
         )
@@ -42,7 +38,6 @@ def getting_ready(agent_ready, monkeypatch):
     agent_ready.clear()
     done = []
     monkeypatch.setattr(work, "new_saver", lambda: done.append("pool"))
-    monkeypatch.setattr(api, "stop_open_runs", lambda: done.append("stop"))
     return done
 
 
@@ -98,23 +93,8 @@ assert work.shared_savers.cache_info().currsize == 0
 @pytest.mark.parametrize(("operation", "inputs"), INPUTS.items())
 def test_each_operation_is_taken(agent, taken, operation, inputs):
     assert ask(agent, operation, **inputs) == (200, {"accepted": True})
-    assert taken == [
-        {
-            "start_dispatch": ("start_run", None, False, 5),
-            "start_evaluation": ("start_run", "held_out", True, 5),
-            "start_round": ("start_round", "HND-01"),
-            "decide_proposal": (
-                "decide_proposal",
-                4,
-                {
-                    "handler_id": "HND-01",
-                    "decision": "rejected",
-                    "reason": "Too short.",
-                },
-            ),
-            "resume_claim": ("resume_claim", "CLM-1003"),
-        }[operation]
-    ]
+    name = {"work_run": "start_run", "work_round": "start_round"}
+    assert taken == [(name.get(operation, operation), *inputs.values())]
 
 
 @pytest.mark.parametrize("operation", INPUTS)
@@ -123,7 +103,7 @@ def test_each_operation_is_refused(agent, monkeypatch, operation, refused):
     def refuse(*_):
         raise refused("Not now.")
 
-    for name in ("start_run", "start_round", "decide_proposal", "resume_claim"):
+    for name in WORK:
         monkeypatch.setattr(work, name, refuse)
     answer = ask(agent, operation, **INPUTS[operation])
     assert answer == (200, {"refused": "Not now."})
@@ -133,16 +113,16 @@ def test_each_operation_is_refused(agent, monkeypatch, operation, refused):
 @pytest.mark.parametrize(
     ("payload", "said"),
     [
-        ({}, "There is no operation None. The operations are health, start_dispatch"),
+        ({}, "There is no operation None. The operations are health, work_run"),
         ({"operation": "sign_off"}, "There is no operation 'sign_off'"),
         ({"operation": ["health"]}, "There is no operation ['health']"),
-        ({"operation": "start_dispatch"}, "start_dispatch: agents: Field required"),
-        ({"operation": "start_dispatch", "agents": 26}, "less than or equal to 25"),
-        ({"operation": "start_dispatch", "agents": "5"}, "valid integer"),
+        ({"operation": "work_run"}, "work_run: run_id: Field required"),
+        ({"operation": "work_run", "run_id": True}, "valid integer"),
+        ({"operation": "work_run", "run_id": "5"}, "valid integer"),
         ({"operation": "resume_claim", "claim_id": 3}, "claim_id: Input should be"),
         ({"operation": "health", "deep": True}, "deep: Extra inputs"),
-        (["start_dispatch"], "The payload isn't an object"),
-        ("start_dispatch", "The payload isn't an object"),
+        (["work_run"], "The payload isn't an object"),
+        ("work_run", "The payload isn't an object"),
         (3, "The payload isn't an object"),
     ],
 )
@@ -158,7 +138,7 @@ def test_a_payload_that_is_wrong_gets_a_400(agent, taken, payload, said):
     [{}, {"Authorization": "Bearer wrong"}, {"Authorization": API_KEY}],
 )
 def test_off_runtime_a_request_needs_the_key(agent, taken, getting_ready, headers):
-    refused = ask(agent, "start_dispatch", headers, agents=5)
+    refused = ask(agent, "work_run", headers, run_id=5)
     assert refused == (401, {"error": "This needs the agent's key"})
     assert (taken, getting_ready) == ([], [])
     assert ask(agent, "health", headers) == (200, {"healthy": True})
@@ -167,12 +147,12 @@ def test_off_runtime_a_request_needs_the_key(agent, taken, getting_ready, header
 def test_with_no_key_set_nothing_gets_in(agent, taken, monkeypatch):
     monkeypatch.delenv(api.KEY)
     for headers in ({}, {"Authorization": "Bearer "}, BEARER):
-        assert ask(agent, "start_dispatch", headers, agents=5)[0] == 401
+        assert ask(agent, "work_run", headers, run_id=5)[0] == 401
     assert taken == []
 
 
 def test_on_runtime_no_key_is_asked_for(agent, taken, on_runtime):
-    assert ask(agent, "start_dispatch", {}, agents=5) == (200, {"accepted": True})
+    assert ask(agent, "work_run", {}, run_id=5) == (200, {"accepted": True})
     assert len(taken) == 1
 
 
@@ -180,8 +160,8 @@ def test_the_agent_gets_ready_once_on_its_first_request(agent, taken, getting_re
     assert agent.get("/ping").json()["status"] == "Healthy"
     assert getting_ready == []
     assert ask(agent, "health", {}) == (200, {"healthy": True})
-    ask(agent, "start_dispatch", agents=5)
-    assert getting_ready == ["pool", "stop"]
+    ask(agent, "work_run", run_id=5)
+    assert getting_ready == ["pool"]
 
 
 def test_the_first_request_on_runtime_fetches_each_credential_once(
@@ -190,7 +170,7 @@ def test_the_first_request_on_runtime_fetches_each_credential_once(
     fetched, _ = on_runtime
     monkeypatch.setattr(random, "seed", lambda: getting_ready.append("seed"))
     for _ in range(2):
-        assert ask(agent, "start_dispatch", {}, agents=5)[0] == 200
+        assert ask(agent, "work_run", {}, run_id=5)[0] == 200
     assert sorted(fetched) == [
         "undercover-OPENROUTER_API_KEY",
         "undercover-UNDERCOVER_API_KEY",
@@ -198,13 +178,13 @@ def test_the_first_request_on_runtime_fetches_each_credential_once(
     assert os.environ["OPENROUTER_API_KEY"] == (
         "the value of undercover-OPENROUTER_API_KEY"
     )
-    assert getting_ready == ["seed", "pool", "stop"]
+    assert getting_ready == ["seed", "pool"]
 
 
 def test_a_failure_to_get_ready_is_tried_again(agent, taken, getting_ready, on_runtime):
     fetched, failures = on_runtime
     failures.append(ValueError("Identity is down"))
-    failed = ask(agent, "start_dispatch", {}, agents=5)
+    failed = ask(agent, "work_run", {}, run_id=5)
     assert failed == (500, {"error": "Identity is down"})
     assert (taken, getting_ready) == ([], [])
     assert os.environ["OPENROUTER_API_KEY"] == ""
@@ -243,12 +223,12 @@ def test_the_pool_prepares_no_statements():
     assert pool.kwargs["prepare_threshold"] is None
 
 
-def test_runs_left_running_are_stopped_as_the_agent_gets_ready(
+def test_getting_ready_leaves_work_going_elsewhere_alone(
     api_client, agent, agent_ready, monkeypatch
 ):
-    api.create_run("dispatch", None, False, 3)
+    """On Runtime another session may be working it."""
+    make_run()
     agent_ready.clear()
     monkeypatch.setattr(work, "new_saver", lambda: None)
     assert ask(agent, "health")[0] == 200
-    assert api_client.get("/api/dispatches/latest").json()["status"] == "stopped"
-    wait_for(idle)
+    assert api_client.get("/api/dispatches/latest").json()["status"] == "running"

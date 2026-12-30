@@ -60,7 +60,7 @@ def judge(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def told(monkeypatch):
-    """The claims the backend told the agent's service about. The tests never
+    """The claims the backend told the agent about. The tests never
     reach a real agent."""
     claims = []
     monkeypatch.setattr(agent_service, "resume_claim", claims.append)

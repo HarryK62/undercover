@@ -19,10 +19,7 @@ import { useResource } from "./useResource";
 
 export const SCOREBOARD_POLL_MS = 3000;
 
-function StartEvaluation({
-  running,
-  onStarted,
-}: Readonly<{ running: boolean; onStarted: () => void }>) {
+function StartEvaluation({ onStarted }: Readonly<{ onStarted: () => void }>) {
   const [claimSet, setClaimSet] = useState<ClaimSet>("evaluation");
   const [tiny, setTiny] = useState(false);
   return (
@@ -55,7 +52,6 @@ function StartEvaluation({
         path="/api/evaluations"
         body={{ claim_set: claimSet, tiny }}
         label="Start an evaluation"
-        running={running}
         onStarted={onStarted}
       />
     </div>
@@ -80,6 +76,9 @@ function Row({ evaluation }: Readonly<{ evaluation: EvaluationSummary }>) {
       </td>
       <td>
         <RunBadge status={evaluation.status} />
+        {evaluation.stop_reason && (
+          <div className="muted small">{evaluation.stop_reason}</div>
+        )}
       </td>
       <td className="amount">{scores && percent(scores.decision_accuracy)}</td>
       <td className="amount">{scores && percent(scores.accuracy)}</td>
@@ -119,11 +118,7 @@ export function Scoreboard() {
         of the claims, so the queue stays as it is.
       </PageHeader>
       <div className="panel">
-        <StartEvaluation
-          key={evaluations[0]?.run_id}
-          running={evaluations.some((e) => e.status === "running")}
-          onStarted={refresh}
-        />
+        <StartEvaluation key={evaluations[0]?.run_id} onStarted={refresh} />
       </div>
       <div className="panel">
         {evaluations.length === 0 ? (

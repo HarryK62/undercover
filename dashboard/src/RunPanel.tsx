@@ -86,6 +86,7 @@ function DispatchDetails({ dispatch }: Readonly<{ dispatch: Dispatch }>) {
         )}
         .
       </p>
+      {dispatch.stop_reason && <p>{dispatch.stop_reason}</p>}
       {dispatch.summary && <Summary summary={dispatch.summary} />}
       {claims.length === 0 ? (
         <p className="muted">There were no claims to work.</p>
@@ -123,7 +124,7 @@ export function RunPanel({ pollMs }: Readonly<{ pollMs: number }>) {
           path="/api/dispatches"
           body={{}}
           label="Start a dispatch"
-          running={running || !loaded}
+          ready={loaded}
           onStarted={refresh}
         />
       </div>

@@ -25,8 +25,18 @@ def post(client, path, body=None):
     return client.post(f"/api/runs{path}", json=body)
 
 
+def work_of(client, round_id=1):
+    return client.get(f"/api/runs/rounds/{round_id}")
+
+
 def create(client):
-    return post(client, "/rounds", {"handler_id": "HND-01"})
+    """Start a round as a handler does, and return what the agent then gets."""
+    started = client.post("/api/rounds", headers=DANA)
+    if started.is_error:
+        return started
+    return work_of(
+        client, client.get("/api/rounds", headers=DANA).json()[0]["round_id"]
+    )
 
 
 def shown(client, round_id=1):
@@ -37,9 +47,14 @@ def view(client, round_id=1):
     return client.get(f"/api/runs/rounds/{round_id}/view").json()
 
 
-def decide(client, proposal_id, decision="approved", reason=None):
-    body = {"decision": decision, "reason": reason, "handler_id": "HND-01"}
-    return post(client, f"/proposals/{proposal_id}/decision", body)
+def decide(client, proposal_id, decision="approved", reason=None, round_id=1):
+    """Review a proposal as a handler does, and return what the agent then gets."""
+    path = f"/api/proposals/{proposal_id}"
+    if decision == "approved":
+        reply = client.post(f"{path}/approve", headers=DANA)
+    else:
+        reply = client.post(f"{path}/reject", json={"reason": reason}, headers=DANA)
+    return reply if reply.is_error else work_of(client, round_id)
 
 
 def first_evaluations(client, **worked):
@@ -52,7 +67,7 @@ def first_evaluations(client, **worked):
 
 def approved_change(client, round_id=1, **changes):
     made = post(client, f"/rounds/{round_id}/proposals", CHANGE | changes)
-    return decide(client, made.json()["proposal_id"]).json()
+    return decide(client, made.json()["proposal_id"], round_id=round_id).json()
 
 
 def tried(client, round_id=1, **worked):
@@ -413,11 +428,18 @@ def test_nothing_is_recorded_for_a_stopped_round(client):
         post(client, "/rounds/1/settle"),
         post(client, "/rounds/1/improving"),
         client.get("/api/runs/rounds/1/view"),
+        work_of(client),
+        post(client, "/rounds/1/heard"),
         close(client),
     ]
     assert [reply.status_code for reply in replies] == [410] * len(replies)
     assert shown(client)["cost"] == spent
-    assert finish(client, run_id, "stopped").status_code == 200
+    # Its evaluation was stopped with it, and says why.
+    run = client.get(f"/api/runs/{run_id}").json()
+    assert (run["status"], run["stop_reason"]) == (
+        "stopped",
+        "Stopped by Dana Whitfield.",
+    )
 
 
 def test_one_round_at_a_time(client):
@@ -428,25 +450,20 @@ def test_one_round_at_a_time(client):
     assert "Round 1 is waiting for a handler" in second.json()["detail"]
 
 
-def test_a_round_left_working_by_a_dead_service_is_stopped(client):
-    create(client)
-    post(client, "/stop")
-    assert shown(client)["stage"] == "stopped"
-    assert "restarted" in shown(client)["note"]
-    create(client)
-    assert create(client).json()["round_id"] == 3
-    assert shown(client, 2)["stage"] == "stopped"
-
-
-def test_a_restart_leaves_a_waiting_round_and_a_verdict(client):
-    first_evaluations(client, wrong=5)
+def test_the_agent_isnt_given_a_round_that_waits(client):
+    first_evaluations(client)
     post(client, "/rounds/1/proposals", CHANGE)
-    post(client, "/stop")
-    assert shown(client)["stage"] == "change_waiting"
-    decide(client, 1)
-    tried(client)
-    post(client, "/stop")
-    assert (shown(client)["stage"], shown(client)["verdict"]) == ("stopped", "kept")
+    path = "/api/runs/rounds/1/proposals"
+    for refused in (work_of(client), client.get(f"{path}/1")):
+        assert refused.status_code == 409
+        assert "waiting for a handler" in refused.json()["detail"]
+    decide(client, 1, "rejected", "Too vague.")
+    assert client.get(f"{path}/1").json() == {
+        "decision": "rejected",
+        "reason": "Too vague.",
+    }
+    assert client.get(f"{path}/2").status_code == 404
+    assert client.get("/api/runs/rounds/2/proposals/1").status_code == 404
 
 
 def test_a_round_keeps_its_settings(client):
@@ -518,18 +535,16 @@ def test_no_such_round(client):
 
 def test_handlers_actions_go_to_the_agent(client, service):
     sent, _ = service
-    assert client.post("/api/rounds", headers=DANA).status_code == 202
-    assert client.post("/api/proposals/4/approve", headers=DANA).status_code == 202
-    reject = client.post("/api/proposals/4/reject", json={"reason": ""}, headers=DANA)
-    assert reject.status_code == 422
-    body = {"reason": "No."}
-    client.post("/api/proposals/4/reject", json=body, headers=DANA)
-    decision = {"operation": "decide_proposal", "proposal_id": 4}
-    decision["handler_id"] = "HND-01"
+    first_evaluations(client)
+    for _ in range(2):
+        post(client, "/rounds/1/proposals", CHANGE)
+        reject = client.post(
+            "/api/proposals/1/reject", json={"reason": ""}, headers=DANA
+        )
+        assert reject.status_code == 422
+        decide(client, len(sent), "rejected", "No.")
     assert sent == [
-        {"operation": "start_round", "handler_id": "HND-01"},
-        {**decision, "decision": "approved", "reason": None},
-        {**decision, "decision": "rejected", "reason": "No."},
+        {"operation": "work_round", "round_id": 1},
+        {"operation": "carry_round_on", "round_id": 1, "proposal_id": 1},
+        {"operation": "carry_round_on", "round_id": 1, "proposal_id": 2},
     ]
-    # The backend recorded nothing of its own.
-    assert client.get("/api/rounds", headers=DANA).json() == []

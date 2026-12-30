@@ -1,12 +1,12 @@
-"""The operations for the improver's rounds: those a handler uses, and those the agent's
-service records a round's work with."""
+"""The operations for the improver's rounds: those a handler uses, and those the agent
+records a round's work with."""
 
 from http import HTTPStatus
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Request
 
-from backend import agent_service, rounds
+from backend import rounds, starting
 from backend.auth import AGENT, HANDLER, Senior
 from backend.models import (
     ChangeIn,
@@ -18,14 +18,14 @@ from backend.models import (
     ProposalId,
     RecipeIn,
     RejectIn,
+    Review,
     Round,
     RoundDetail,
-    RoundIn,
     RoundWork,
     Verdict,
 )
 from backend.records import Known
-from backend.requests import Db, Read, not_found
+from backend.requests import Autocommit, Db, Read, not_found
 
 router = APIRouter(prefix="/api")
 
@@ -46,21 +46,15 @@ def get_round(round_id: int, database: Read, known: Known) -> RoundDetail:
 
 
 @router.post("/rounds", operation_id="start_round", status_code=HTTPStatus.ACCEPTED)
-def start_round(handler: Senior) -> None:
-    """Start a round of improvement, through the agent's service."""
-    agent_service.start("start_round", handler_id=handler.handler_id)
+async def start_round(handler: Senior, request: Request) -> None:
+    """Start a round of improvement, which the agent then works."""
+    await starting.start_round(request, handler.handler_id)
 
 
 @router.post("/rounds/{round_id}/stop", operation_id="stop_round")
 def stop_round(round_id: int, handler: Senior, database: Db) -> None:
-    """Stop an open round. The agent's service finds out when it is next refused."""
+    """Stop an open round. The agent finds out when it is next refused."""
     rounds.stop(database, round_id, handler.name)
-
-
-def pass_on(proposal_id: int, body: ProposalDecisionIn) -> None:
-    """Pass a handler's decision to the agent's service, which records it before the
-    improver carries on."""
-    agent_service.start("decide_proposal", proposal_id=proposal_id, **body.model_dump())
 
 
 @router.post(
@@ -68,14 +62,14 @@ def pass_on(proposal_id: int, body: ProposalDecisionIn) -> None:
     operation_id="approve_proposal",
     status_code=HTTPStatus.ACCEPTED,
 )
-def approve_proposal(proposal_id: int, handler: Senior) -> None:
+async def approve_proposal(
+    proposal_id: int, handler: Senior, known: Known, request: Request
+) -> None:
     """Approve the improver's proposal, so that it carries on with it."""
-    pass_on(
-        proposal_id,
-        ProposalDecisionIn(
-            decision="approved", reason=None, handler_id=handler.handler_id
-        ),
+    review = ProposalDecisionIn(
+        decision="approved", reason=None, handler_id=handler.handler_id
     )
+    await starting.review(request, known, proposal_id, review)
 
 
 @router.post(
@@ -83,20 +77,40 @@ def approve_proposal(proposal_id: int, handler: Senior) -> None:
     operation_id="reject_proposal",
     status_code=HTTPStatus.ACCEPTED,
 )
-def reject_proposal(proposal_id: int, body: RejectIn, handler: Senior) -> None:
+async def reject_proposal(
+    proposal_id: int, body: RejectIn, handler: Senior, known: Known, request: Request
+) -> None:
     """Reject the improver's proposal, with the reason it is told."""
-    pass_on(
-        proposal_id,
-        ProposalDecisionIn(
-            decision="rejected", reason=body.reason, handler_id=handler.handler_id
-        ),
+    review = ProposalDecisionIn(
+        decision="rejected", reason=body.reason, handler_id=handler.handler_id
     )
+    await starting.review(request, known, proposal_id, review)
 
 
-@router.post("/runs/rounds", operation_id="create_round", dependencies=AGENT)
-def create_round(body: RoundIn, database: Db, known: Known) -> RoundWork:
-    """Open a round for the agent's service, unless one is open."""
-    return rounds.create(database, known, body.handler_id)
+@router.get(
+    "/runs/rounds/{round_id}", operation_id="get_round_work", dependencies=AGENT
+)
+def get_round_work(round_id: int, database: Read, known: Known) -> RoundWork:
+    """Get an open round for the agent to work."""
+    return rounds.to_work(database, known, round_id)
+
+
+@router.get(
+    "/runs/rounds/{round_id}/proposals/{proposal_id}",
+    operation_id="get_review",
+    dependencies=AGENT,
+)
+def get_review(round_id: int, proposal_id: int, database: Read) -> Review:
+    """Get a handler's review of one of a round's proposals."""
+    return rounds.review(database, round_id, proposal_id)
+
+
+@router.post(
+    "/runs/rounds/{round_id}/heard", operation_id="round_heard", dependencies=AGENT
+)
+def round_heard(round_id: int, database: Autocommit) -> None:
+    """Note that the agent is still working on a round and its evaluation."""
+    rounds.heard(database, round_id)
 
 
 @router.post(
@@ -140,18 +154,6 @@ def record_proposal(
 ) -> ProposalId:
     """Record a proposal, which the round then waits on."""
     return ProposalId(proposal_id=rounds.propose(database, known, round_id, body))
-
-
-@router.post(
-    "/runs/proposals/{proposal_id}/decision",
-    operation_id="record_proposal_decision",
-    dependencies=AGENT,
-)
-def record_proposal_decision(
-    proposal_id: int, body: ProposalDecisionIn, database: Db, known: Known
-) -> RoundWork:
-    """Record a handler's decision, saving what they approved as a new version."""
-    return rounds.decide(database, known, proposal_id, body)
 
 
 @router.post(

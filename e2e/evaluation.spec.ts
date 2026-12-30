@@ -1,45 +1,27 @@
-// The tests that run evaluations are in one file, so they take turns: a new evaluation
-// clears the Scoreboard's form.
 import { decide } from "./decide";
 import type { APIRequestContext } from "@playwright/test";
-import { received } from "./agent";
+import { askedBy, endRun } from "./agent";
 import { expect, test } from "./test";
-
-test("starting an evaluation reaches the agent with the set and N", async ({
-  page,
-  request,
-}) => {
-  await page.goto("/#/scoreboard");
-  await page.getByLabel("Set").selectOption("Held-out set");
-  await page.getByLabel(/^Claims/).selectOption("tiny");
-  await page.getByLabel("Claim agents at once").fill("5");
-  await page.getByRole("button", { name: "Start an evaluation" }).click();
-  await expect(page.getByText("Starting…")).toBeVisible();
-  await expect
-    .poll(() => received(request))
-    .toContainEqual({
-      operation: "start_evaluation",
-      agents: 5,
-      claim_set: "held_out",
-      tiny: true,
-    });
-});
 
 test("the scoreboard shows an evaluation and opens to its claims", async ({
   page,
   request,
 }) => {
-  const run = (await (
-    await request.post("/api/runs", {
-      data: {
-        kind: "evaluation",
-        claim_set: "evaluation",
-        tiny: true,
-        agents: 5,
-        round_id: null,
-      },
-    })
-  ).json()) as { run_id: number };
+  await page.goto("/#/scoreboard");
+  await page.getByLabel("Set").selectOption("Evaluation set");
+  await page.getByLabel(/^Claims/).selectOption("tiny");
+  await page.getByLabel("Claim agents at once").fill("5");
+  const run = await askedBy(request, () =>
+    page.getByRole("button", { name: "Start an evaluation" }).click(),
+  );
+  expect(run.operation).toBe("work_run");
+  const created = await request.get(`/api/runs/${String(run.run_id)}`);
+  expect(await created.json()).toMatchObject({
+    kind: "evaluation",
+    claim_set: "evaluation",
+    tiny: true,
+    agents: 5,
+  });
   const copy = `EV${String(run.run_id)}`;
   // The handlers declined the first, approved $825 on the second and $50 on the
   // third. The other two are never decided.
@@ -49,7 +31,7 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
     ["CLM-1007", "approve", 50],
   ] as const) {
     const path = `/api/claims/${copy}-${claim}`;
-    await request.post(`${path}/start`);
+    await request.post(`${path}/start`, { data: { run_id: null } });
     await request.post(`${path}/model-calls`, {
       data: {
         run_id: run.run_id,
@@ -74,9 +56,7 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
       section: "5. Baggage and Personal Effects",
     });
   }
-  await request.post(`/api/runs/${String(run.run_id)}/finish`, {
-    data: { status: "finished" },
-  });
+  await endRun(request, run.run_id, "finished");
 
   await page.goto("/#/scoreboard");
   const name = `Evaluation ${String(run.run_id)}`;
@@ -109,28 +89,31 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
   await expect(page.getByRole("heading", { name })).toBeVisible();
 });
 
-/** Play the improver's part through the API, up to a proposal that waits. */
-async function propose(request: APIRequestContext) {
-  const post = async (path: string, data?: object) => {
-    const response = await request.post(`/api/runs${path}`, { data });
-    expect(response.ok(), await response.text()).toBe(true);
-    return (await response.json()) as Record<string, unknown>;
-  };
-  const round = await post("/rounds", { handler_id: "HND-01" });
-  const id = String(round.round_id);
-  // The current version needs its scores first.
-  for (const claim_set of round.sets as string[]) {
-    const run = await post("", {
-      kind: "evaluation",
-      claim_set,
-      tiny: false,
-      agents: 25,
-      round_id: round.round_id,
-    });
-    await post(`/${String(run.run_id)}/finish`, { status: "finished" });
-  }
-  await post(`/rounds/${id}/improving`);
-  await post(`/rounds/${id}/proposals`, {
+interface RoundWork {
+  sets: string[];
+  version: number | null;
+}
+
+/** Post to the backend as the improver does. */
+async function improver(
+  request: APIRequestContext,
+  path: string,
+  data?: object,
+) {
+  const reply = await request.post(`/api/runs${path}`, { data });
+  expect(reply.ok(), await reply.text()).toBe(true);
+  return (await reply.json()) as Record<string, number>;
+}
+
+/** The round as the agent gets it once it has been asked to work it. */
+async function roundWork(request: APIRequestContext, id: number) {
+  const reply = await request.get(`/api/runs/rounds/${String(id)}`);
+  expect(reply.ok(), await reply.text()).toBe(true);
+  return (await reply.json()) as RoundWork;
+}
+
+async function propose(request: APIRequestContext, id: number) {
+  await improver(request, `/rounds/${String(id)}/proposals`, {
     kind: "change",
     instructions: "Check every exclusion before approving.",
     model: "openai/gpt-6-luna",
@@ -143,48 +126,57 @@ test("a handler rejects and approves the improver's proposals", async ({
   page,
   request,
 }) => {
-  await propose(request);
-  const decision = {
-    operation: "decide_proposal",
-    proposal_id: 1,
-    handler_id: "HND-01",
-  };
-  await page.getByRole("link", { name: "Improvement" }).click();
-  await expect(page.getByRole("status")).toHaveText(
-    "A change is waiting for approval",
+  await page.goto("/#/improvement");
+  await page.getByRole("button", { name: "Start a round" }).click();
+  const { operation, round_id: id } = await askedBy(request, () =>
+    page.getByRole("button", { name: "Start round" }).click(),
   );
+  expect(operation).toBe("work_round");
+  const waiting = page.getByRole("status");
+  await expect(waiting).toHaveText(/^Evaluating the current version/);
+
+  // The improver's part. The current version needs its scores first.
+  for (const claim_set of (await roundWork(request, id)).sets) {
+    const body = { claim_set, agents: 25, round_id: id };
+    const run = await improver(request, "", body);
+    await endRun(request, run.run_id, "finished");
+  }
+  await improver(request, `/rounds/${String(id)}/improving`);
+  await propose(request, id);
+  await expect(waiting).toHaveText("A change is waiting for approval");
   await expect(
     page.getByText("Check every exclusion before approving."),
   ).toBeVisible();
 
-  // The stand-in records what it's sent and decides nothing, so the proposal
-  // still waits.
   await page.getByRole("button", { name: "Reject", exact: true }).click();
   await page.getByLabel("Reason for the improver").fill("Too short.");
-  await page.getByRole("button", { name: "Reject proposal" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(await received(request)).toContainEqual({
-    ...decision,
+  const rejected = await askedBy(request, () =>
+    page.getByRole("button", { name: "Reject proposal" }).click(),
+  );
+  expect(rejected.operation).toBe("carry_round_on");
+  const review = await request.get(
+    `/api/runs/rounds/${String(id)}/proposals/${String(rejected.proposal_id)}`,
+  );
+  expect(await review.json()).toEqual({
     decision: "rejected",
     reason: "Too short.",
   });
+  await expect(waiting).toHaveText("The improver is working");
 
+  await propose(request, id);
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await page.getByRole("button", { name: "Approve and evaluate" }).click();
+  const approved = await askedBy(request, () =>
+    page.getByRole("button", { name: "Approve and evaluate" }).click(),
+  );
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(await received(request)).toContainEqual({
-    ...decision,
-    decision: "approved",
-    reason: null,
+  expect(approved).toEqual({
+    ...rejected,
+    proposal_id: rejected.proposal_id + 1,
   });
+  expect((await roundWork(request, id)).version).toBe(2);
 
   await page.getByRole("button", { name: "Stop the round" }).click();
   await page.getByRole("button", { name: "Stop round" }).click();
   await expect(page.getByText("No round is open")).toBeVisible();
   await expect(page.getByText("Stopped by Dana Whitfield.")).toBeVisible();
-  await page.getByRole("button", { name: "Start a round" }).click();
-  await page.getByRole("button", { name: "Start round" }).click();
-  await expect
-    .poll(() => received(request))
-    .toContainEqual({ operation: "start_round", handler_id: "HND-01" });
 });

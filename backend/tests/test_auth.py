@@ -31,13 +31,15 @@ ACCESS = {
             "create_run",
             "list_run_claims",
             "finish_run",
-            "stop_open_runs",
-            "create_round",
+            "get_run",
+            "run_heard",
+            "get_round_work",
+            "get_review",
+            "round_heard",
             "start_improving",
             "get_improver_view",
             "record_improver_call",
             "record_proposal",
-            "record_proposal_decision",
             "check_evaluations",
             "settle_round",
             "finish_round",
@@ -142,7 +144,8 @@ def test_the_right_key_works(stranger):
         401,
         "This needs the agent's API key",
     )
-    assert stranger.post(path, headers=AGENT).json()["status"] == "in_progress"
+    started = stranger.post(path, headers=AGENT, json={"run_id": None})
+    assert started.json()["status"] == "in_progress"
 
 
 def test_a_shared_read_takes_the_key_or_a_sign_in(stranger):

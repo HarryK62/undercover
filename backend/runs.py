@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from fastapi import HTTPException
 from sqlalchemy import (
     Connection,
     RowMapping,
@@ -29,10 +30,12 @@ from backend.models import (
     Evaluation,
     EvaluationClaim,
     EvaluationSummary,
+    FinishIn,
     HeldPayout,
     ModelCallIn,
     Run,
     RunIn,
+    RunStatus,
 )
 from backend.requests import gone
 
@@ -119,10 +122,13 @@ def create(database: Connection, body: RunIn, used: Configuration) -> Run:
         **body.model_dump(),
         **used.model_dump(include={"version", "model", "reasoning_effort"}),
         "status": "running",
+        "stop_reason": None,
         "started_at": db.precise_now(),
     }
     run_id = database.execute(
-        insert(db.runs).values(**values).returning(db.runs.c.run_id)
+        insert(db.runs)
+        .values(**values, heard_at=values["started_at"])
+        .returning(db.runs.c.run_id)
     ).scalar_one()
     claim_ids = (
         queue_to_work(database)
@@ -149,24 +155,68 @@ def claim_ids(database: Connection, run_id: int) -> list[str]:
     return list(rows.scalars())
 
 
-def end(database: Connection, status: str, run_id: int | None = None) -> int:
-    """Mark a run still running as ended, or every such run. Return how many."""
-    running = db.runs.c.status == "running"
-    which = running if run_id is None else running & (db.runs.c.run_id == run_id)
+def read(database: Connection, run_id: int) -> Run | None:
+    row = database.execute(select(db.runs).where(db.runs.c.run_id == run_id))
+    found = row.mappings().first()
+    return Run.model_validate(dict(found)) if found else None
+
+
+def end(
+    database: Connection, which: Any, status: RunStatus, reason: str | None = None
+) -> int:
+    """End the runs described that are still running. Return how many."""
     return database.execute(
-        update(db.runs).where(which).values(status=status, finished_at=db.precise_now())
+        update(db.runs)
+        .where(db.runs.c.status == "running", which)
+        .values(status=status, stop_reason=reason, finished_at=db.precise_now())
     ).rowcount
 
 
-def record_call(database: Connection, claim_id: str, call: ModelCallIn) -> bool:
-    """Save a model call, unless its run's round has ended. The check is part of the
-    insert, since on Supabase another statement is another round trip."""
-    r, o = db.runs.c, db.rounds.c
-    ended = exists().where(
-        r.run_id == call.run_id,
-        o.round_id == r.round_id,
-        o.finished_at.is_not(None),
+def stop(database: Connection, run_id: int, reason: str) -> None:
+    end(database, db.runs.c.run_id == run_id, "stopped", reason)
+
+
+def stop_quiet(database: Connection, reason: str) -> None:
+    """Stop the runs the agent has stopped speaking of. A round's evaluations are left
+    to their round."""
+    r = db.runs.c
+    end(
+        database,
+        r.round_id.is_(None) & (r.heard_at < db.quiet_since()),
+        "stopped",
+        reason,
     )
+
+
+def has_ended(run_id: int | None) -> HTTPException:
+    return gone(f"Run {run_id} has ended")
+
+
+def check_running(database: Connection, run_id: int) -> None:
+    """Refuse a run's next claim once the run has ended."""
+    r = db.runs.c
+    status = database.execute(select(r.status).where(r.run_id == run_id)).scalar()
+    if status != "running":
+        raise has_ended(run_id)
+
+
+def heard(database: Connection, run_id: int) -> None:
+    """Note that the agent is still working a run, or tell it the run has ended."""
+    r = db.runs.c
+    noted = database.execute(
+        update(db.runs)
+        .where(r.run_id == run_id, r.status == "running")
+        .values(heard_at=db.precise_now())
+    ).rowcount
+    if not noted:
+        raise has_ended(run_id)
+
+
+def record_call(database: Connection, claim_id: str, call: ModelCallIn) -> bool:
+    """Save a model call, unless its run was stopped. The check is part of the
+    insert, since on Supabase another statement is another round trip."""
+    r = db.runs.c
+    ended = exists().where(r.run_id == call.run_id, r.status == "stopped")
     values = {
         "claim_id": claim_id,
         "created_at": db.now(),
@@ -185,12 +235,7 @@ def record_call(database: Connection, claim_id: str, call: ModelCallIn) -> bool:
 
 def to_grade(database: Connection, run_id: int) -> list[Explanation]:
     """An evaluation's claims for the judge, or none for a dispatch."""
-    r, o = db.runs.c, db.rounds.c
-    ended = select(o.stage).where(
-        r.run_id == run_id, o.round_id == r.round_id, o.finished_at.is_not(None)
-    )
-    if database.execute(ended).first():
-        raise gone(f"The round of run {run_id} has ended")
+    check_running(database, run_id)
     c, d, h = db.claims, db.decisions, db.handler_decisions
     rows = database.execute(
         select(
@@ -212,20 +257,19 @@ def to_grade(database: Connection, run_id: int) -> list[Explanation]:
     return [Explanation(**row) for row in rows.mappings()]
 
 
-def finish(database: Connection, run_id: int, status: str, graded: Graded) -> int:
-    """Mark a run as ended, with its grades. Return 0 if it wasn't running."""
-    ended = end(database, status, run_id)
-    if ended and graded.grades:
+def finish(database: Connection, run_id: int, body: FinishIn, graded: Graded) -> None:
+    """End a run, with its grades, or tell the agent it has already ended."""
+    r = db.runs.c
+    if not end(database, r.run_id == run_id, body.status, body.reason):
+        raise has_ended(run_id)
+    if graded.grades:
         database.execute(
             insert(db.grades),
             [{"claim_id": c, **dict(grade)} for c, grade in graded.grades.items()],
         )
         database.execute(
-            update(db.runs)
-            .where(db.runs.c.run_id == run_id)
-            .values(judge_cost=graded.cost)
+            update(db.runs).where(r.run_id == run_id).values(judge_cost=graded.cost)
         )
-    return ended
 
 
 def summarize(claims: list[DispatchClaim]) -> DispatchSummary:

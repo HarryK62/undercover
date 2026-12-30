@@ -141,7 +141,7 @@ def test_the_scoreboard_scores_an_evaluation_once_it_ends(client):
 def test_a_stopped_evaluation_shows_as_stopped_newest_first(client):
     evaluate(client)
     start(client, "EV1-CLM-1015")
-    client.post("/api/runs/stop")
+    finish(client, 1, "stopped")
     evaluate(client, "held_out")
     shown = client.get("/api/evaluations", headers=DANA).json()
     assert [(e["run_id"], e["status"]) for e in shown] == [
@@ -156,7 +156,11 @@ def test_an_evaluation_is_started_with_its_set_and_n(client, service):
     body = {"agents": 5, "claim_set": "held_out", "tiny": True}
     reply = client.post("/api/evaluations", json=body, headers=DANA)
     assert (reply.status_code, reply.json()) == (202, body)
-    assert sent == [{"operation": "start_evaluation", **body}]
+    assert sent == [{"operation": "work_run", "run_id": 1}]
+    run = client.get("/api/runs/1").json()
+    assert body | {"kind": "evaluation", "status": "running"} == {
+        name: run[name] for name in (*body, "kind", "status")
+    }
     wrong = client.post(
         "/api/evaluations", json={**body, "claim_set": "queue"}, headers=DANA
     )

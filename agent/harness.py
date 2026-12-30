@@ -657,7 +657,7 @@ def pick_up(
     status = claim["status"]
     try:
         if status == "waiting":
-            claim = api.start_claim(claim_id)
+            claim = api.start_claim(claim_id, run_id)
             if resuming:
                 api.claim_heard(claim_id)
             return partial(run_thread, claim, graph, run_id, first_message(claim))
@@ -665,7 +665,7 @@ def pick_up(
         if status == "in_progress" and resuming:
             return partial(carry_on, claim, graph, run_id)
         if status in {"in_progress", "sent_back"}:
-            claim = api.take_claim(claim_id, resuming=False)
+            claim = api.take_claim(claim_id, run_id, resuming=False)
             return partial(carry_on, claim, graph, run_id)
     except api.Refused as refused:
         if refused.status != HTTPStatus.CONFLICT:

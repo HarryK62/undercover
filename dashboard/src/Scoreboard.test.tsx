@@ -21,6 +21,23 @@ function cells(row: HTMLElement) {
     .map((cell) => cell.textContent);
 }
 
+it("says why an evaluation stopped, in the list and on its page", async () => {
+  const stopped = evaluation({
+    status: "stopped",
+    stop_reason: "The agent stopped answering.",
+  });
+  serve({
+    "GET /api/evaluations": [stopped],
+    "GET /api/evaluations/3": stopped,
+  });
+  render(<Scoreboard />);
+  const [, row] = await screen.findAllByRole("row");
+  expect(cells(row)[2]).toBe("StoppedThe agent stopped answering.");
+  cleanup();
+  render(<EvaluationView runId="3" />);
+  expect(await screen.findByText("The agent stopped answering.")).toBeDefined();
+});
+
 it("lists the evaluations with every measure", async () => {
   serve({
     "GET /api/evaluations": [
@@ -56,7 +73,8 @@ it("lists the evaluations with every measure", async () => {
     screen.getByRole("link", { name: "Evaluation 3" }).getAttribute("href"),
   ).toBe("#/evaluations/3");
   const start = screen.getByRole<HTMLButtonElement>("button");
-  expect(start.disabled).toBe(true);
+  // The backend refuses a second evaluation, or stops one gone quiet.
+  expect(start.disabled).toBe(false);
 });
 
 it("starts an evaluation with its set, its claims and N", async () => {

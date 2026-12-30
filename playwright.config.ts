@@ -21,6 +21,9 @@ if (process.env.TEST_WORKER_INDEX === undefined) {
 
 export default defineConfig({
   testDir: "e2e",
+  // The tests share one database, and the app allows one piece of the agent's work at a
+  // time, so the files take turns.
+  workers: 1,
   outputDir: "e2e/test-results",
   reporter: "list",
   use: { baseURL: "http://localhost:5174" },

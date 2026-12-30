@@ -200,7 +200,7 @@ def test_a_waiting_round_survives_a_restart(desk):
     desk.script(change(), EVALUATE)
     desk.start()
     # The next process, on the same saved progress.
-    api.stop_open_runs()
+    desk.patch.setattr(agent_work, "built", {})
     desk.approve(1)
     assert (desk.round()["stage"], desk.round()["verdict"]) == ("finished", "kept")
 

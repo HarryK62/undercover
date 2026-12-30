@@ -13,6 +13,7 @@ from agent import api, harness, memory
 from agent import work as agent_work
 from agent.tests.stubs import calls, checker, claim_graph, decision, screening
 from agent.tests.test_sign_off import resume
+from backend.tests.making import make_run
 from backend.tests.tokens import DANA
 
 OLIVER = "/customers/CUS-3005"
@@ -119,8 +120,7 @@ def test_nothing_is_saved_without_a_decision(api_client, remembered):
 def test_an_evaluation_has_no_memory(api_client, remembered):
     graph = claim_graph(calls(reply="x"), InMemorySaver(), evaluation=True)
     assert graph.store is None
-    body = {"kind": "evaluation", "claim_set": "evaluation", "tiny": True}
-    api_client.post("/api/runs", json={**body, "agents": 1, "round_id": None})
+    make_run("evaluation", "evaluation", True, 1)
     for evaluation in (True, False):
         # A copy worked by name has a graph with a memory, and still saves nothing.
         copy = "EV1-CLM-1015" if evaluation else "EV1-CLM-1021"
@@ -236,7 +236,7 @@ def test_a_run_uses_the_graph_for_its_kind(api_client, monkeypatch, kind):
     monkeypatch.setattr(agent_work, "graphs", lambda *given: asked.append(given))
     monkeypatch.setattr(agent_work, "dispatch", lambda *_: False)
     claim_set = "evaluation" if kind == "evaluation" else None
-    agent_work.work_through(api.create_run(kind, claim_set, bool(claim_set), 1))
+    agent_work.work_through(make_run(kind, claim_set, bool(claim_set), 1))
     assert asked == [(1, kind == "evaluation")]
 
 

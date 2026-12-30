@@ -61,6 +61,12 @@ def evaluate(client, claim_set, round_id=None, tiny=False, status="finished", **
     created = dispatch(client, **body, round_id=round_id)
     assert created.status_code == 200, created.text
     run_id = created.json()["run_id"]
+    if tiny and round_id:
+        # The agent can't create one of these any more, but an earlier round may have.
+        with db.session() as database:
+            database.execute(
+                update(db.runs).where(db.runs.c.run_id == run_id).values(tiny=True)
+            )
     work(run_id, **worked)
     finish(client, run_id, status)
     return run_id
