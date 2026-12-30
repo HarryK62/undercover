@@ -156,7 +156,7 @@ def test_an_evaluation_is_started_with_its_set_and_n(client, service):
     body = {"agents": 5, "claim_set": "held_out", "tiny": True}
     reply = client.post("/api/evaluations", json=body, headers=DANA)
     assert (reply.status_code, reply.json()) == (202, body)
-    assert sent == [("http://127.0.0.1:8002/evaluations", body)]
+    assert sent == [{"operation": "start_evaluation", **body}]
     wrong = client.post(
         "/api/evaluations", json={**body, "claim_set": "queue"}, headers=DANA
     )

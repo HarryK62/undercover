@@ -48,9 +48,7 @@ def get_round(round_id: int, database: Read, known: Known) -> RoundDetail:
 @router.post("/rounds", operation_id="start_round", status_code=HTTPStatus.ACCEPTED)
 def start_round(handler: Senior) -> None:
     """Start a round of improvement, through the agent's service."""
-    agent_service.start(
-        "/rounds", {"handler_id": handler.handler_id}, agent_service.ROUND_TIMEOUT
-    )
+    agent_service.start("start_round", handler_id=handler.handler_id)
 
 
 @router.post("/rounds/{round_id}/stop", operation_id="stop_round")
@@ -62,11 +60,7 @@ def stop_round(round_id: int, handler: Senior, database: Db) -> None:
 def pass_on(proposal_id: int, body: ProposalDecisionIn) -> None:
     """Pass a handler's decision to the agent's service, which records it before the
     improver carries on."""
-    agent_service.start(
-        f"/proposals/{proposal_id}/decision",
-        body.model_dump(),
-        agent_service.ROUND_TIMEOUT,
-    )
+    agent_service.start("decide_proposal", proposal_id=proposal_id, **body.model_dump())
 
 
 @router.post(

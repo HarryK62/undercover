@@ -27,11 +27,11 @@ SHOWN = {
 
 
 def running() -> list[str]:
-    """The parts of the app that answer. The agent's service keeps the versions it has
+    """The parts of the app that answer. The agent keeps the versions it has
     loaded, so after a reset it could work claims with instructions that are gone."""
     parts = {
         "the backend": BACKEND,
-        "the agent's service": f"{agent_service.url()}/health",
+        "the agent": f"{agent_service.url()}/ping",
     }
     found = []
     for name, url in parts.items():

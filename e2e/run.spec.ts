@@ -1,5 +1,5 @@
 import { decide } from "./decide";
-import { AGENT } from "./agent";
+import { received } from "./agent";
 import { expect, test } from "./test";
 
 test("starting a dispatch reaches the agent with N", async ({
@@ -11,11 +11,8 @@ test("starting a dispatch reaches the agent with N", async ({
   await page.getByRole("button", { name: "Start a dispatch" }).click();
   await expect(page.getByText("Starting…")).toBeVisible();
   await expect
-    .poll(async () => {
-      const received = await request.get(`${AGENT}/received`);
-      return (await received.json()) as string[];
-    })
-    .toContain('POST /dispatches {"agents":5}');
+    .poll(() => received(request))
+    .toContainEqual({ operation: "start_dispatch", agents: 5 });
 });
 
 test("the queue follows a dispatch to its summary", async ({

@@ -1,5 +1,5 @@
 import { decide } from "./decide";
-import { AGENT } from "./agent";
+import { received } from "./agent";
 import { DANA, MARCUS } from "./auth";
 import { expect, signIn, test } from "./test";
 
@@ -58,13 +58,10 @@ test("a handler's sign-off pays the claim", async ({ page, request }) => {
   ).toBeVisible();
   await expect(page.getByText("Decided", { exact: true })).toBeVisible();
 
-  // The backend tells the agent's service (here its stand-in) to finish with it.
+  // The backend tells the agent (here its stand-in) to finish with it.
   await expect
-    .poll(async () => {
-      const received = await request.get(`${AGENT}/received`);
-      return (await received.json()) as string[];
-    })
-    .toContain("POST /claims/CLM-1003/resume {}");
+    .poll(() => received(request))
+    .toContainEqual({ operation: "resume_claim", claim_id: "CLM-1003" });
 });
 
 test("the claim agent's current version is shown", async ({ page }) => {
@@ -158,9 +155,6 @@ test("a handler sends a claim back with a note", async ({ page, request }) => {
   ).toBeVisible();
   await expect(page.getByText(/the next dispatch will/)).toBeVisible();
   await expect
-    .poll(async () => {
-      const received = await request.get(`${AGENT}/received`);
-      return (await received.json()) as string[];
-    })
-    .toContain("POST /claims/CLM-1006/resume {}");
+    .poll(() => received(request))
+    .toContainEqual({ operation: "resume_claim", claim_id: "CLM-1006" });
 });

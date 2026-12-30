@@ -139,16 +139,16 @@ In a scratch folder, with no model calls and nothing sent to AWS or Supabase.
 
 **The rest.** The checkpoint pool prepares no statements. `npm run dev` serves the agent on 8080 with reload. `npm run seed` looks for it there, at `/ping`. The `runtime` group is `bedrock-agentcore`, `boto3`, `httpx`, `langchain`, `langchain-openai`, `langfuse`, `langgraph-checkpoint-aws`, `langgraph-checkpoint-postgres`, `mcp`, `psycopg-pool` and `psycopg[binary]`. `boto3` joins `server`. Ruff, pyright and the pre-commit hook cover `runtime/`. The end-to-end stand-in moves to `/invocations` and `/ping`.
 
-- [ ] Tests, through Starlette's `TestClient`: importing the agent opens nothing and starts no thread
-- [ ] Tests: with stand-ins for Identity, the first request on Runtime fetches each credential once, and a failure is tried again by the next request
-- [ ] Tests: each operation accepts work and refuses it, and an unknown operation, a missing or wrong input, or a payload that isn't an object gets a 400 that says what is wrong
-- [ ] Tests: the ping is busy during work, and healthy after it finishes or fails
-- [ ] Tests: no key and a wrong key get a 401 off Runtime and go through on it, and the health check needs none
-- [ ] Tests, on both of the app's routes: the payload, an acceptance, a refusal, a failed connection, an error answer, a timeout and a cut-off answer. The laptop route sends the key, and the Runtime route a new session id of at least 33 characters, no key and one attempt
-- [ ] Tests: missing AWS credentials count as not taken
-- [ ] `npm run check:runtime` imports `runtime.main` with only the `runtime` group, and is part of `npm run check`
-- [ ] With `npm run dev` stopped, `uv run --env-file .env --isolated --only-group runtime python -m runtime.main` answers `{"operation": "health"}` with `{"healthy": true}`. It opens the pool on Supabase and changes no claims, but it would mark any run left running as stopped
-- [ ] `npm run check` is green
+- [x] Tests, through Starlette's `TestClient`: importing the agent opens nothing and starts no thread
+- [x] Tests: with stand-ins for Identity, the first request on Runtime fetches each credential once, and a failure is tried again by the next request
+- [x] Tests: each operation accepts work and refuses it, and an unknown operation, a missing or wrong input, or a payload that isn't an object gets a 400 that says what is wrong
+- [x] Tests: the ping is busy during work, and healthy after it finishes or fails
+- [x] Tests: no key and a wrong key get a 401 off Runtime and go through on it, and the health check needs none
+- [x] Tests, on both of the app's routes: the payload, an acceptance, a refusal, a failed connection, an error answer, a timeout and a cut-off answer. The laptop route sends the key, and the Runtime route a new session id of at least 33 characters, no key and one attempt
+- [x] Tests: missing AWS credentials count as not taken
+- [x] `npm run check:runtime` imports `runtime.main` with only the `runtime` group, and is part of `npm run check`
+- [x] With `npm run dev` stopped, `uv run --env-file .env --isolated --only-group runtime python -m runtime.main` answers `{"operation": "health"}` with `{"healthy": true}`. It opens the pool on Supabase and changes no claims, but it would mark any run left running as stopped
+- [x] `npm run check` is green
 
 ## Phase 4: The app keeps one run at a time
 

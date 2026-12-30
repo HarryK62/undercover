@@ -6,15 +6,12 @@ import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent import api, harness, service
+from agent import api, harness, work
+from agent.tests.asking import ask, idle, wait_for
 from agent.tests.stubs import calls, claim_graph, decision
 from backend import agent_service, main
 from backend.tests.test_configuration import add_version
 from backend.tests.tokens import signed_in
-
-# Before the fixture that stops the service getting ready when a test starts it.
-get_ready = service.get_ready
-real_graphs = service.graphs
 
 
 def claim(client, claim_id="CLM-1003"):
@@ -47,7 +44,7 @@ def next_node(graph, client):
 
 def resume(claim_id, graph):
     """What the agent's service does when it is asked to resume a claim."""
-    service.carry_on_with(harness.answered(claim_id, graph), lambda: graph)
+    work.carry_on_with(harness.answered(claim_id, graph), lambda: graph)
 
 
 def through_the_service(monkeypatch, graph):
@@ -182,42 +179,40 @@ def test_a_resume_after_a_sign_off_sends_three_requests(api_client, monkeypatch)
 
 
 @pytest.fixture
-def agent(monkeypatch):
-    """The agent's service, on a graph the test chooses."""
-    graphs = []
-    monkeypatch.setattr(service, "graphs", lambda: lambda: graphs[-1])
-    with TestClient(service.app) as client:
-        yield client, graphs
+def graphs(monkeypatch):
+    """The graphs the agent works claims on, the last of which it uses."""
+    chosen = []
+    monkeypatch.setattr(work, "graphs", lambda: lambda: chosen[-1])
+    return chosen
 
 
-def test_the_service_takes_a_paused_claim(api_client, agent):
-    client, graphs = agent
+def refusal(claim_id, why):
+    return 200, {"refused": f"Claim {claim_id} {why}"}
+
+
+def test_the_agent_takes_a_paused_claim(api_client, agent, graphs):
     graph, _ = held(InMemorySaver())
     graphs.append(graph)
     sign_off(api_client)
-    assert client.get("/health").json() == {"status": "ok"}
-    response = client.post("/claims/CLM-1003/resume")
-    assert (response.status_code, response.json()) == (202, {"claim_id": "CLM-1003"})
+    assert ask(agent, "resume_claim", claim_id="CLM-1003") == (200, {"accepted": True})
+    wait_for(idle)
     assert next_node(graph, api_client) == ()
     # Its work has ended, so it isn't paused any more.
-    assert client.post("/claims/CLM-1003/resume").status_code == 409
+    again = ask(agent, "resume_claim", claim_id="CLM-1003")
+    assert again == refusal("CLM-1003", "isn't paused for a handler")
 
 
-def test_the_service_refuses_a_claim_that_isnt_paused(api_client, agent):
-    client, graphs = agent
+def test_the_agent_refuses_a_claim_that_isnt_paused(api_client, agent, graphs):
     never = calls(reply="Never asked.")
     graphs.append(claim_graph(never, InMemorySaver()))
     held(InMemorySaver())
-    for claim_id, why in (
-        ("CLM-1001", "Claim CLM-1001 has no answer from a handler"),
-        ("CLM-1003", "Claim CLM-1003 has no answer from a handler"),
-    ):
-        refused = client.post(f"/claims/{claim_id}/resume")
-        assert (refused.status_code, refused.json()["detail"]) == (409, why)
+    for claim_id in ("CLM-1001", "CLM-1003"):
+        refused = ask(agent, "resume_claim", claim_id=claim_id)
+        assert refused == refusal(claim_id, "has no answer from a handler")
     sign_off(api_client)
     # Signed off, with nothing saved on its thread.
-    refused = client.post("/claims/CLM-1003/resume")
-    assert refused.json()["detail"] == "Claim CLM-1003 isn't paused for a handler"
+    refused = ask(agent, "resume_claim", claim_id="CLM-1003")
+    assert refused == refusal("CLM-1003", "isn't paused for a handler")
     assert claim(api_client, "CLM-1001")["status"] == "waiting"
     assert never.seen == []
 
@@ -265,16 +260,16 @@ def test_a_claim_signed_off_before_the_agents_last_reply_just_ends(
 
 @pytest.fixture
 def nothing_built(monkeypatch):
-    """The service as it starts, with its models and checkpointers stubbed."""
-    monkeypatch.setattr(service, "built", {})
-    monkeypatch.setattr(service, "model", lambda used: used["model"])
-    monkeypatch.setattr(service, "savers", object)
-    service.shared_savers.cache_clear()
+    """The agent as it starts, with its models and checkpointers stubbed."""
+    monkeypatch.setattr(work, "built", {})
+    monkeypatch.setattr(work, "model", lambda used: used["model"])
+    monkeypatch.setattr(work, "savers", object)
+    work.shared_savers.cache_clear()
     yield
-    service.shared_savers.cache_clear()
+    work.shared_savers.cache_clear()
 
 
-def test_the_service_builds_each_versions_graph_once(monkeypatch, nothing_built):
+def test_the_agent_builds_each_versions_graph_once(monkeypatch, nothing_built):
     versions = {
         n: {"version": n, "model": f"model-{n}", "instructions": f"Version {n}."}
         for n in (1, 2)
@@ -288,10 +283,10 @@ def test_the_service_builds_each_versions_graph_once(monkeypatch, nothing_built)
     monkeypatch.setattr(api, "get_current_configuration", lambda: versions[1])
     monkeypatch.setattr(api, "get_configuration", versions.get)
     monkeypatch.setattr(api, "get_check_setup", lambda: {"model": "the check's"})
-    monkeypatch.setattr(service, "claim_graphs", build)
-    assert service.graphs() is service.graphs(1) is service.graphs()
-    assert service.graphs(2) is service.graphs(2)
-    assert service.graphs(2)() == "Version 2."
+    monkeypatch.setattr(work, "claim_graphs", build)
+    assert work.graphs() is work.graphs(1) is work.graphs()
+    assert work.graphs(2) is work.graphs(2)
+    assert work.graphs(2)() == "Version 2."
     assert [made[:3] for made in built] == [
         ("model-1", "the check's", "Version 1."),
         ("model-2", "the check's", "Version 2."),
@@ -300,24 +295,7 @@ def test_the_service_builds_each_versions_graph_once(monkeypatch, nothing_built)
     assert built[0][3] is built[1][3]
 
 
-def test_the_service_builds_its_graph_as_it_starts(api_client, monkeypatch):
-    building, done = threading.Event(), threading.Event()
-
-    def build():
-        building.set()
-        done.wait(5)
-        return "graph"
-
-    monkeypatch.setattr(service, "get_ready", get_ready)
-    monkeypatch.setattr(service, "graphs", build)
-    with TestClient(service.app) as client:
-        assert building.wait(5)
-        # The service answers while the graph is still being built.
-        assert client.get("/health").json() == {"status": "ok"}
-        done.set()
-
-
-def test_a_graph_that_fails_to_build_at_start_is_built_by_the_first_resume(
+def test_a_graph_that_fails_to_build_is_built_by_the_next_resume(
     api_client, monkeypatch, nothing_built, agent
 ):
     graph, _ = held(InMemorySaver())
@@ -329,23 +307,23 @@ def test_a_graph_that_fails_to_build_at_start_is_built_by_the_first_resume(
             raise built
         return lambda: built
 
-    client, _ = agent
-    monkeypatch.setattr(service, "graphs", real_graphs)
-    monkeypatch.setattr(service, "claim_graphs", build)
-    get_ready()
+    monkeypatch.setattr(work, "claim_graphs", build)
     sign_off(api_client)
-    assert client.post("/claims/CLM-1003/resume").status_code == 202
+    failed = ask(agent, "resume_claim", claim_id="CLM-1003")
+    assert failed == (500, {"error": "Supabase is down"})
+    assert ask(agent, "resume_claim", claim_id="CLM-1003")[0] == 200
+    wait_for(idle)
     assert next_node(graph, api_client) == ()
 
 
 def test_a_resume_uses_the_current_version(api_client, monkeypatch, nothing_built):
     built = []
     monkeypatch.setattr(
-        service, "claim_graphs", lambda _, __, used, *___, **____: built.append(used)
+        work, "claim_graphs", lambda _, __, used, *___, **____: built.append(used)
     )
-    service.graphs()
+    work.graphs()
     add_version(instructions="The second version.")
-    service.graphs()
+    work.graphs()
     assert [used["version"] for used in built] == [1, 2]
 
 

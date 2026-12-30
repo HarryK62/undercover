@@ -9,7 +9,7 @@ from langchain_core.exceptions import ModelRateLimitError
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import update
 
-from agent import api, harness, service
+from agent import api, harness, work
 from agent.dispatcher import dispatch
 from agent.tests.stubs import calls, claim_graph, decision, timeouts
 from agent.tests.test_sign_off import (
@@ -197,7 +197,7 @@ def test_a_resume_waits_for_a_busy_provider_and_is_heard(api_client, monkeypatch
         spoke.set()
 
     monkeypatch.setattr(api, "claim_heard", listen)
-    monkeypatch.setattr(service, "SPEAK_EVERY", 0.01)
+    monkeypatch.setattr(work, "SPEAK_EVERY", 0.01)
     saver = InMemorySaver()
     held(saver)
     send_back(api_client)
@@ -224,8 +224,8 @@ def test_a_word_the_backend_misses_doesnt_stop_the_work(caplog):
         raise api.Refused("The backend is down", 503)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(service, "SPEAK_EVERY", 0.01)
-        with service.heard(down):
+        patch.setattr(work, "SPEAK_EVERY", 0.01)
+        with work.heard(down):
             assert tried.wait(5)
     assert "wasn't told of work going on" in caplog.text
 

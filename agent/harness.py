@@ -191,7 +191,8 @@ def postgres_pool(url: str) -> ConnectionPool:
         open=False,
         kwargs={
             "autocommit": True,
-            "prepare_threshold": 0,
+            # Supabase's transaction pooler can't keep prepared statements.
+            "prepare_threshold": None,
             "row_factory": dict_row,
             "options": f"-c search_path={SCHEMA}",
         },
@@ -208,10 +209,15 @@ def savers() -> Callable[[], Saver]:
         memory = InMemorySaver()
         return lambda: memory
     pool = postgres_pool(url)
-    pool.open()
-    with pool.connection() as connection:
-        connection.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
-    PostgresSaver(pool).setup()  # pyright: ignore[reportArgumentType]
+    try:
+        pool.open()
+        with pool.connection() as connection:
+            connection.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
+        PostgresSaver(pool).setup()  # pyright: ignore[reportArgumentType]
+    except Exception:
+        # The next request opens another, and this one would go on trying.
+        pool.close()
+        raise
     return lambda: PostgresSaver(pool)  # pyright: ignore[reportArgumentType]
 
 

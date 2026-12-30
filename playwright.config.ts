@@ -25,10 +25,10 @@ export default defineConfig({
   reporter: "list",
   use: { baseURL: "http://localhost:5174" },
   webServer: [
-    // A stand-in for the agent's service, so a sign-off never reaches the real one.
+    // A stand-in for the agent, so a sign-off never reaches the real one.
     {
-      command: `node e2e/agent-stand-in.ts ${String(AGENT_PORT)}`,
-      url: `${AGENT}/health`,
+      command: `node e2e/agent-stand-in.ts ${String(AGENT_PORT)} ${API_KEY}`,
+      url: `${AGENT}/ping`,
       reuseExistingServer: false,
     },
     {
@@ -48,6 +48,7 @@ export default defineConfig({
       env: {
         UNDERCOVER_DB: database,
         UNDERCOVER_AGENT: AGENT,
+        UNDERCOVER_AGENT_RUNTIME: "",
         UNDERCOVER_API_KEY: API_KEY,
         VITE_SUPABASE_URL: AUTH,
         OPENROUTER_ORIGIN: JUDGE,

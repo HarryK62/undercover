@@ -422,7 +422,7 @@ def test_the_postgres_checkpointer_has_its_own_small_pool():
     assert (pool.min_size, pool.max_size) == (1, 4)
     assert pool.kwargs == {
         "autocommit": True,
-        "prepare_threshold": 0,
+        "prepare_threshold": None,
         "row_factory": harness.dict_row,
         "options": "-c search_path=undercover",
     }

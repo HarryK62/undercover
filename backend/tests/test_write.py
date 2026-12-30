@@ -115,24 +115,33 @@ def test_a_second_sign_off_is_refused(client):
     assert client.get(f"/api/claims/{claim_id}").json() == signed.json()
 
 
-def test_the_agent_is_told_at_its_address(service, monkeypatch):
-    sent, _ = service
+def test_the_agent_is_told_at_its_address(monkeypatch):
+    sent = []
+
+    def post(url, json, headers, timeout):
+        sent.append((url, json))
+        return httpx.Response(200, json={"accepted": True})
+
+    monkeypatch.setattr(agent_service.httpx, "post", post)
     monkeypatch.setenv("UNDERCOVER_AGENT", "http://127.0.0.1:8003")
     resume_claim("CLM-1001")
     monkeypatch.delenv("UNDERCOVER_AGENT")
     resume_claim("CLM-1002")
-    assert [url for url, _ in sent] == [
-        "http://127.0.0.1:8003/claims/CLM-1001/resume",
-        "http://127.0.0.1:8002/claims/CLM-1002/resume",
+    assert sent == [
+        (
+            f"http://127.0.0.1:{port}/invocations",
+            {"operation": "resume_claim", "claim_id": claim_id},
+        )
+        for port, claim_id in ((8003, "CLM-1001"), (8080, "CLM-1002"))
     ]
 
 
 @pytest.mark.parametrize(
     "answer",
     [
-        (httpx.ConnectError("refused"), "The agent's service isn't running"),
-        (httpx.ReadTimeout("slow"), "The agent's service isn't running"),
-        (httpx.Response(409, json={"detail": "It isn't paused"}), "It isn't paused"),
+        (httpx.ConnectError("refused"), "The agent couldn't take this"),
+        (httpx.ReadTimeout("slow"), "The agent didn't answer in time"),
+        (httpx.Response(200, json={"refused": "It isn't paused"}), "It isn't paused"),
     ],
 )
 def test_a_sign_off_pays_whatever_happens_to_the_call_to_the_agent(

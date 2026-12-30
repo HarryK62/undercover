@@ -11,9 +11,10 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent import api, harness, improver, improver_api, service
+from agent import api, harness, improver, improver_api
+from agent import work as agent_work
+from agent.tests.asking import idle, wait_for
 from agent.tests.stubs import StubModel, calls, claim_graph
-from agent.tests.test_service_runs import wait_for
 from backend import agent_service
 from backend.tests.evaluations import work
 from backend.tests.test_configuration import LUNA
@@ -31,7 +32,7 @@ def change(**changes):
 
 
 class Desk:
-    """A handler at the dashboard, the agent's service, and an improver that follows a
+    """A handler at the dashboard, the agent, and an improver that follows a
     script. An evaluation's claims are written straight to the records."""
 
     def __init__(self, client: TestClient, monkeypatch) -> None:
@@ -43,9 +44,9 @@ class Desk:
         # How many claims each evaluation gets wrong, in turn, and then none.
         self.wrong = [5, 5, 5]
         monkeypatch.setattr(improver, "model", self.model)
-        monkeypatch.setattr(service, "dispatch", self.dispatch)
-        monkeypatch.setattr(service, "graphs", lambda *_: lambda: None)
-        monkeypatch.setattr(service, "shared_savers", lambda: lambda: self.saver)
+        monkeypatch.setattr(agent_work, "dispatch", self.dispatch)
+        monkeypatch.setattr(agent_work, "graphs", lambda *_: lambda: None)
+        monkeypatch.setattr(agent_work, "shared_savers", lambda: lambda: self.saver)
 
     def model(self, configuration, **options):
         self.options = configuration | options
@@ -65,7 +66,7 @@ class Desk:
         return self.client.get(f"/api/rounds/{round_id}").json()
 
     def idle(self):
-        wait_for(lambda: not service.running.locked())
+        wait_for(idle)
 
     def start(self):
         reply = self.act("/rounds")
@@ -83,15 +84,10 @@ class Desk:
 
 
 @pytest.fixture
-def agent():
-    with TestClient(service.app) as client:
-        yield client
-
-
-@pytest.fixture
 def desk(api_client, agent, monkeypatch):
-    def post(url, json, timeout):
-        return agent.post(url.removeprefix("http://127.0.0.1:8002"), json=json)
+    def post(url, json, headers, timeout):
+        path = url.removeprefix(agent_service.DEFAULT_URL)
+        return agent.post(path, json=json, headers=headers)
 
     monkeypatch.setattr(agent_service.httpx, "post", post)
     return Desk(api_client, monkeypatch)
@@ -172,7 +168,7 @@ def test_an_approval_during_a_dispatch_is_refused(desk):
     desk.script(change(), EVALUATE)
     desk.start()
     finish = threading.Event()
-    desk.patch.setattr(service, "dispatch", lambda *_: finish.wait(10))
+    desk.patch.setattr(agent_work, "dispatch", lambda *_: finish.wait(10))
     assert desk.act("/dispatches", {"agents": 5}).status_code == 202
     for path in ("/proposals/1/approve", "/rounds"):
         refused = desk.act(path)
@@ -181,17 +177,17 @@ def test_an_approval_during_a_dispatch_is_refused(desk):
     assert desk.round()["proposals"][0]["decision"] is None
     finish.set()
     desk.idle()
-    desk.patch.setattr(service, "dispatch", desk.dispatch)
+    desk.patch.setattr(agent_work, "dispatch", desk.dispatch)
     assert desk.approve(1).status_code == 202
     assert desk.round()["verdict"] == "kept"
     # An earlier proposal can't be decided again, and the refusal lets go.
     assert desk.act("/proposals/1/approve").status_code == 409
-    assert not service.running.locked()
+    assert idle()
 
 
 def test_the_improvers_work_is_named_when_something_else_is_refused(desk):
     finish = threading.Event()
-    desk.patch.setattr(service, "dispatch", lambda *_: finish.wait(10))
+    desk.patch.setattr(agent_work, "dispatch", lambda *_: finish.wait(10))
     desk.act("/rounds")
     refused = desk.act("/dispatches", {"agents": 5})
     assert "The improver's work on a round is already" in refused.json()["detail"]
@@ -246,17 +242,17 @@ def test_an_improver_that_fails_stops_the_round(desk):
     desk.llm = calls(reply="", failures=[ValueError("Broken")])
     desk.start()
     assert desk.round()["note"] == "The improver failed (ValueError)."
-    assert not service.running.locked()
+    assert idle()
 
 
 def test_a_round_that_cant_open_its_checkpointer_is_stopped(desk):
     def down():
         raise ConnectionError("Supabase is down")
 
-    desk.patch.setattr(service, "shared_savers", down)
+    desk.patch.setattr(agent_work, "shared_savers", down)
     desk.start()
     assert desk.round()["note"] == "The improver failed (ConnectionError)."
-    assert not service.running.locked()
+    assert idle()
 
 
 def test_the_checkpointer_is_set_up_once_when_two_threads_need_it(desk, monkeypatch):
@@ -267,21 +263,21 @@ def test_the_checkpointer_is_set_up_once_when_two_threads_need_it(desk, monkeypa
         time.sleep(0.2)
         return lambda: desk.saver
 
-    monkeypatch.setattr(service, "savers", savers)
-    monkeypatch.setattr(service, "shared_savers", cache(savers))
-    monkeypatch.setattr(service, "built", {})
-    monkeypatch.setattr(service, "graphs", real_graphs)
-    monkeypatch.setattr(service, "claim_graphs", lambda *_: lambda: None)
-    monkeypatch.setattr(service, "model", lambda _: None)
-    starting = threading.Thread(target=service.graphs)
+    monkeypatch.setattr(agent_work, "savers", savers)
+    monkeypatch.setattr(agent_work, "shared_savers", cache(savers))
+    monkeypatch.setattr(agent_work, "built", {})
+    monkeypatch.setattr(agent_work, "graphs", real_graphs)
+    monkeypatch.setattr(agent_work, "claim_graphs", lambda *_: lambda: None)
+    monkeypatch.setattr(agent_work, "model", lambda _: None)
+    starting = threading.Thread(target=agent_work.graphs)
     starting.start()
-    service.new_saver()
+    agent_work.new_saver()
     starting.join()
     assert len(opened) == 1
 
 
 def test_a_first_evaluation_cut_short_stops_the_round(desk):
-    desk.patch.setattr(service, "dispatch", lambda *_: False)
+    desk.patch.setattr(agent_work, "dispatch", lambda *_: False)
     desk.start()
     assert "cut short" in desk.round()["note"]
     # The other two never started.
@@ -307,8 +303,8 @@ def test_a_round_stopped_as_it_works_starts_no_more_claims(desk, monkeypatch):
 
     llm = Stopping(messages=itertools.repeat(AIMessage("I'll decide it.")))
     graph = claim_graph(llm, InMemorySaver())
-    monkeypatch.setattr(service, "graphs", lambda *_: lambda: graph)
-    monkeypatch.setattr(service, "dispatch", harness_dispatch)
+    monkeypatch.setattr(agent_work, "graphs", lambda *_: lambda: graph)
+    monkeypatch.setattr(agent_work, "dispatch", harness_dispatch)
     desk.start()
     assert desk.round()["stage"] == "stopped"
     (run,) = desk.client.get("/api/evaluations").json()
@@ -319,8 +315,8 @@ def test_a_round_stopped_as_it_works_starts_no_more_claims(desk, monkeypatch):
     assert desk.round()["cost"] == 0
 
 
-harness_dispatch = service.dispatch
-real_graphs = service.graphs
+harness_dispatch = agent_work.dispatch
+real_graphs = agent_work.graphs
 
 
 def test_the_improver_has_four_tools_and_no_way_round_our_rules():
@@ -355,7 +351,7 @@ def test_a_rounds_traces(desk, monkeypatch):
     def new_graph() -> Any:
         return RunnableLambda(look)
 
-    graph: Any = service.tagged(new_graph, "round-1")()
+    graph: Any = agent_work.tagged(new_graph, "round-1")()
     graph.invoke("x")
     assert seen == [["round-1"]]
     claims: dict = dict(harness.traced("EV4-CLM-1001", "session", 4))

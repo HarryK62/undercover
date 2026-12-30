@@ -516,7 +516,7 @@ def test_no_such_round(client):
     assert post(client, "/rounds/7/settle").status_code == 404
 
 
-def test_handlers_actions_go_to_the_agents_service(client, service):
+def test_handlers_actions_go_to_the_agent(client, service):
     sent, _ = service
     assert client.post("/api/rounds", headers=DANA).status_code == 202
     assert client.post("/api/proposals/4/approve", headers=DANA).status_code == 202
@@ -524,17 +524,12 @@ def test_handlers_actions_go_to_the_agents_service(client, service):
     assert reject.status_code == 422
     body = {"reason": "No."}
     client.post("/api/proposals/4/reject", json=body, headers=DANA)
-    agent = "http://127.0.0.1:8002"
+    decision = {"operation": "decide_proposal", "proposal_id": 4}
+    decision["handler_id"] = "HND-01"
     assert sent == [
-        (f"{agent}/rounds", {"handler_id": "HND-01"}),
-        (
-            f"{agent}/proposals/4/decision",
-            {"decision": "approved", "reason": None, "handler_id": "HND-01"},
-        ),
-        (
-            f"{agent}/proposals/4/decision",
-            {"decision": "rejected", "reason": "No.", "handler_id": "HND-01"},
-        ),
+        {"operation": "start_round", "handler_id": "HND-01"},
+        {**decision, "decision": "approved", "reason": None},
+        {**decision, "decision": "rejected", "reason": "No."},
     ]
     # The backend recorded nothing of its own.
     assert client.get("/api/rounds", headers=DANA).json() == []

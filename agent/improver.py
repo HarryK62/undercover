@@ -40,7 +40,7 @@ MODEL_TIMEOUT = 300
 MODEL_RETRIES = 3
 SAVED = "Saved as"
 LOST = (
-    "The improver's progress was only kept in memory, and was lost when its service "
+    "The improver's progress was only kept in memory, and was lost when the agent "
     "restarted."
 )
 

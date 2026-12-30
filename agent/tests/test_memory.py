@@ -9,7 +9,8 @@ from httpx import ConnectError
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.base import BaseStore, Op, PutOp, Result, SearchItem, SearchOp
 
-from agent import api, harness, memory, service
+from agent import api, harness, memory
+from agent import work as agent_work
 from agent.tests.stubs import calls, checker, claim_graph, decision, screening
 from agent.tests.test_sign_off import resume
 from backend.tests.tokens import DANA
@@ -216,26 +217,26 @@ def test_the_tool_is_there_only_with_memory_and_outside_evaluations(
     assert len(without) == 12
 
 
-def test_the_service_keeps_a_versions_two_graphs_apart(
+def test_the_agent_keeps_a_versions_two_graphs_apart(
     api_client, remembered, monkeypatch
 ):
-    monkeypatch.setattr(service, "built", {})
-    monkeypatch.setattr(service, "model", lambda used: calls(reply="x"))
-    monkeypatch.setattr(service, "shared_savers", lambda: InMemorySaver)
-    dispatch, evaluation = service.graphs(1), service.graphs(1, evaluation=True)
+    monkeypatch.setattr(agent_work, "built", {})
+    monkeypatch.setattr(agent_work, "model", lambda used: calls(reply="x"))
+    monkeypatch.setattr(agent_work, "shared_savers", lambda: InMemorySaver)
+    dispatch, evaluation = agent_work.graphs(1), agent_work.graphs(1, evaluation=True)
     assert "search_memory" in names(dispatch())
     assert "search_memory" not in names(evaluation())
-    assert service.graphs(1) is dispatch
-    assert service.graphs(1, evaluation=True) is evaluation
+    assert agent_work.graphs(1) is dispatch
+    assert agent_work.graphs(1, evaluation=True) is evaluation
 
 
 @pytest.mark.parametrize("kind", ["dispatch", "evaluation"])
 def test_a_run_uses_the_graph_for_its_kind(api_client, monkeypatch, kind):
     asked = []
-    monkeypatch.setattr(service, "graphs", lambda *given: asked.append(given))
-    monkeypatch.setattr(service, "dispatch", lambda *_: False)
+    monkeypatch.setattr(agent_work, "graphs", lambda *given: asked.append(given))
+    monkeypatch.setattr(agent_work, "dispatch", lambda *_: False)
     claim_set = "evaluation" if kind == "evaluation" else None
-    service.work_through(service.api.create_run(kind, claim_set, bool(claim_set), 1))
+    agent_work.work_through(api.create_run(kind, claim_set, bool(claim_set), 1))
     assert asked == [(1, kind == "evaluation")]
 
 

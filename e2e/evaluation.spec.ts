@@ -2,7 +2,7 @@
 // clears the Scoreboard's form.
 import { decide } from "./decide";
 import type { APIRequestContext } from "@playwright/test";
-import { AGENT } from "./agent";
+import { received } from "./agent";
 import { expect, test } from "./test";
 
 test("starting an evaluation reaches the agent with the set and N", async ({
@@ -16,13 +16,13 @@ test("starting an evaluation reaches the agent with the set and N", async ({
   await page.getByRole("button", { name: "Start an evaluation" }).click();
   await expect(page.getByText("Starting…")).toBeVisible();
   await expect
-    .poll(async () => {
-      const received = await request.get(`${AGENT}/received`);
-      return (await received.json()) as string[];
-    })
-    .toContain(
-      'POST /evaluations {"agents":5,"claim_set":"held_out","tiny":true}',
-    );
+    .poll(() => received(request))
+    .toContainEqual({
+      operation: "start_evaluation",
+      agents: 5,
+      claim_set: "held_out",
+      tiny: true,
+    });
 });
 
 test("the scoreboard shows an evaluation and opens to its claims", async ({
@@ -144,9 +144,11 @@ test("a handler rejects and approves the improver's proposals", async ({
   request,
 }) => {
   await propose(request);
-  const received = async () =>
-    (await (await request.get(`${AGENT}/received`)).json()) as string[];
-
+  const decision = {
+    operation: "decide_proposal",
+    proposal_id: 1,
+    handler_id: "HND-01",
+  };
   await page.getByRole("link", { name: "Improvement" }).click();
   await expect(page.getByRole("status")).toHaveText(
     "A change is waiting for approval",
@@ -161,16 +163,20 @@ test("a handler rejects and approves the improver's proposals", async ({
   await page.getByLabel("Reason for the improver").fill("Too short.");
   await page.getByRole("button", { name: "Reject proposal" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(await received()).toContain(
-    'POST /proposals/1/decision {"decision":"rejected","reason":"Too short.","handler_id":"HND-01"}',
-  );
+  expect(await received(request)).toContainEqual({
+    ...decision,
+    decision: "rejected",
+    reason: "Too short.",
+  });
 
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await page.getByRole("button", { name: "Approve and evaluate" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(await received()).toContain(
-    'POST /proposals/1/decision {"decision":"approved","reason":null,"handler_id":"HND-01"}',
-  );
+  expect(await received(request)).toContainEqual({
+    ...decision,
+    decision: "approved",
+    reason: null,
+  });
 
   await page.getByRole("button", { name: "Stop the round" }).click();
   await page.getByRole("button", { name: "Stop round" }).click();
@@ -178,5 +184,7 @@ test("a handler rejects and approves the improver's proposals", async ({
   await expect(page.getByText("Stopped by Dana Whitfield.")).toBeVisible();
   await page.getByRole("button", { name: "Start a round" }).click();
   await page.getByRole("button", { name: "Start round" }).click();
-  await expect.poll(received).toContain('POST /rounds {"handler_id":"HND-01"}');
+  await expect
+    .poll(() => received(request))
+    .toContainEqual({ operation: "start_round", handler_id: "HND-01" });
 });

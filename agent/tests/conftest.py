@@ -1,9 +1,12 @@
+import os
+import threading
+
 import pytest
 from fastapi.testclient import TestClient
 from jwt import PyJWKClient
 from openrouter.decisions import Decisions
 
-from agent import api, dispatcher, harness, service
+from agent import api, dispatcher, entrypoint, harness
 from agent.tests import standin
 from backend import agent_service
 from backend.main import app
@@ -65,10 +68,29 @@ def told(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def service_ready(monkeypatch):
-    """The service is ready, without building a real graph when a test starts it."""
-    monkeypatch.setattr(service, "get_ready", lambda: None)
-    service.ready.set()
+def off_runtime(monkeypatch):
+    """The agent runs as on a laptop, and nothing calls AWS, whatever is in the
+    environment."""
+    for name in list(os.environ):
+        if name.startswith(("AGENTCORE_CREDENTIAL_", "UNDERCOVER_AGENT")):
+            monkeypatch.delenv(name)
+
+
+@pytest.fixture(autouse=True)
+def agent_ready(monkeypatch):
+    """The agent is ready, without opening anything. A test of getting ready clears
+    this."""
+    ready = threading.Event()
+    ready.set()
+    monkeypatch.setattr(entrypoint, "ready", ready)
+    return ready
+
+
+@pytest.fixture
+def agent():
+    """The agent's AgentCore app."""
+    with TestClient(entrypoint.app) as client:
+        yield client
 
 
 @pytest.fixture

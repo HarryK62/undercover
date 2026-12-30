@@ -850,7 +850,7 @@ def stop_open_runs(database: Db) -> Stopped:
 )
 def start_dispatch(body: DispatchIn, _: SignedIn) -> DispatchIn:
     """Start a dispatch of the queue, with up to N claim agents at once."""
-    agent_service.start("/dispatches", body.model_dump())
+    agent_service.start("start_dispatch", **body.model_dump())
     return body
 
 
@@ -867,7 +867,7 @@ def get_latest_dispatch(database: Read) -> Dispatch | None:
 )
 def start_evaluation(body: EvaluationIn, _: SignedIn) -> EvaluationIn:
     """Start an evaluation of a labelled set, with up to N claim agents at once."""
-    agent_service.start("/evaluations", body.model_dump())
+    agent_service.start("start_evaluation", **body.model_dump())
     return body
 
 

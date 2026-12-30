@@ -98,7 +98,7 @@ def test_it_refuses_while_the_app_is_running(used, monkeypatch, slow):
         return httpx.Response(200)
 
     monkeypatch.setattr(seed.httpx, "get", reply)
-    with pytest.raises(SystemExit, match="Stop the agent's service first"):
+    with pytest.raises(SystemExit, match="Stop the agent first"):
         seed.command(["--yes"])
     assert evaluations(used) == 1
 

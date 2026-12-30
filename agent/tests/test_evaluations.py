@@ -2,13 +2,12 @@ import inspect
 import re
 
 import pytest
-from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent import api, direct, harness, service, tools
+from agent import api, direct, harness, tools, work
 from agent.dispatcher import dispatch
+from agent.tests.asking import ask, idle, wait_for
 from agent.tests.stubs import calls, claim_graph, decision
-from agent.tests.test_service_runs import wait_for
 
 
 def evaluation(client, run_id=1):
@@ -19,7 +18,7 @@ def ended(client):
     def look():
         shown = client.get("/api/evaluations").json()
         over = shown and shown[0]["finished_at"]
-        return over and not service.running.locked()
+        return over and idle()
 
     return look
 
@@ -34,7 +33,7 @@ def saved(saver):
     return list(saver.list(None))
 
 
-def test_an_evaluation_from_start_to_scoreboard(api_client, monkeypatch):
+def test_an_evaluation_from_start_to_scoreboard(api_client, agent, monkeypatch):
     before = api_client.get("/api/claims").json()
     saver = InMemorySaver()
     # In the order the claims were submitted, one at a time.
@@ -46,11 +45,10 @@ def test_an_evaluation_from_start_to_scoreboard(api_client, monkeypatch):
         calls(decision("decline", 0), reply="Declined.", cost=0.001),
         calls(decision("refer", 0), reply="Referred.", cost=0.001),
     )
-    monkeypatch.setattr(service, "graphs", lambda *_: graphs)
-    with TestClient(service.app) as agent:
-        body = {"agents": 1, "claim_set": "evaluation", "tiny": True}
-        assert agent.post("/evaluations", json=body).status_code == 202
-        wait_for(ended(api_client))
+    monkeypatch.setattr(work, "graphs", lambda *_: graphs)
+    body = {"agents": 1, "claim_set": "evaluation", "tiny": True}
+    assert ask(agent, "start_evaluation", **body) == (200, {"accepted": True})
+    wait_for(ended(api_client))
     shown = evaluation(api_client)
     assert (shown["status"], shown["claim_set"], shown["tiny"]) == (
         "finished",
@@ -146,7 +144,7 @@ def test_an_evaluation_stopped_partway_shows_as_stopped(api_client):
     run_id = api.create_run("evaluation", "held_out", True, 1)["run_id"]
     with pytest.raises(KeyboardInterrupt):
         dispatch(answers(InMemorySaver(), stopping, *declines), 1, run_id, [])
-    # As the agent's service does when it starts again.
+    # As the agent does when it starts again.
     api.stop_open_runs()
     shown = evaluation(api_client)
     assert shown["status"] == "stopped"
