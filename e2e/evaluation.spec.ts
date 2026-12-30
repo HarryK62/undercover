@@ -1,5 +1,6 @@
 // The tests that run evaluations are in one file, so they take turns: a new evaluation
 // clears the Scoreboard's form.
+import { decide } from "./decide";
 import type { APIRequestContext } from "@playwright/test";
 import { AGENT } from "./agent";
 import { expect, test } from "./test";
@@ -46,8 +47,8 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
     ["CLM-1015", "approve", 2000],
     ["CLM-1021", "approve", 785],
     ["CLM-1007", "approve", 50],
-  ]) {
-    const path = `/api/claims/${copy}-${String(claim)}`;
+  ] as const) {
+    const path = `/api/claims/${copy}-${claim}`;
     await request.post(`${path}/start`);
     await request.post(`${path}/model-calls`, {
       data: {
@@ -66,13 +67,11 @@ test("the scoreboard shows an evaluation and opens to its claims", async ({
         seconds: 20,
       },
     });
-    await request.post(`${path}/decision`, {
-      data: {
-        decision,
-        payout,
-        reason: claim === "CLM-1007" ? "The judge fails." : "The reason.",
-        policy_section: "5. Baggage and Personal Effects",
-      },
+    await decide(request, path, {
+      decision,
+      payout,
+      reason: claim === "CLM-1007" ? "The judge fails." : "The reason.",
+      section: "5. Baggage and Personal Effects",
     });
   }
   await request.post(`/api/runs/${String(run.run_id)}/finish`, {

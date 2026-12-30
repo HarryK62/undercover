@@ -1,3 +1,4 @@
+import { decide } from "./decide";
 import { AGENT } from "./agent";
 import { expect, test } from "./test";
 
@@ -50,13 +51,11 @@ test("the queue follows a dispatch to its summary", async ({
       steps: [{ kind: "reply", content: "Declined." }],
     },
   });
-  await request.post(`${claim}/decision`, {
-    data: {
-      decision: "decline",
-      payout: 0,
-      reason: "Not covered.",
-      policy_section: "5. Baggage and Personal Effects",
-    },
+  await decide(request, claim, {
+    decision: "decline",
+    payout: 0,
+    reason: "Not covered.",
+    section: "5. Baggage and Personal Effects",
   });
   await expect(worked).toContainText("Decided");
   await expect(worked).toContainText("$0.0021");

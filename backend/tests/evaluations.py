@@ -4,6 +4,7 @@ work 25 claims for each one."""
 from sqlalchemy import insert, select, update
 
 from backend import db
+from backend.tests.decisions import MADE_BY, calculation
 from backend.tests.test_runs import dispatch, finish
 
 
@@ -28,7 +29,12 @@ def work(run_id, wrong=0, cost=0.001, seconds=10.0):
                     "decision": answer[0],
                     "payout": answer[1],
                     "reason": f"The agent's reason on {claim_id}.",
-                    "policy_section": "3. Trip Delay",
+                    "section": "3. Trip Delay",
+                    "calculation": calculation(answer[1])
+                    if answer[0] == "approve"
+                    else None,
+                    "decided_by": MADE_BY,
+                    "manual_version": "2026.2",
                     "approval_limit": 1000,
                     "decided_at": db.now(),
                 }

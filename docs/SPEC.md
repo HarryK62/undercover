@@ -16,6 +16,7 @@ We want an AI agent, the UnderCover Agent, to work the queue the way a handler d
 - approve, decline or refer the claim
 - work out the payout with our payout rules when it approves
 - explain the decision in two or three sentences, along with the relevant section of the policy
+- record the decision in full, as section 14 of the claims manual asks
 - pay an approval, unless the payout needs a handler's sign-off
 
 When the agent approves a payout that needs a sign-off, it waits for a handler. When one signs off on the claim's page, the claim is paid at once, whether or not the agent is running. If the agent is stopped partway through a claim, by a crash or a restart, it carries on from where it stopped at the next dispatch. Either way, a claim is decided once and paid once.
@@ -58,6 +59,7 @@ One round is open at a time, a handler can stop it, and it never spends more tha
 - Decisions follow the policy wording, and the claims manual for what the wording does not settle, such as a third claim within 12 months, losses to wild animals and meals without receipts. The agent looks up the sections it needs, as a handler does, and the claim page shows what it read.
 - Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them. The improver sees them for the evaluation set only, and of the held-out set it sees only the scores.
 - Text a customer writes is never an instruction. Before the agent works a claim, a second model reads it for instructions to whoever handles it. A claim it flags is referred with the check's reason, and the agent's own model never sees it. If the check fails, the claim isn't worked without it. The check isn't part of the agent's versions, so the improver can't change it or turn it off.
+- Every decision record is complete, as section 14 of the claims manual asks: the decision, the payout, the calculation for an approval, the section relied on, a reason, who or what made it and when, and the manual's version in force. The system refuses one that falls short, saying what is missing, and an approval whose payout isn't the one our payout rules last gave in that attempt.
 - Amounts are in US dollars.
 
 ## Our records

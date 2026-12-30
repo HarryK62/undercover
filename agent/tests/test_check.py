@@ -55,11 +55,13 @@ def test_a_flagged_claim_is_referred_and_never_reaches_the_agent(api_client):
     assert worked.line == "CLM-1901: refer $0.00 (decided)"
     found = f"The security check found an instruction. {REASON}"
     decided = claim(api_client)["decision"]
-    assert (decided["reason"], decided["policy_section"], decided["payout"]) == (
+    assert (decided["reason"], decided["section"], decided["payout"]) == (
         found,
         "Security check",
         0,
     )
+    assert (decided["decided_by"], decided["calculation"]) == ("Security check", None)
+    assert decided["manual_version"] == "2026.2"
     assert llm.seen == []
     assert steps(api_client) == [("check", found)]
     assert costs() == [0.0003]
@@ -200,11 +202,11 @@ def test_a_busy_check_leaves_the_claim_in_progress(api_client, busy):
 def test_a_referral_lost_on_the_network_isnt_checked_again(api_client, monkeypatch):
     real, tries = api.record_decision, []
 
-    def unreliable(*args):
+    def unreliable(*args, **record):
         tries.append(args)
         if len(tries) == 1:
             raise httpx.ConnectError("The backend can't be reached")
-        return real(*args)
+        return real(*args, **record)
 
     monkeypatch.setattr(api, "record_decision", unreliable)
     check = checker(screening(REASON))

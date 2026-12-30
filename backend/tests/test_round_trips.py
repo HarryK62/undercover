@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import event
 
 from backend import db
+from backend.tests.decisions import body, calculated, decide
 from backend.tests.tokens import DANA
 
 
@@ -46,15 +47,7 @@ def start(client, claim_id="CLM-1003"):
 
 def approve(client, payout, claim_id="CLM-1003"):
     start(client, claim_id)
-    reply = client.post(
-        f"/api/claims/{claim_id}/decision",
-        json={
-            "decision": "approve",
-            "payout": payout,
-            "reason": "Covered.",
-            "policy_section": "2. Trip Cancellation and Interruption",
-        },
-    )
+    reply = decide(client, claim_id, "approve", payout)
     assert reply.status_code == 200
 
 
@@ -102,11 +95,10 @@ def test_a_start_sends_two_statements_in_one_transaction(client, sent):
 )
 def test_a_decision_reads_the_claim_once(client, sent, decision, payout, status):
     start(client)
+    calculated("CLM-1003", payout)
     sent.statements.clear()
     sent.commits = 0
-    body = {"decision": decision, "payout": payout, "reason": "The reason."}
-    body["policy_section"] = "3. Trip Delay"
-    reply = client.post("/api/claims/CLM-1003/decision", json=body)
+    reply = client.post("/api/claims/CLM-1003/decision", json=body(decision, payout))
     # An approval under the limit stays in progress until it is paid.
     changed = [] if status == "in_progress" else ["UPDATE"]
     assert (sent.statements, sent.commits) == (["SELECT", "INSERT", *changed], 1)
@@ -180,8 +172,9 @@ def test_what_never_changes_is_read_from_memory(client, sent):
     assert sent.commits == 0
 
 
-def test_a_payout_is_worked_out_from_one_statement(client, sent):
-    body = {"benefit": "trip_delay", "lines": [], "paid_by_others": 0}
-    assert client.post("/api/claims/CLM-1001/payout", json=body).status_code == 200
-    assert (sent.statements, sent.autocommit) == (["SELECT"], [True])
+def test_a_payout_is_worked_out_from_one_read_and_kept_with_one_write(client, sent):
+    asked = {"benefit": "trip_delay", "lines": [], "paid_by_others": 0}
+    assert client.post("/api/claims/CLM-1001/payout", json=asked).status_code == 200
+    assert sent.statements == ["SELECT", "UPDATE"]
+    assert sent.autocommit == [True, True]
     assert sent.commits == 0

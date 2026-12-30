@@ -1,22 +1,12 @@
 import pytest
 
 from backend import agent_service, db, main
+from backend.tests import decisions
+from backend.tests.decisions import decide
 from backend.tests.tokens import DANA, MARCUS
 
 # The real one: the tests' fixture replaces it.
 resume_claim = agent_service.resume_claim
-
-
-def decide(client, claim_id, decision, payout):
-    return client.post(
-        f"/api/claims/{claim_id}/decision",
-        json={
-            "decision": decision,
-            "payout": payout,
-            "reason": "Covered by the policy.",
-            "policy_section": "3. Trip Delay",
-        },
-    )
 
 
 def started(client, claim_id="CLM-1001"):
@@ -356,3 +346,112 @@ def test_only_an_approved_unpaid_claim_in_progress_can_be_held(client):
     client.post(f"/api/claims/{failed}/release", json={"error": "Broken"})
     assert hold(client, failed).status_code == 409
     assert hold(client, "CLM-0000").status_code == 404
+
+
+APPROVAL = {"decision": "approve", "payout": 420}
+DECLINE = {"decision": "decline", "payout": 0}
+
+
+@pytest.mark.parametrize(
+    ("asked", "needs"),
+    [
+        ({**DECLINE, "reason": " "}, "a reason in plain language"),
+        ({**DECLINE, "section": ""}, "the section relied on"),
+        ({**DECLINE, "decided_by": ""}, "who or what made the decision"),
+        ({**APPROVAL, "payout": 0}, "a payout above zero"),
+        ({**APPROVAL, "payout": -5}, "a payout above zero"),
+        ({**DECLINE, "payout": 50}, "a payout of zero, as it is a decline"),
+        (
+            {"decision": "refer", "payout": 5, "reason": ""},
+            "a reason in plain language and a payout of zero, as it is a refer",
+        ),
+    ],
+)
+def test_a_record_that_falls_short_is_refused_on_any_claim(client, asked, needs):
+    sent = decisions.body(**asked)
+    path = f"/api/claims/{started(client)}/decision"
+    refused = client.post(path, json=sent)
+    assert refused.status_code == 422
+    assert "claims manual section 14" in refused.json()["detail"]
+    assert needs in refused.json()["detail"]
+    unknown = client.post("/api/claims/CLM-0000/decision", json=sent)
+    assert (unknown.status_code, unknown.json()) == (422, refused.json())
+
+
+LINE = {"description": "Hotel", "amount": 245, "quantity": 1, "kind": "expense"}
+
+
+def calculate(client, claim_id, amount=245):
+    line = {**LINE, "amount": amount, "nights": 0, "hours": 0}
+    body = {"benefit": "trip_delay", "lines": [line], "paid_by_others": 0}
+    return client.post(f"/api/claims/{claim_id}/payout", json=body).json()
+
+
+def approve(client, claim_id, payout):
+    body = decisions.body("approve", payout)
+    return client.post(f"/api/claims/{claim_id}/decision", json=body)
+
+
+def test_an_approval_needs_a_calculation_with_its_payout(client):
+    claim_id = started(client)
+    none = approve(client, claim_id, 245)
+    assert none.status_code == 422
+    assert "section 14" in none.json()["detail"]
+    assert "a calculation from this attempt" in none.json()["detail"]
+
+    assert calculate(client, claim_id)["payout"] == 245
+    another = approve(client, claim_id, 240)
+    assert another.status_code == 422
+    assert "section 14" in another.json()["detail"]
+    assert "$245.00, not $240.00" in another.json()["detail"]
+    assert client.get(f"/api/claims/{claim_id}").json()["decision"] is None
+
+    # The latest one counts.
+    calculate(client, claim_id, 100)
+    assert approve(client, claim_id, 245).status_code == 422
+    calculate(client, claim_id)
+    assert approve(client, claim_id, 245.001).status_code == 200
+
+
+def test_a_calculation_from_an_earlier_attempt_doesnt_count(client):
+    claim_id = started(client)
+    calculate(client, claim_id)
+    client.post(f"/api/claims/{claim_id}/release", json={"error": "Broken"})
+    started(client)
+    refused = approve(client, claim_id, 245)
+    assert refused.status_code == 422
+    assert "from this attempt" in refused.json()["detail"]
+
+
+def test_a_complete_record(client):
+    claim_id = started(client)
+    calculate(client, claim_id)
+    record = approve(client, claim_id, 245).json()["decision"]
+    decided_at = record.pop("decided_at")
+    assert decided_at.endswith("+00:00")
+    assert record == {
+        "decision": "approve",
+        "payout": 245.0,
+        "reason": "Covered.",
+        "section": "3. Trip Delay",
+        "decided_by": "UnderCover Agent, version 1",
+        "calculation": {"lines": [{"step": "Hotel", "amount": 245.0}], "payout": 245.0},
+        "manual_version": "2026.2",
+        "approval_limit": 1000.0,
+    }
+    # The payment changes nothing in it, nor does the same decision sent again.
+    pay(client, claim_id, 245)
+    again = approve(client, claim_id, 245).json()["decision"]
+    assert again == {**record, "decided_at": decided_at}
+
+
+@pytest.mark.parametrize("decision", ["decline", "refer"])
+def test_the_others_have_no_calculation(client, decision):
+    claim_id = started(client)
+    calculate(client, claim_id)
+    record = decide(client, claim_id, decision, 0).json()["decision"]
+    assert record["calculation"] is None
+    assert (record["manual_version"], record["decided_by"]) == (
+        "2026.2",
+        "UnderCover Agent, version 1",
+    )

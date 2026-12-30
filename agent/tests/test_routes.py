@@ -47,8 +47,8 @@ def steps(client, claim_id="CLM-1001"):
 
 
 def test_the_model_gets_the_same_tools_on_each_route():
-    direct_tools = [convert_to_openai_tool(t) for t in tools.claim_tools(direct)]
-    gateway_tools = [convert_to_openai_tool(t) for t in tools.claim_tools(gateway)]
+    direct_tools = [convert_to_openai_tool(t) for t in tools.claim_tools(direct, 1)]
+    gateway_tools = [convert_to_openai_tool(t) for t in tools.claim_tools(gateway, 1)]
     assert direct_tools == gateway_tools
     inputs = {
         t["function"]["name"]: list(t["function"]["parameters"]["properties"])
@@ -57,6 +57,8 @@ def test_the_model_gets_the_same_tools_on_each_route():
     assert inputs["get_claim"] == []
     assert inputs["get_policy"] == []
     assert inputs["get_claim_history"] == []
+    # Who decides is ours to say, not the model's.
+    assert inputs["record_decision"] == ["decision", "payout", "reason", "section"]
     assert inputs["calculate_payout"] == ["benefit", "lines", "paid_by_others"]
 
 
@@ -108,6 +110,24 @@ def test_the_tools_and_the_payment_go_through_the_gateway(api_client, on_gateway
     assert on_gateway.called[2][1] == {"customer_id": "CUS-3001"}
 
 
+def test_a_refused_approval_is_put_right_on_each_route(api_client, route):
+    llm = calls(
+        decision("approve", 420),
+        ("calculate_payout", PAYOUT),
+        decision("approve", 400),
+        decision("approve", 420),
+        reply="Approved.",
+    )
+    llm.calculates = False
+    assert work(llm).line == "CLM-1001: approve $420.00 (decided)"
+    assert "section 14. It needs a calculation from this attempt" in llm.seen[1]
+    assert "$420.00, not $400.00" in llm.seen[3]
+    record = claim(api_client)["decision"]
+    assert record["calculation"]["payout"] == 420.0
+    assert record["calculation"]["lines"] == [{"step": "Hotel night", "amount": 420.0}]
+    assert record["decided_by"] == "UnderCover Agent, version 1"
+
+
 def test_the_context_layer_answers_on_each_route(api_client, route):
     llm = calls(
         ("lookup_term", {"term": "carrier"}),
@@ -144,7 +164,7 @@ def test_a_refusal_by_the_app_is_a_refusal_on_each_route(api_client, route):
     )
     assert work(llm).status == "decided"
     assert "422" in llm.seen[1]
-    assert "A decline has a payout of zero" in llm.seen[1]
+    assert "section 14. It needs a payout of zero" in llm.seen[1]
 
 
 def test_a_tool_the_gateway_refuses_doesnt_stop_the_claim(api_client, on_gateway):

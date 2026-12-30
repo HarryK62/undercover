@@ -29,13 +29,31 @@ class Document(BaseModel):
 
 
 class DecisionIn(BaseModel):
+    """A decision to record. `record_decision` checks it against section 14 of the
+    claims manual, so that a refusal can say so."""
+
     decision: DecisionKind
-    payout: float = Field(ge=0)
-    reason: str = Field(min_length=1)
-    policy_section: str = Field(min_length=1)
+    payout: float
+    reason: str
+    section: str
+    decided_by: str
+
+
+class PayoutStep(BaseModel):
+    step: str
+    amount: float
+
+
+class Calculation(BaseModel):
+    """How a payout was worked out, line by line."""
+
+    lines: list[PayoutStep]
+    payout: float
 
 
 class Decision(DecisionIn):
+    calculation: Calculation | None
+    manual_version: str
     approval_limit: float
     decided_at: str
 
@@ -212,11 +230,6 @@ class PayoutIn(BaseModel):
     benefit: Benefit
     lines: list[Line]
     paid_by_others: float = Field(ge=0)
-
-
-class PayoutStep(BaseModel):
-    step: str
-    amount: float
 
 
 class Payout(BaseModel):

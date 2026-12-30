@@ -37,11 +37,21 @@ export interface ClaimDocument {
   content: string;
 }
 
+export interface Calculation {
+  lines: { step: string; amount: number }[];
+  payout: number;
+}
+
 export interface Decision {
   decision: DecisionKind;
   payout: number;
   reason: string;
-  policy_section: string;
+  section: string;
+  /** How an approval's payout was worked out, or null for the others. */
+  calculation: Calculation | null;
+  /** Who or what made it, such as "UnderCover Agent, version 1". */
+  decided_by: string;
+  manual_version: string;
   decided_at: string;
 }
 

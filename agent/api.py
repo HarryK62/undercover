@@ -2,7 +2,7 @@
 
 import os
 from http import HTTPStatus
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, Unpack
 
 import httpx
 
@@ -36,6 +36,15 @@ StepKind = Literal[
 class Step(TypedDict):
     kind: StepKind
     content: str
+
+
+class DecisionRecord(TypedDict):
+    decision: DecisionKind
+    payout: float
+    reason: str
+    section: str
+    # Who or what made it, which the agent fills in and its model never sees.
+    decided_by: str
 
 
 class Refused(Exception):
@@ -150,20 +159,8 @@ def record_work(
     return call("POST", f"/claims/{claim_id}/work", body)
 
 
-def record_decision(
-    claim_id: str,
-    decision: DecisionKind,
-    payout: float,
-    reason: str,
-    policy_section: str,
-) -> dict[str, Any]:
-    body = {
-        "decision": decision,
-        "payout": payout,
-        "reason": reason,
-        "policy_section": policy_section,
-    }
-    return call("POST", f"/claims/{claim_id}/decision", body)
+def record_decision(claim_id: str, **record: Unpack[DecisionRecord]) -> dict[str, Any]:
+    return call("POST", f"/claims/{claim_id}/decision", {**record})
 
 
 def calculate_payout(

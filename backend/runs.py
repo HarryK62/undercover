@@ -192,7 +192,7 @@ def to_grade(database: Connection, run_id: int) -> list[Explanation]:
             c.c.claim_id,
             d.c.decision,
             d.c.reason,
-            d.c.policy_section.label("section"),
+            d.c.section,
             h.c.decision.label("handler_decision"),
             h.c.reason.label("handler_reason"),
             h.c.reference,
@@ -385,7 +385,7 @@ def latest_answers(database: Connection, version: int) -> list[RowMapping]:
     found = evaluation_rows(
         database,
         of_a_round() & (r.version == version) & (r.claim_set == "evaluation"),
-        *(c.copy_of, c.body, d.reason, d.policy_section),
+        *(c.copy_of, c.body, d.reason, d.section),
         *(h.reason.label("handler_reason"), h.reference),
         *(g.letter, g.same_grounds, g.same_section),
     )

@@ -98,14 +98,14 @@ The sign-off panel can tell the two cases apart without a new field: a claim tha
 
 **The tests' helpers.** Each suite gets one: `backend/tests/decisions.py`, `e2e/decide.ts`, and in the agent's stubs one that puts a matching calculation on file before a scripted approval. No existing test's payout changes.
 
-- [ ] Tests: each request check gives a 422 naming section 14, with the same answer on a claim that doesn't exist
-- [ ] Tests: an approval is refused with no calculation, with one from an earlier attempt, and with another payout
-- [ ] Tests: after such a refusal the agent calculates, tries again and succeeds
-- [ ] Tests: a complete approval has its calculation, and a decline and the check's referral have none
-- [ ] Tests: the maker and the manual's version are on every record, and neither is an input the model sees
-- [ ] Tests: the count of round trips for `record_decision` is unchanged
-- [ ] `policy_section` is gone from the code, and the judge and the Scoreboard still read the section
-- [ ] `npm run check` is green
+- [x] Tests: each request check gives a 422 naming section 14, with the same answer on a claim that doesn't exist
+- [x] Tests: an approval is refused with no calculation, with one from an earlier attempt, and with another payout
+- [x] Tests: after such a refusal the agent calculates, tries again and succeeds
+- [x] Tests: a complete approval has its calculation, and a decline and the check's referral have none
+- [x] Tests: the maker and the manual's version are on every record, and neither is an input the model sees
+- [x] Tests: the count of round trips for `record_decision` is unchanged
+- [x] `policy_section` is gone from the code, and the judge and the Scoreboard still read the section
+- [x] `npm run check` is green
 
 ## Phase 4: Memory of each customer
 

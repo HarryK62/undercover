@@ -28,7 +28,16 @@ const approved = {
   decision: "approve" as const,
   payout: 420,
   reason: "Covered by Trip Delay.",
-  policy_section: "3. Trip Delay",
+  section: "3. Trip Delay",
+  calculation: {
+    lines: [
+      { step: "Airport hotel", amount: 245 },
+      { step: "Taxis", amount: 175 },
+    ],
+    payout: 420,
+  },
+  decided_by: "UnderCover Agent, version 1",
+  manual_version: "2026.2",
   decided_at: "2026-12-09T03:10:45+00:00",
 };
 
@@ -213,7 +222,7 @@ it("shows why the security check referred a claim, and stops polling", async () 
           decision: "refer",
           payout: 0,
           reason: found,
-          policy_section: "Security check",
+          section: "Security check",
         },
       }),
       [step(1, "check", found)],

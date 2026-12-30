@@ -79,8 +79,8 @@ STEP_LENGTH: dict[api.StepKind, int] = {
     "error": 600,
     "payment": 200,
 }
-# What a claim the check flags is referred under, in place of a section.
-CHECK_SECTION = "Security check"
+# What a claim the check flags is referred by, and under in place of a section.
+CHECK = "Security check"
 NO_DECISION = "The agent finished without completing the claim"
 # The provider is busy or slow: the claim isn't at fault, so it is left in progress
 # for the dispatcher to carry on with after a wait.
@@ -285,10 +285,12 @@ class ClaimNodes:
         self,
         llm: BaseChatModel,
         checker: BaseChatModel,
-        instructions: str,
+        used: dict[str, Any],
         route: Route,
     ) -> None:
-        tools = claim_tools(route)
+        tools = claim_tools(route, used["version"])
+        # The documents' contents are as the app has them now, and no part of a version.
+        instructions = f"{used['instructions'].rstrip()}\n\n{used['contents']}"
         self.route = route
         self.screen = check.screen(checker)
         self.model_with_tools = llm.bind_tools(tools)
@@ -389,7 +391,14 @@ def sign_off(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any
 def refer(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
     """Refer a claim the check flagged. The claim agent's model never sees it."""
     reason = state["flagged"] or ""
-    api.record_decision(runtime.context.claim_id, "refer", 0, reason, CHECK_SECTION)
+    api.record_decision(
+        runtime.context.claim_id,
+        decision="refer",
+        payout=0,
+        reason=reason,
+        section=CHECK,
+        decided_by=CHECK,
+    )
 
 
 def begin(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
@@ -426,10 +435,8 @@ def claim_graphs(
     new_saver: Callable[[], Saver],
 ) -> Callable[[], ClaimGraph]:
     """Build a version's claim graph once, and return a function that compiles it for
-    one claim run, with a checkpointer of its own. The instructions end with the
-    documents' contents, as the app has them now."""
-    instructions = f"{used['instructions'].rstrip()}\n\n{used['contents']}"
-    nodes = ClaimNodes(llm, checker, instructions, tool_route())
+    one claim run, with a checkpointer of its own."""
+    nodes = ClaimNodes(llm, checker, used, tool_route())
     builder = StateGraph(ClaimState, context_schema=ClaimContext)
     builder.add_node("check", nodes.check, retry_policy=retry(model_failed))
     builder.add_node("refer", refer, retry_policy=retry(httpx.TransportError))

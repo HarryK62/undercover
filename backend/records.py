@@ -23,6 +23,8 @@ class Records:
     handlers: Bodies
     # The policy wording, the claims manual, and the plans, models and company files.
     documents: dict[str, str]
+    # The versions of the wording and the manual.
+    versions: dict[str, str]
 
 
 def load(database: Connection) -> Records:
@@ -34,12 +36,15 @@ def load(database: Connection) -> Records:
     def parsed(table: Table) -> Bodies:
         return {key: json.loads(body) for key, body in bodies(table).items()}
 
+    d = db.documents.c
+    documents = database.execute(select(d.name, d.body, d.version)).all()
     return Records(
         policies=parsed(db.policies),
         customers=parsed(db.customers),
         plans=parsed(db.plans),
         handlers=parsed(db.handlers),
-        documents=bodies(db.documents),
+        documents={name: body for name, body, _ in documents},
+        versions={name: version for name, _, version in documents if version},
     )
 
 

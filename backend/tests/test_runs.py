@@ -1,3 +1,4 @@
+from backend.tests.decisions import decide
 from backend.tests.tokens import DANA, PRIYA
 
 
@@ -8,18 +9,6 @@ def start(client, claim_id="CLM-1001"):
 def release(client, claim_id="CLM-1001"):
     return client.post(
         f"/api/claims/{claim_id}/release", json={"error": "The model timed out"}
-    )
-
-
-def decide(client, claim_id, decision, payout):
-    return client.post(
-        f"/api/claims/{claim_id}/decision",
-        json={
-            "decision": decision,
-            "payout": payout,
-            "reason": "Covered.",
-            "policy_section": "3. Trip Delay",
-        },
     )
 
 

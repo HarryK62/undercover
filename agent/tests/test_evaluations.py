@@ -128,7 +128,7 @@ def test_the_agent_isnt_told_it_has_a_copy(api_client):
 
 def test_the_agent_cant_read_the_scoreboard():
     functions = dict(inspect.getmembers(api, inspect.isfunction))
-    asked = " ".join(functions) + " ".join(t.name for t in tools.claim_tools(direct))
+    asked = " ".join(functions) + " ".join(t.name for t in tools.claim_tools(direct, 1))
     hidden = "evaluation|score|answer|handler|start_dispatch|versions|recipe|setting"
     assert not re.search(hidden, asked)
     source = inspect.getsource(api)

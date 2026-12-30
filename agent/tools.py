@@ -93,8 +93,9 @@ def answer(route: Route, operation: str, **arguments: Any) -> str:
     return json.dumps(route.call(operation, arguments))
 
 
-def record_tools(route: Route) -> list[BaseTool]:
-    """The tools that work on the claim's own records, through the app."""
+def record_tools(route: Route, version: int) -> list[BaseTool]:
+    """The tools that work on the claim's own records, through the app. A decision says
+    which version of the agent made it."""
     ask = partial(answer, route)
 
     @tool
@@ -146,7 +147,7 @@ def record_tools(route: Route) -> list[BaseTool]:
         decision: api.DecisionKind,
         payout: float,
         reason: str,
-        policy_section: str,
+        section: str,
         runtime: ToolRuntime[ClaimContext],
     ) -> str:
         """Record the decision on your claim. The payout is 0 unless you approve."""
@@ -156,7 +157,8 @@ def record_tools(route: Route) -> list[BaseTool]:
             decision=decision,
             payout=payout,
             reason=reason,
-            policy_section=policy_section,
+            section=section,
+            decided_by=f"UnderCover Agent, version {version}",
         )
 
     return [
@@ -225,6 +227,6 @@ def context_tools(route: Route) -> list[BaseTool]:
     ]
 
 
-def claim_tools(route: Route) -> list[BaseTool]:
-    """The claim agent's tools on one route. They are the same on each."""
-    return [*record_tools(route), *context_tools(route)]
+def claim_tools(route: Route, version: int) -> list[BaseTool]:
+    """A version's tools on one route. They are the same on each."""
+    return [*record_tools(route, version), *context_tools(route)]

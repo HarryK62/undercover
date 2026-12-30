@@ -59,7 +59,7 @@ function DecisionPanel({
         )}
       </p>
       <p>{decision.reason}</p>
-      <p className="muted small">Policy section: {decision.policy_section}</p>
+      <p className="muted small">Policy section: {decision.section}</p>
       {payment && (
         <p className="paid">
           Paid {money(payment.amount)}

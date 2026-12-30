@@ -1,3 +1,4 @@
+import { decide } from "./decide";
 import { AGENT } from "./agent";
 import { DANA, MARCUS } from "./auth";
 import { expect, signIn, test } from "./test";
@@ -26,15 +27,12 @@ test("a claim opens from the queue and back", async ({ page }) => {
 test("a handler's sign-off pays the claim", async ({ page, request }) => {
   const claim = "/api/claims/CLM-1003";
   expect((await request.post(`${claim}/start`)).ok()).toBe(true);
-  const decided = await request.post(`${claim}/decision`, {
-    data: {
-      decision: "approve",
-      payout: 1500,
-      reason: "Covered by Emergency Medical.",
-      policy_section: "7. Emergency Medical",
-    },
+  await decide(request, claim, {
+    decision: "approve",
+    payout: 1500,
+    reason: "Covered by Emergency Medical.",
+    section: "7. Emergency Medical",
   });
-  expect(decided.ok()).toBe(true);
   const refused = await request.post(`${claim}/payment`, {
     data: { amount: 1500 },
   });

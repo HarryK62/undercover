@@ -13,6 +13,7 @@ from typing import Any
 
 import yaml
 from sqlalchemy import (
+    JSON,
     Boolean,
     Column,
     Connection,
@@ -69,6 +70,9 @@ PING_AFTER = 30
 
 metadata = MetaData()
 
+# A calculation from `calculate_payout`: its lines and its payout.
+CALCULATION = JSON(none_as_null=True)
+
 
 def keyed(name: str, key: str) -> Table:
     """A table of JSON records under one key."""
@@ -93,6 +97,8 @@ claims = Table(
     # For a copy: the evaluation it was made for, and the claim it is a copy of.
     Column("evaluation_id", Integer, ForeignKey("runs.run_id")),
     Column("copy_of", Text),
+    # The latest one of the attempt in hand, which an approval must match.
+    Column("calculation", CALCULATION),
     Column("body", Text, nullable=False),
 )
 policies = keyed("policies", "policy_id")
@@ -129,7 +135,12 @@ decisions = Table(
     Column("decision", Text, nullable=False),
     Column("payout", Float, nullable=False),
     Column("reason", Text, nullable=False),
-    Column("policy_section", Text, nullable=False),
+    Column("section", Text, nullable=False),
+    # How an approval's payout was worked out.
+    Column("calculation", CALCULATION),
+    Column("decided_by", Text, nullable=False),
+    # The claims manual's version in force.
+    Column("manual_version", Text, nullable=False),
     # The limit when it was decided: a new limit applies to later decisions only.
     Column("approval_limit", Float, nullable=False),
     Column("decided_at", Text, nullable=False),

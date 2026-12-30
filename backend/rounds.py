@@ -521,7 +521,7 @@ def beside_handler(row: RowMapping) -> dict[str, Any]:
             "decision": row["decision"] or "none recorded, which counts as refer",
             "payout": row["payout"],
             "reason": row["reason"],
-            "policy_section": row["policy_section"],
+            "section": row["section"],
         },
         "handler": {
             "decision": row["handler_decision"],

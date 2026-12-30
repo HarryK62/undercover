@@ -29,6 +29,7 @@ from backend import (
 from backend.auth import AGENT, AGENT_OR_HANDLER, HANDLER, SignedIn
 from backend.judge import Graded
 from backend.models import (
+    Calculation,
     Claim,
     ClaimHistory,
     ClaimSummary,
@@ -391,7 +392,12 @@ def start_claim(claim_id: str, database: Db) -> Claim:
     attempt = record.row["attempts"] + 1
     # Random, so a thread id is never used twice, even after a reseed.
     thread_id = f"{claim_id}-{attempt}-{uuid4().hex[:6]}"
-    started = {"status": "in_progress", "attempts": attempt, "thread_id": thread_id}
+    started = {
+        "status": "in_progress",
+        "attempts": attempt,
+        "thread_id": thread_id,
+        "calculation": None,
+    }
     database.execute(
         update(db.claims).where(db.claims.c.claim_id == claim_id).values(**started)
     )
@@ -459,19 +465,65 @@ def list_steps(claim_id: str, database: Read) -> list[Step]:
     return [Step.model_validate(dict(r)) for r in rows]
 
 
+def incomplete(*missing: str) -> HTTPException:
+    """Refuse a decision record that falls short, saying what it needs."""
+    return HTTPException(
+        HTTPStatus.UNPROCESSABLE_ENTITY,
+        "The decision record falls short of claims manual section 14. It needs "
+        f"{' and '.join(missing)}.",
+    )
+
+
+def check_request(decision: DecisionIn) -> None:
+    """Refuse a decision that is incomplete whatever the claim."""
+    said = {
+        "a reason in plain language": decision.reason,
+        "the section relied on": decision.section,
+        "who or what made the decision": decision.decided_by,
+    }
+    missing = [what for what, text in said.items() if not text.strip()]
+    approve = decision.decision == "approve"
+    if approve and decision.payout <= 0:
+        missing.append("a payout above zero, as it is an approval")
+    if not approve and decision.payout != 0:
+        missing.append(f"a payout of zero, as it is a {decision.decision}")
+    if missing:
+        raise incomplete(*missing)
+
+
+def calculation_for(payout: float, record: Record) -> Calculation:
+    """The calculation an approval rests on, or refuse one without its own."""
+    if record.row["calculation"] is None:
+        raise incomplete(
+            "a calculation from this attempt, so work out the payout with "
+            "calculate_payout first"
+        )
+    calculation = Calculation.model_validate(record.row["calculation"])
+    if payout != calculation.payout:
+        raise incomplete(
+            f"the payout of its calculation, {money(calculation.payout)}, not "
+            f"{money(payout)}. Record that payout, or calculate it again"
+        )
+    return calculation
+
+
 @app.post(
     "/api/claims/{claim_id}/decision",
     operation_id="record_decision",
     dependencies=AGENT,
 )
-def record_decision(claim_id: str, decision: DecisionIn, database: Db) -> Claim:
+def record_decision(
+    claim_id: str, decision: DecisionIn, database: Db, known: Known
+) -> Claim:
     """Record a decision on a claim in progress: approve, decline or refer."""
+    check_request(decision)
+    payout = round(decision.payout, 2)
     record = read_claim(database, claim_id)
     status, earlier = record.row["status"], record.decision
     # After a restart the agent may send a decision again: that one is done.
     if earlier and (earlier.decision, earlier.payout) == (
         decision.decision,
-        round(decision.payout, 2),
+        payout,
     ):
         return claim_of(record)
     if earlier:
@@ -484,21 +536,16 @@ def record_decision(claim_id: str, decision: DecisionIn, database: Db) -> Claim:
             f"Claim {claim_id} is {status}; only a claim in progress can be decided"
         )
     approve = decision.decision == "approve"
-    if approve and decision.payout <= 0:
-        raise HTTPException(
-            HTTPStatus.UNPROCESSABLE_ENTITY, "An approval needs a payout above zero"
-        )
-    if not approve and decision.payout != 0:
-        raise HTTPException(
-            HTTPStatus.UNPROCESSABLE_ENTITY,
-            f"A {decision.decision} has a payout of zero",
-        )
     made = Decision(
-        **{**decision.model_dump(), "payout": round(decision.payout, 2)},
+        **{**decision.model_dump(), "payout": payout},
+        calculation=calculation_for(payout, record) if approve else None,
+        manual_version=known.versions["claims_manual"],
         approval_limit=record.limit,
         decided_at=db.now(),
     )
-    database.execute(insert(db.decisions).values(claim_id=claim_id, **dict(made)))
+    database.execute(
+        insert(db.decisions).values(claim_id=claim_id, **made.model_dump())
+    )
     if not approve:
         status = "decided"
     elif made.payout > record.limit:
@@ -512,9 +559,10 @@ def record_decision(claim_id: str, decision: DecisionIn, database: Db) -> Claim:
     "/api/claims/{claim_id}/payout", operation_id="calculate_payout", dependencies=AGENT
 )
 def calculate_payout(
-    claim_id: str, body: PayoutIn, database: Read, known: Known
+    claim_id: str, body: PayoutIn, database: Autocommit, known: Known
 ) -> Payout:
     """Work out the payout on an approved claim with UnderCover's payout rules."""
+    # The calculation is kept, as an approval must record its payout.
     record = read_claim(database, claim_id)
     policy = known.policies[json.loads(record.row["body"])["policy_id"]]
     rules = Rules(
@@ -522,7 +570,14 @@ def calculate_payout(
         json.loads(known.documents["company"]),
         record.limit,
     )
-    return calculate(policy, body.benefit, body.lines, body.paid_by_others, rules)
+    worked = calculate(policy, body.benefit, body.lines, body.paid_by_others, rules)
+    kept = Calculation(lines=worked.calculation, payout=worked.payout)
+    database.execute(
+        update(db.claims)
+        .where(db.claims.c.claim_id == claim_id)
+        .values(calculation=kept.model_dump())
+    )
+    return worked
 
 
 @app.post(
