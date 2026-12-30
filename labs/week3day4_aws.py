@@ -458,12 +458,26 @@ def enforce_policy(gateway, role):
         "undercover_allow_context_tools": permit(CONTEXT_TARGET, gateway_arn),
         "undercover_payment_limit": payment_limit(gateway_arn),
     }
+    # A failed policy keeps its name, so delete it before creating it again.
+    for policy in find_policies(engine_id):
+        if policy["name"] in policies and policy["status"] == "CREATE_FAILED":
+            agentcore.delete_policy(policyEngineId=engine_id, policyId=policy["policyId"])
+            print(f"Deleted failed policy {policy['name']}")
+    while any(p["status"] in ("CREATE_FAILED", "DELETING") for p in find_policies(engine_id)):
+        time.sleep(3)
+
     existing = {p["name"]: p for p in find_policies(engine_id)}
     for name, statement in policies.items():
         if name in existing:
             policy_id = existing[name]["policyId"]
         else:
-            policy_id = agentcore.create_policy(policyEngineId=engine_id, name=name, definition={"cedar": {"statement": statement}})["policyId"]
+            # The permits are broad on purpose, which the analyzer would otherwise refuse.
+            policy_id = agentcore.create_policy(
+                policyEngineId=engine_id,
+                name=name,
+                definition={"cedar": {"statement": statement}},
+                validationMode="IGNORE_ALL_FINDINGS",
+            )["policyId"]
         wait_for(lambda: agentcore.get_policy(policyEngineId=engine_id, policyId=policy_id), f"Policy {name}")
 
 
