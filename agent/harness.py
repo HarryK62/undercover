@@ -99,6 +99,10 @@ class NoDecision(Exception):
     """The claim agent finished without deciding the claim."""
 
 
+class CantResume(Exception):
+    """A claim's work can't be carried on with after a handler's answer, and why."""
+
+
 class ClaimState(TypedDict):
     """What the graph keeps for one claim."""
 
@@ -252,15 +256,26 @@ def trace(name: str, session: str, tags: list[str]) -> RunnableConfig:
     }
 
 
-def settle(claim: dict[str, Any]) -> str:
-    """Choose what follows the agent's work: nothing for a decline or referral, the
+def finish(runtime: Runtime[ClaimContext]) -> str:
+    """The end of a claim's work, after saving it to memory if there is one."""
+    return "remember" if runtime.store else END
+
+
+def wait_or_finish(claim: dict[str, Any], runtime: Runtime[ClaimContext]) -> str:
+    """Wait for a handler to sign off a claim. Nobody signs off an evaluation's copy, so
+    its work ends."""
+    return finish(runtime) if claim["evaluation_id"] is not None else "sign_off"
+
+
+def settle(claim: dict[str, Any], runtime: Runtime[ClaimContext]) -> str:
+    """Choose what follows the agent's work: its end for a decline or referral, the
     payment for an approval, unless the backend says it needs a sign-off first."""
     decision = claim["decision"]
     if decision is None:
         raise NoDecision(NO_DECISION)
     if decision["decision"] != "approve" or claim["payment"]:
-        return END
-    return "sign_off" if claim["needs_sign_off"] else "pay"
+        return finish(runtime)
+    return wait_or_finish(claim, runtime) if claim["needs_sign_off"] else "pay"
 
 
 def check_result(found: check.Screening) -> str:
@@ -366,9 +381,7 @@ class ClaimNodes:
         kind = "refusal" if message.status == "error" else "tool_result"
         return step(kind, f"{self.route.shown(message.name or '')}: {message.text}")
 
-    def pay(
-        self, state: ClaimState, runtime: Runtime[ClaimContext]
-    ) -> Command[Any] | None:
+    def pay(self, state: ClaimState, runtime: Runtime[ClaimContext]) -> Command[Any]:
         """Pay an approved payout that needs no sign-off. The backend treats a second
         payment as done. If the Gateway refuses it, the claim waits for a handler."""
         claim_id = runtime.context.claim_id
@@ -380,35 +393,33 @@ class ClaimNodes:
         except api.Refused as refused:
             if not refused.by_gateway:
                 raise
-            api.hold_claim(claim_id)
+            held = api.hold_claim(claim_id)
             refusal = f"{self.route.shown('pay_claim')}: {refused}"
             api.record_steps(claim_id, [step("refusal", refusal)])
-            return Command(goto="sign_off")
+            return Command(goto=wait_or_finish(held, runtime))
         paid = f"Paid {money(claim['payment']['amount'])}"
         api.record_steps(claim_id, [step("payment", paid)])
-        return None
+        return Command(goto=finish(runtime))
 
 
-def remember(state: ClaimState, runtime: Runtime[ClaimContext]) -> Command[Any]:
-    """Save the claim and the agent's decision to the customer's memory, then settle the
-    claim. A node of its own, so work carried on later doesn't save them again."""
+def remember(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
+    """Save the claim and its decision to the customer's memory, once its work is done.
+    A decision waiting for a sign-off isn't the last word on the claim."""
     claim = api.get_claim(runtime.context.claim_id)
-    then = settle(claim)
     # A copy may be worked by name, outside its evaluation.
     if runtime.store and claim["evaluation_id"] is None:
         saved = memory.save(runtime.store, claim)
         if saved:
             api.record_steps(claim["claim_id"], [step("memory_save", saved)])
-    return Command(goto=then)
 
 
-def sign_off(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
+def sign_off(state: ClaimState, runtime: Runtime[ClaimContext]) -> Command[Any]:
     """Wait for a handler to sign off a payout the agent can't pay, which pays it.
 
-    On resume LangGraph runs this node again from the top, so it does nothing but
+    On resume LangGraph runs this node again from the top, so nothing comes before the
     wait."""
     answer = interrupt({"claim_id": runtime.context.claim_id})
-    return {"signed_off_by": answer["handler_id"]}
+    return Command(update={"signed_off_by": answer["handler_id"]}, goto=finish(runtime))
 
 
 def refer(state: ClaimState, runtime: Runtime[ClaimContext]) -> None:
@@ -429,7 +440,7 @@ def begin(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
     claim = api.get_claim(runtime.context.claim_id)
     decision = claim["decision"]
     if decision and decision["decision"] == "approve":
-        return settle(claim)
+        return settle(claim, runtime)
     return "check"
 
 
@@ -438,14 +449,11 @@ def after_check(state: ClaimState) -> str:
 
 
 def after_agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> str:
-    """Run the tools the model asked for, or settle the claim, after saving it to
-    memory if there is one."""
+    """Run the tools the model asked for, or settle the claim."""
     last = state["messages"][-1]
     if isinstance(last, AIMessage) and last.tool_calls:
         return "tools"
-    if runtime.store:
-        return "remember"
-    return settle(api.get_claim(runtime.context.claim_id))
+    return settle(api.get_claim(runtime.context.claim_id), runtime)
 
 
 def tool_route() -> Route:
@@ -472,28 +480,22 @@ def claim_graphs(
     builder.add_node("refer", refer, retry_policy=retry(httpx.TransportError))
     builder.add_node("agent", nodes.agent, retry_policy=retry(model_failed))
     builder.add_node("tools", nodes.tools, retry_policy=retry(httpx.TransportError))
-    builder.add_node(
-        "remember",
-        remember,
-        retry_policy=retry(httpx.TransportError),
-        destinations=("sign_off", "pay", END),
-    )
-    builder.add_node("sign_off", sign_off)
+    builder.add_node("remember", remember, retry_policy=retry(httpx.TransportError))
+    builder.add_node("sign_off", sign_off, destinations=("remember", END))
     builder.add_node(
         "pay",
         nodes.pay,
         retry_policy=retry(httpx.TransportError),
-        destinations=("sign_off",),
+        destinations=("sign_off", "remember", END),
     )
 
-    builder.add_conditional_edges(START, begin, ["check", "sign_off", "pay", END])
+    settled = ["sign_off", "pay", "remember", END]
+    builder.add_conditional_edges(START, begin, ["check", *settled])
     builder.add_conditional_edges("check", after_check, ["refer", "agent"])
     builder.add_edge("refer", END)
-    builder.add_conditional_edges(
-        "agent", after_agent, ["tools", "remember", "sign_off", "pay", END]
-    )
+    builder.add_conditional_edges("agent", after_agent, ["tools", *settled])
     builder.add_edge("tools", "agent")
-    builder.add_edge("sign_off", END)
+    builder.add_edge("remember", END)
     return lambda: builder.compile(checkpointer=new_saver(), store=store)
 
 
@@ -518,8 +520,7 @@ def thread(claim_id: str, thread_id: str, run_id: int | None) -> RunnableConfig:
 
 
 def clear_copy(claim: dict[str, Any], graph: ClaimGraph, thread_id: str) -> None:
-    """Clear a finished copy's saved progress. Nobody signs off an evaluation's copy,
-    so even one held for a sign-off is finished."""
+    """Clear a finished copy's saved progress."""
     saver = graph.checkpointer
     if claim["evaluation_id"] is not None and isinstance(saver, BaseCheckpointSaver):
         saver.delete_thread(thread_id)
@@ -587,16 +588,31 @@ def work_claim(claim_id: str, graph: ClaimGraph, run_id: int | None) -> Outcome:
         return attempt(claim_id, work, run_id)
 
 
-def continue_claim(claim_id: str, graph: ClaimGraph) -> None:
-    """Finish the work on a claim a handler has signed off, once nothing else in this
-    process is working it. The sign-off paid it, so what is left is to end its thread.
-    One left for a handler after its last attempt failed has no thread to end."""
+def paused(claim: dict[str, Any], graph: ClaimGraph) -> bool:
+    """Whether a claim's graph has stopped to wait for a handler's answer."""
+    if claim["thread_id"] is None:
+        return False
+    place: RunnableConfig = {"configurable": {"thread_id": claim["thread_id"]}}
+    return bool(graph.get_state(place).interrupts)
+
+
+def answered(claim_id: str, graph: ClaimGraph) -> dict[str, Any]:
+    """Return a paused claim that a handler has signed off, or raise CantResume."""
+    claim = api.get_claim(claim_id)
+    if not claim["sign_off"]:
+        raise CantResume(f"Claim {claim_id} has no answer from a handler")
+    # LangGraph would work a thread with nothing saved from the start.
+    if not paused(claim, graph):
+        raise CantResume(f"Claim {claim_id} isn't paused for a handler")
+    return claim
+
+
+def continue_claim(claim: dict[str, Any], graph: ClaimGraph) -> None:
+    """Carry on with a paused claim a handler has answered, once nothing else in this
+    process is working it. The sign-off paid it, so what is left is to end its work."""
+    claim_id = claim["claim_id"]
+    signed: Command[Any] = Command(resume=claim["sign_off"])
     with in_hand.hold(claim_id, wait=True):
-        claim = api.get_claim(claim_id)
-        if not (claim["sign_off"] and claim["thread_id"]):
-            log.info(f"{claim_id} has nothing to carry on with")
-            return
-        signed: Command[Any] = Command(resume=claim["sign_off"])
         attempt(claim_id, partial(run_thread, claim, graph, None, signed), None)
 
 

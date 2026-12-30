@@ -7,8 +7,9 @@ import pytest
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent import __main__, api, direct, gateway, harness, service, tools
+from agent import __main__, api, direct, gateway, harness, tools
 from agent.tests.stubs import calls, checker, claim_graph, decision
+from agent.tests.test_sign_off import resume
 from backend import agent_service
 from backend.tests.tokens import DANA, MARCUS
 
@@ -242,8 +243,9 @@ def test_a_payment_the_gateway_refuses_waits_for_a_sign_off(
     assert kind == "refusal"
     assert text.startswith("undercover-app___pay_claim: The Gateway refused this")
 
-    monkeypatch.setattr(service, "graphs", lambda: lambda: held)
-    monkeypatch.setattr(agent_service, "resume_claim", service.carry_on_with)
+    monkeypatch.setattr(
+        agent_service, "resume_claim", lambda claim_id: resume(claim_id, held)
+    )
     # Within the app's own limit, so any handler may sign it off.
     signed = api_client.post("/api/claims/CLM-1001/sign-off", headers=MARCUS).json()
     assert (signed["status"], signed["payment"]["amount"]) == ("decided", 1250.0)

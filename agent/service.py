@@ -20,8 +20,10 @@ from pydantic import BaseModel, Field
 from agent import api, improver, improver_api
 from agent.dispatcher import dispatch
 from agent.harness import (
+    CantResume,
     ClaimGraph,
     Saver,
+    answered,
     claim_graphs,
     continue_claim,
     model,
@@ -91,12 +93,9 @@ def new_saver() -> Saver:
 def graphs(
     version: int | None = None, evaluation: bool = False
 ) -> Callable[[], ClaimGraph]:
-    """Return what compiles a version's graph for each claim run, built once. A build
-    that fails is tried again next time. A claim that a handler signed off has only
-    its thread to end, which is the same in every version, so it asks for none."""
+    """Return what compiles a version's graph for each claim run, or the current
+    version's, built once. A build that fails is tried again next time."""
     with building:
-        if version is None and built:
-            return next(iter(built.values()))
         if version is not None and (version, evaluation) in built:
             return built[version, evaluation]
         used = (
@@ -104,6 +103,8 @@ def graphs(
             if version
             else api.get_current_configuration()
         )
+        if (used["version"], evaluation) in built:
+            return built[used["version"], evaluation]
         made = claim_graphs(
             model(used),
             model(api.get_check_setup()),
@@ -156,11 +157,6 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="UnderCover Agent", lifespan=lifespan)
 
 
-def carry_on_with(claim_id: str) -> None:
-    """Finish with a claim a handler has signed off, beside any dispatch."""
-    continue_claim(claim_id, graphs()())
-
-
 @app.get("/health", operation_id="health")
 def health() -> dict[str, str]:
     """Check that the agent's service is running."""
@@ -169,8 +165,13 @@ def health() -> dict[str, str]:
 
 @app.post("/claims/{claim_id}/resume", operation_id="resume_claim", status_code=202)
 def resume_claim(claim_id: str, tasks: BackgroundTasks) -> dict[str, str]:
-    """Carry on with a claim in the background, such as one a handler signed off."""
-    tasks.add_task(carry_on_with, claim_id)
+    """Carry on in the background with a paused claim a handler has signed off."""
+    graph = graphs()()
+    try:
+        claim = answered(claim_id, graph)
+    except CantResume as refused:
+        raise HTTPException(HTTPStatus.CONFLICT, str(refused)) from refused
+    tasks.add_task(continue_claim, claim, graph)
     return {"claim_id": claim_id}
 
 

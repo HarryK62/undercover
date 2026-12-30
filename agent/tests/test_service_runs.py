@@ -99,10 +99,16 @@ def test_a_sign_off_is_paid_during_a_dispatch(
     graph = claim_graph(llm, saver)
     harness.work_claim("CLM-1003", graph, None)
     monkeypatch.setattr(service, "graphs", lambda *_: lambda: graph)
-    monkeypatch.setattr(agent_service, "resume_claim", service.carry_on_with)
+    monkeypatch.setattr(
+        agent_service,
+        "resume_claim",
+        lambda claim_id: agent.post(f"/claims/{claim_id}/resume"),
+    )
     agent.post("/dispatches", json={"agents": 3})
     wait_for(lambda: latest(api_client))
-    api_client.post("/api/claims/CLM-1003/sign-off", headers=DANA)
+    signed = api_client.post("/api/claims/CLM-1003/sign-off", headers=DANA).json()
+    thread = harness.thread("CLM-1003", signed["thread_id"], None)
+    assert graph.get_state(thread).next == ()
     assert latest(api_client)["status"] == "running"
     paid = api_client.get("/api/claims/CLM-1003").json()
     assert paid["payment"]["amount"] == 3750.0

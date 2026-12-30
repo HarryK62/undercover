@@ -127,7 +127,7 @@ def test_a_sign_off_pays_with_four_statements_in_one_transaction(client, sent):
     sent.commits = 0
     reply = sign_off(client)
     assert reply.status_code == 200
-    assert sent.statements == ["SELECT", "INSERT", "INSERT", "UPDATE"]
+    assert sent.statements == ["SELECT", "UPDATE", "INSERT", "INSERT"]
     assert sent.commits == 1
     claim = reply.json()
     assert claim["status"] == "decided"
@@ -144,7 +144,7 @@ def test_a_payment_sends_four_statements_in_one_transaction(client, sent):
     reply = client.post("/api/claims/CLM-1003/payment", json={"amount": 420})
     assert reply.status_code == 200
     # The limit is read first, on its own.
-    assert sent.statements == ["SELECT", "SELECT", "INSERT", "UPDATE"]
+    assert sent.statements == ["SELECT", "SELECT", "UPDATE", "INSERT"]
     assert sent.commits == 1
     claim = reply.json()
     assert claim["status"] == "decided"

@@ -62,7 +62,7 @@ test("a handler's sign-off pays the claim", async ({ page, request }) => {
       const received = await request.get(`${AGENT}/received`);
       return (await received.json()) as string[];
     })
-    .toContain("POST /claims/CLM-1003/resume");
+    .toContain("POST /claims/CLM-1003/resume {}");
 });
 
 test("the claim agent's current version is shown", async ({ page }) => {

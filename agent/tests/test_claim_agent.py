@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from agent import api, direct, harness, tools
 from agent.tests.stubs import StubModel, calls, claim_graph, decision, timeouts
+from agent.tests.test_sign_off import resume
 from backend import db
 from backend.tests.tokens import DANA
 
@@ -466,7 +467,7 @@ def test_the_time_on_a_claim_leaves_out_the_wait_for_a_sign_off(
     clock[0] += timedelta(hours=1)
     api_client.post("/api/claims/CLM-1001/sign-off", headers=DANA)
     graph = claim_graph(calls(reply="Never asked."), saver)
-    harness.continue_claim("CLM-1001", graph)
+    resume("CLM-1001", graph)
     assert claim(api_client)["payment"]["amount"] == 1250.0
     assert [p["seconds"] for p in recorded(db.work_periods)] == [5.0, 5.0]
 

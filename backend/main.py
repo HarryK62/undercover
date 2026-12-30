@@ -126,21 +126,6 @@ def set_status(database: Connection, claim_id: str, status: Status) -> None:
     )
 
 
-def record_payment(
-    database: Connection, claim_id: str, amount: float, signed: SignOff | None
-) -> Payment:
-    """Pay a claim, recording who signed it off and when, from our own record."""
-    payment = Payment(
-        amount=amount,
-        signed_off_by=signed and signed.handler_id,
-        signed_off_at=signed and signed.signed_off_at,
-        paid_at=db.now(),
-    )
-    database.execute(insert(db.payments).values(claim_id=claim_id, **dict(payment)))
-    set_status(database, claim_id, "decided")
-    return payment
-
-
 @dataclass(frozen=True)
 class Record:
     """A claim as stored, with its decision, payment and sign-off, and the approval
@@ -153,6 +138,34 @@ class Record:
     limit: float
     # The improver's round an evaluation's copy is part of, if any.
     round_id: int | None
+
+
+def move(database: Connection, record: Record, status: Status, **changes: Any) -> None:
+    """Move a claim on from the status it was read with, or refuse if another request
+    has moved it since. Of two at the same moment, the database lets one through."""
+    c, before = db.claims.c, record.row["status"]
+    moved = database.execute(
+        update(db.claims)
+        .where(c.claim_id == record.row["claim_id"], c.status == before)
+        .values(status=status, **changes)
+    ).rowcount
+    if not moved:
+        claim_id = record.row["claim_id"]
+        raise conflict(f"Claim {claim_id} isn't {before} any more. Look at it again.")
+
+
+def record_payment(
+    database: Connection, claim_id: str, amount: float, signed: SignOff | None
+) -> Payment:
+    """Pay a claim, recording who signed it off and when, from our own record."""
+    payment = Payment(
+        amount=amount,
+        signed_off_by=signed and signed.handler_id,
+        signed_off_at=signed and signed.signed_off_at,
+        paid_at=db.now(),
+    )
+    database.execute(insert(db.payments).values(claim_id=claim_id, **dict(payment)))
+    return payment
 
 
 def joined(table: Table) -> list[Any]:
@@ -551,7 +564,7 @@ def record_decision(
     elif made.payout > record.limit:
         status = "awaiting_signoff"
     if status != "in_progress":
-        set_status(database, claim_id, status)
+        move(database, record, status)
     return claim_of(with_status(record, status, decision=made))
 
 
@@ -615,6 +628,7 @@ def pay_claim(claim_id: str, payment: PaymentIn, database: Db) -> Claim:
             "The claim is waiting for sign-off, "
             "and the payment is made when a handler signs off."
         )
+    move(database, record, "decided")
     made = record_payment(database, claim_id, decision.payout, None)
     return claim_of(with_status(record, "decided", payment=made))
 
@@ -635,15 +649,12 @@ def hold_claim(claim_id: str, database: Db) -> Claim:
             f"Claim {claim_id} is {status}; only an approved, unpaid claim in progress "
             "can wait for a sign-off"
         )
-    set_status(database, claim_id, "awaiting_signoff")
+    move(database, record, "awaiting_signoff")
     return claim_of(with_status(record, "awaiting_signoff"))
 
 
-@app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
-def sign_off(
-    claim_id: str, handler: SignedIn, database: Db, tasks: BackgroundTasks
-) -> Claim:
-    """Sign off an approved payout waiting for a handler, which pays it."""
+def signed_off(database: Connection, claim_id: str, handler: Handler) -> Claim:
+    """Record a sign-off and pay the claim, while it waits for a handler."""
     record = read_claim(database, claim_id)
     status, decision = record.row["status"], record.decision
     if record.row["evaluation_id"] is not None:
@@ -664,14 +675,23 @@ def sign_off(
             HTTPStatus.FORBIDDEN,
             f"{handler.name} can't sign off payouts over the limit",
         )
+    move(database, record, "decided")
     signed = SignOff(handler_id=handler.handler_id, signed_off_at=db.now())
     database.execute(insert(db.sign_offs).values(claim_id=claim_id, **dict(signed)))
     paid = record_payment(database, claim_id, decision.payout, signed)
-    # The agent hears of the sign-off only once it is saved. FastAPI runs a
-    # background task before the request's own commit, so commit here.
-    database.commit()
-    tasks.add_task(agent_service.resume_claim, claim_id)
     return claim_of(with_status(record, "decided", sign_off=signed, payment=paid))
+
+
+@app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")
+async def sign_off(
+    claim_id: str, handler: SignedIn, request: Request, tasks: BackgroundTasks
+) -> Claim:
+    """Sign off an approved payout waiting for a handler, which pays it."""
+    # In a transaction of its own, so the agent hears of the sign-off once it is saved
+    # and the request holds no connection while it asks.
+    claim = await in_turn(request, lambda db: signed_off(db, claim_id, handler))
+    tasks.add_task(agent_service.resume_claim, claim_id)
+    return claim
 
 
 @app.post("/api/runs", operation_id="create_run", dependencies=AGENT)

@@ -1,3 +1,4 @@
+import contextlib
 import threading
 
 import httpx
@@ -8,10 +9,12 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent import api, harness, service
 from agent.tests.stubs import calls, claim_graph, decision
 from backend import agent_service, main
+from backend.tests.test_configuration import add_version
 from backend.tests.tokens import signed_in
 
 # Before the fixture that stops the service getting ready when a test starts it.
 get_ready = service.get_ready
+real_graphs = service.graphs
 
 
 def claim(client, claim_id="CLM-1003"):
@@ -42,10 +45,19 @@ def next_node(graph, client):
     return graph.get_state(harness.thread("CLM-1003", thread, None)).next
 
 
+def resume(claim_id, graph):
+    """What the agent's service does when it is asked to resume a claim."""
+    harness.continue_claim(harness.answered(claim_id, graph), graph)
+
+
 def through_the_service(monkeypatch, graph):
-    """Send the backend's word of a sign-off to the agent's service, in the test."""
-    monkeypatch.setattr(service, "graphs", lambda: lambda: graph)
-    monkeypatch.setattr(agent_service, "resume_claim", service.carry_on_with)
+    """Have a sign-off resume the claim, in the test."""
+
+    def told(claim_id):
+        with contextlib.suppress(harness.CantResume):
+            resume(claim_id, graph)
+
+    monkeypatch.setattr(agent_service, "resume_claim", told)
 
 
 def test_a_payout_over_the_limit_pauses_for_a_sign_off(api_client):
@@ -91,7 +103,9 @@ def test_a_sign_off_pays_the_claim_and_the_agent_only_finishes(
     state = graph.get_state(harness.thread("CLM-1003", signed["thread_id"], None))
     assert state.next == ()
     assert state.values["signed_off_by"] == "HND-01"
-    service.carry_on_with("CLM-1003")
+    # Its work has ended, so there is nothing to resume.
+    with pytest.raises(harness.CantResume, match="CLM-1003 isn't paused"):
+        harness.answered("CLM-1003", graph)
     assert (paying, payments(api_client)) == ([], [])
     assert claim(api_client) == signed
 
@@ -113,8 +127,11 @@ def test_a_sign_off_after_the_saved_progress_is_lost_works_nothing(
     # As when the service restarts with its checkpoints in memory.
     held(InMemorySaver())
     never = calls(reply="Never asked.")
-    through_the_service(monkeypatch, claim_graph(never, InMemorySaver()))
+    empty = claim_graph(never, InMemorySaver())
+    through_the_service(monkeypatch, empty)
     signed = sign_off(api_client)
+    with pytest.raises(harness.CantResume, match="CLM-1003 isn't paused"):
+        harness.answered("CLM-1003", empty)
     assert claim(api_client) == signed
     assert (never.seen, paying) == ([], [])
 
@@ -164,38 +181,59 @@ def test_a_resume_after_a_sign_off_sends_three_requests(api_client, monkeypatch)
     assert claim(api_client)["payment"]["amount"] == 3750.0
 
 
-def test_the_service_answers_at_once(api_client, monkeypatch):
-    carried = []
-    monkeypatch.setattr(service, "carry_on_with", carried.append)
+@pytest.fixture
+def agent(monkeypatch):
+    """The agent's service, on a graph the test chooses."""
+    graphs = []
+    monkeypatch.setattr(service, "graphs", lambda: lambda: graphs[-1])
     with TestClient(service.app) as client:
-        assert client.get("/health").json() == {"status": "ok"}
-        response = client.post("/claims/CLM-1003/resume")
+        yield client, graphs
+
+
+def test_the_service_takes_a_paused_claim(api_client, agent):
+    client, graphs = agent
+    graph, _ = held(InMemorySaver())
+    graphs.append(graph)
+    sign_off(api_client)
+    assert client.get("/health").json() == {"status": "ok"}
+    response = client.post("/claims/CLM-1003/resume")
     assert (response.status_code, response.json()) == (202, {"claim_id": "CLM-1003"})
-    assert carried == ["CLM-1003"]
+    assert next_node(graph, api_client) == ()
+    # Its work has ended, so it isn't paused any more.
+    assert client.post("/claims/CLM-1003/resume").status_code == 409
 
 
-def test_the_service_skips_a_claim_not_signed_off(api_client, monkeypatch):
+def test_the_service_refuses_a_claim_that_isnt_paused(api_client, agent):
+    client, graphs = agent
     never = calls(reply="Never asked.")
-    graph = claim_graph(never, InMemorySaver())
-    monkeypatch.setattr(service, "graphs", lambda: lambda: graph)
-    service.carry_on_with("CLM-1001")
+    graphs.append(claim_graph(never, InMemorySaver()))
+    held(InMemorySaver())
+    for claim_id, why in (
+        ("CLM-1001", "Claim CLM-1001 has no answer from a handler"),
+        ("CLM-1003", "Claim CLM-1003 has no answer from a handler"),
+    ):
+        refused = client.post(f"/claims/{claim_id}/resume")
+        assert (refused.status_code, refused.json()["detail"]) == (409, why)
+    sign_off(api_client)
+    # Signed off, with nothing saved on its thread.
+    refused = client.post("/claims/CLM-1003/resume")
+    assert refused.json()["detail"] == "Claim CLM-1003 isn't paused for a handler"
     assert claim(api_client, "CLM-1001")["status"] == "waiting"
     assert never.seen == []
 
 
-def test_a_resume_waits_for_a_claim_still_being_worked(api_client, monkeypatch):
-    # A handler may sign off just before the agent's graph has paused.
+def test_a_resume_waits_for_a_claim_still_being_worked(api_client):
+    # A handler may sign off just before the agent has finished with the claim.
     graph, _ = held(InMemorySaver())
     sign_off(api_client)
-    monkeypatch.setattr(service, "graphs", lambda: lambda: graph)
-    resume = threading.Thread(target=service.carry_on_with, args=("CLM-1003",))
+    resuming = threading.Thread(target=resume, args=("CLM-1003", graph))
     with harness.in_hand.hold("CLM-1003", wait=False):
         assert harness.work_claim("CLM-1003", graph, None).line == "CLM-1003: skipped"
-        resume.start()
-        resume.join(0.3)
-        assert resume.is_alive()
+        resuming.start()
+        resuming.join(0.3)
+        assert resuming.is_alive()
         assert next_node(graph, api_client) == ("sign_off",)
-    resume.join(10)
+    resuming.join(10)
     assert next_node(graph, api_client) == ()
 
 
@@ -205,7 +243,7 @@ def test_a_claim_signed_off_as_its_graph_pauses_is_left_for_the_resume(api_clien
     result = harness.attempt("CLM-1003", lambda: sign_off(api_client) and None, None)
     assert result.status == "decided"
     assert next_node(graph, api_client) == ("sign_off",)
-    harness.continue_claim("CLM-1003", graph)
+    resume("CLM-1003", graph)
     assert next_node(graph, api_client) == ()
 
 
@@ -280,7 +318,7 @@ def test_the_service_builds_its_graph_as_it_starts(api_client, monkeypatch):
 
 
 def test_a_graph_that_fails_to_build_at_start_is_built_by_the_first_resume(
-    api_client, monkeypatch, nothing_built
+    api_client, monkeypatch, nothing_built, agent
 ):
     graph, _ = held(InMemorySaver())
     builds = iter([OSError("Supabase is down"), graph])
@@ -291,11 +329,24 @@ def test_a_graph_that_fails_to_build_at_start_is_built_by_the_first_resume(
             raise built
         return lambda: built
 
+    client, _ = agent
+    monkeypatch.setattr(service, "graphs", real_graphs)
     monkeypatch.setattr(service, "claim_graphs", build)
     get_ready()
-    monkeypatch.setattr(agent_service, "resume_claim", service.carry_on_with)
     sign_off(api_client)
-    assert claim(api_client)["payment"]["amount"] == 3750.0
+    assert client.post("/claims/CLM-1003/resume").status_code == 202
+    assert next_node(graph, api_client) == ()
+
+
+def test_a_resume_uses_the_current_version(api_client, monkeypatch, nothing_built):
+    built = []
+    monkeypatch.setattr(
+        service, "claim_graphs", lambda _, __, used, *___, **____: built.append(used)
+    )
+    service.graphs()
+    add_version(instructions="The second version.")
+    service.graphs()
+    assert [used["version"] for used in built] == [1, 2]
 
 
 class CountingSaver(InMemorySaver):
@@ -310,15 +361,16 @@ class CountingSaver(InMemorySaver):
         return super().get_tuple(config)
 
 
-def test_a_resume_loads_the_checkpoint_once(api_client, monkeypatch):
-    # On Supabase a load is about three round trips.
+def test_a_resume_loads_the_checkpoint_twice(api_client, monkeypatch):
+    # To see that the claim is paused, and to carry on. On Supabase a load is about
+    # three round trips.
     saver = CountingSaver()
     graph, _ = held(saver)
     through_the_service(monkeypatch, graph)
     saver.loads = 0
     sign_off(api_client)
     assert claim(api_client)["payment"]["amount"] == 3750.0
-    assert saver.loads == 1
+    assert saver.loads == 2
 
 
 def stop_once_paid(monkeypatch):

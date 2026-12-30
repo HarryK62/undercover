@@ -5,10 +5,11 @@ from collections.abc import Iterable
 
 import pytest
 from botocore.exceptions import EndpointConnectionError
+from httpx import ConnectError
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.base import BaseStore, Op, PutOp, Result, SearchItem, SearchOp
 
-from agent import harness, memory, service
+from agent import api, harness, memory, service
 from agent.tests.stubs import calls, checker, claim_graph, decision, screening
 from backend.tests.tokens import DANA
 
@@ -126,20 +127,21 @@ def test_an_evaluation_has_no_memory(api_client, remembered):
     assert remembered.saved == []
 
 
-def test_a_sign_off_doesnt_save_again(api_client, remembered):
+def test_a_claim_is_saved_once_it_is_signed_off(api_client, remembered):
     saver = InMemorySaver()
     graph, outcome = work(
         calls(decision("approve", 3750), reply="Waiting."), "CLM-1003", saver
     )
     assert outcome.status == "awaiting_signoff"
-    assert len(remembered.saved) == 2
+    # The decision isn't final until a handler has signed it off.
+    assert remembered.saved == []
     api_client.post("/api/claims/CLM-1003/sign-off", headers=DANA)
-    harness.continue_claim("CLM-1003", graph)
+    harness.continue_claim(harness.answered("CLM-1003", graph), graph)
     assert claim(api_client, "CLM-1003")["status"] == "decided"
     assert len(remembered.saved) == 2
 
 
-def test_a_restart_after_the_save_doesnt_save_again(
+def test_a_claim_stopped_before_its_payment_is_saved_once(
     api_client, remembered, monkeypatch
 ):
     def stopped(*_):
@@ -154,10 +156,26 @@ def test_a_restart_after_the_save_doesnt_save_again(
     saver = InMemorySaver()
     with pytest.raises(KeyboardInterrupt):
         work(calls(decision("approve", 243), reply="Approved."), saver=saver)
-    assert len(remembered.saved) == 2
+    assert remembered.saved == []
     monkeypatch.setattr(harness.direct, "call", real)
     _, outcome = work(calls(reply="Never asked."), saver=saver)
     assert outcome.line == "CLM-1005: approve $243.00 (decided)"
+    assert len(remembered.saved) == 2
+
+
+def test_a_claim_paid_by_its_second_attempt_is_saved_once(
+    api_client, remembered, monkeypatch
+):
+    real = api.pay_claim
+
+    def unreachable(*_):
+        raise ConnectError("The backend can't be reached")
+
+    monkeypatch.setattr(api, "pay_claim", unreachable)
+    _, outcome = work(calls(decision("approve", 243), reply="Approved."))
+    assert (outcome.status, remembered.saved) == ("waiting", [])
+    monkeypatch.setattr(api, "pay_claim", real)
+    assert work(calls(reply="Never asked."))[1].status == "decided"
     assert len(remembered.saved) == 2
 
 

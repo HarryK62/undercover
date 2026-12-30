@@ -19,6 +19,7 @@ from agent.tests.stubs import (
     decision,
     screening,
 )
+from agent.tests.test_sign_off import resume
 from backend import db
 from backend.tests.tokens import DANA
 
@@ -216,14 +217,14 @@ def test_a_referral_lost_on_the_network_isnt_checked_again(api_client, monkeypat
 
 def test_a_claim_carried_on_isnt_checked_again(api_client):
     saver, check = InMemorySaver(), checker()
-    stopping = calls(decision("approve", 3750), reply="Waiting.")
+    stopping = calls(("get_claim", {}), reply="Never asked.")
     stopping.stop_at = 2
     with pytest.raises(KeyboardInterrupt):
         work(stopping, check, "CLM-1003", saver)
-    rest = calls(reply="Waiting.")
+    rest = calls(decision("approve", 3750), reply="Waiting.")
     assert work(rest, check, "CLM-1003", saver).status == "awaiting_signoff"
     api_client.post("/api/claims/CLM-1003/sign-off", headers=DANA)
-    harness.continue_claim("CLM-1003", claim_graph(never(), saver, check))
+    resume("CLM-1003", claim_graph(never(), saver, check))
     assert claim(api_client, "CLM-1003")["payment"]["amount"] == 3750
     assert len(check.seen) == 1
 

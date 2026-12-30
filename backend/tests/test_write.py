@@ -1,4 +1,9 @@
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import httpx
 import pytest
+from sqlalchemy import select
 
 from backend import agent_service, db, main
 from backend.tests import decisions
@@ -110,34 +115,68 @@ def test_a_second_sign_off_is_refused(client):
     assert client.get(f"/api/claims/{claim_id}").json() == signed.json()
 
 
-def test_the_agent_is_told_at_its_address(monkeypatch):
-    sent = []
-    monkeypatch.setattr(
-        agent_service.httpx, "post", lambda url, timeout: sent.append(url)
-    )
+def test_the_agent_is_told_at_its_address(service, monkeypatch):
+    sent, _ = service
     monkeypatch.setenv("UNDERCOVER_AGENT", "http://127.0.0.1:8003")
     resume_claim("CLM-1001")
     monkeypatch.delenv("UNDERCOVER_AGENT")
     resume_claim("CLM-1002")
-    assert sent == [
+    assert [url for url, _ in sent] == [
         "http://127.0.0.1:8003/claims/CLM-1001/resume",
         "http://127.0.0.1:8002/claims/CLM-1002/resume",
     ]
 
 
-def test_a_sign_off_pays_if_the_agent_cant_be_reached(client, monkeypatch, caplog):
-    def refused(url, timeout):
-        raise agent_service.httpx.ConnectError("refused")
-
-    monkeypatch.setattr(agent_service.httpx, "post", refused)
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (httpx.ConnectError("refused"), "The agent's service isn't running"),
+        (httpx.ReadTimeout("slow"), "The agent's service isn't running"),
+        (httpx.Response(409, json={"detail": "It isn't paused"}), "It isn't paused"),
+    ],
+)
+def test_a_sign_off_pays_whatever_happens_to_the_call_to_the_agent(
+    client, service, monkeypatch, caplog, answer
+):
+    (_, replies), (reply, said) = service, answer
+    replies.append(reply)
     monkeypatch.setattr(agent_service, "resume_claim", resume_claim)
     claim_id = started(client)
     decide(client, claim_id, "approve", 1250)
     signed = client.post(f"/api/claims/{claim_id}/sign-off", headers=DANA)
     assert signed.status_code == 200
-    assert "The agent wasn't told about CLM-1001" in caplog.text
+    assert f"The agent didn't carry on with CLM-1001: {said}" in caplog.text
     paid = client.get(f"/api/claims/{claim_id}").json()
+    assert paid == signed.json()
     assert (paid["status"], paid["payment"]["amount"]) == ("decided", 1250)
+
+
+def at_once(client, monkeypatch, *requests):
+    """Send requests that all read the claim before any of them writes to it."""
+    together, real = threading.Barrier(len(requests)), main.read_claim
+
+    def read(database, claim_id):
+        record = real(database, claim_id)
+        together.wait(10)
+        return record
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor() as pool:
+        patch.setattr(main, "read_claim", read)
+        sent = [pool.submit(client.post, path, **more) for path, more in requests]
+        return [reply.result() for reply in sent]
+
+
+def test_two_sign_offs_at_the_same_moment_pay_once(client, told, monkeypatch):
+    claim_id = started(client)
+    decide(client, claim_id, "approve", 1250)
+    request = (f"/api/claims/{claim_id}/sign-off", {"headers": DANA})
+    replies = at_once(client, monkeypatch, request, request)
+    assert sorted(reply.status_code for reply in replies) == [200, 409]
+    (refused,) = [reply for reply in replies if reply.is_error]
+    assert "isn't awaiting_signoff any more" in refused.json()["detail"]
+    assert told == [claim_id]
+    with db.session() as database:
+        assert len(database.execute(select(db.payments)).all()) == 1
 
 
 def test_payout_at_the_limit_needs_no_sign_off(client):

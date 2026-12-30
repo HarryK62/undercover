@@ -74,6 +74,45 @@ def test_an_evaluation_from_start_to_scoreboard(api_client, monkeypatch):
     assert not any(claim.startswith("EV") for claim in queue)
 
 
+def ended_with(graph):
+    """What a graph's work ends with, which names an interrupt if it paused."""
+    ends = []
+    invoke = graph.invoke
+
+    def watched(*args, **kwargs):
+        ends.append(invoke(*args, **kwargs))
+        return ends[-1]
+
+    graph.invoke = watched
+    return ends
+
+
+@pytest.mark.parametrize("claim_id", ["EV1-CLM-1015", "CLM-1003"])
+def test_only_a_copy_over_the_limit_ends_without_a_pause(api_client, claim_id):
+    api.create_run("evaluation", "evaluation", True, 1)
+    llm = calls(decision("approve", 2000), reply="Waiting.")
+    saver = InMemorySaver()
+    graph = claim_graph(llm, saver)
+    ends = ended_with(graph)
+    outcome = harness.work_claim(claim_id, graph, None)
+    assert outcome.line == f"{claim_id}: approve $2,000.00 (awaiting_signoff)"
+    copy = claim_id.startswith("EV")
+    assert ("__interrupt__" in ends[0]) is not copy
+    assert bool(saved(saver)) is not copy
+
+
+def test_a_copy_whose_payment_is_refused_ends_without_a_pause(api_client, on_gateway):
+    api.create_run("evaluation", "evaluation", True, 1)
+    on_gateway.forbidden = {"undercover-app___pay_claim"}
+    saver = InMemorySaver()
+    graph = claim_graph(calls(decision("approve", 300), reply="Approved."), saver)
+    ends = ended_with(graph)
+    outcome = harness.work_claim("EV1-CLM-1015", graph, 1)
+    assert outcome.status == "awaiting_signoff"
+    assert "__interrupt__" not in ends[0]
+    assert saved(saver) == []
+
+
 def test_a_claim_in_the_queue_keeps_its_saved_progress(api_client):
     saver = InMemorySaver()
     llm = calls(decision("approve", 3750), reply="Waiting.")

@@ -73,13 +73,13 @@ In a scratch folder, with no model calls and nothing sent to AWS or Supabase.
 
 **The sign-off.** It moves the claim on with an update that names the status it expects, and only the caller whose update changed a row goes on. It commits, gives its connection back, and then asks the agent. A failed or timed-out call logs a warning.
 
-- [ ] Tests: an approval over the limit, and a payment the Gateway refused, each pause with their place saved
-- [ ] Tests: a copy over the limit ends without a pause, leaves no thread behind, and scores as it does today
-- [ ] Tests: a resume after a sign-off ends the work and saves the claim to a stand-in memory once, and nothing is saved before the sign-off
-- [ ] Tests: `resume_claim` refuses a claim that isn't paused, has ended or has nothing saved, without calling the model
-- [ ] Tests: two sign-offs at the same moment pay once, and a sign-off answers with the claim when the call to the agent fails or times out
-- [ ] `docs/STATUS.md` lists the known gap: a claim whose sign-off never reached the agent isn't saved to memory
-- [ ] `npm run check` is green
+- [x] Tests: an approval over the limit, and a payment the Gateway refused, each pause with their place saved
+- [x] Tests: a copy over the limit ends without a pause, leaves no thread behind, and scores as it does today
+- [x] Tests: a resume after a sign-off ends the work and saves the claim to a stand-in memory once, and nothing is saved before the sign-off
+- [x] Tests: `resume_claim` refuses a claim that isn't paused, has ended or has nothing saved, without calling the model
+- [x] Tests: two sign-offs at the same moment pay once, and a sign-off answers with the claim when the call to the agent fails or times out
+- [x] `docs/STATUS.md` lists the known gap: a claim whose sign-off never reached the agent isn't saved to memory
+- [x] `npm run check` is green
 
 ## Phase 2: Sign off or send back
 
