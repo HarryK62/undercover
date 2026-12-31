@@ -6,10 +6,10 @@ from fastapi.testclient import TestClient
 from jwt import PyJWKClient
 from openrouter.decisions import Decisions
 
-from agent import api, dispatcher, entrypoint, harness
+from agent import api, copilot_entrypoint, dispatcher, entrypoint, harness
 from agent import gateway as gateway_route
 from agent.tests import standin
-from backend import agent_service
+from backend import agent_service, copilot_service
 from backend.main import app
 from backend.tests import tokens
 from backend.tests.jev import Judge
@@ -73,7 +73,9 @@ def off_runtime(monkeypatch):
     """The agent runs as on a laptop, and nothing calls AWS, whatever is in the
     environment."""
     for name in list(os.environ):
-        if name.startswith(("AGENTCORE_CREDENTIAL_", "UNDERCOVER_AGENT")):
+        if name.startswith(
+            ("AGENTCORE_CREDENTIAL_", "UNDERCOVER_AGENT", "UNDERCOVER_COPILOT")
+        ):
             monkeypatch.delenv(name)
 
 
@@ -85,6 +87,23 @@ def agent_ready(monkeypatch):
     ready.set()
     monkeypatch.setattr(entrypoint, "ready", ready)
     return ready
+
+
+@pytest.fixture(autouse=True)
+def copilot_ready(monkeypatch):
+    """The Copilot is ready too, as `agent_ready` has the agent."""
+    ready = threading.Event()
+    ready.set()
+    monkeypatch.setattr(copilot_entrypoint, "ready", ready)
+    return ready
+
+
+@pytest.fixture(autouse=True)
+def copilots_turns(monkeypatch):
+    """The turns our app asked the Copilot for. A test works them itself."""
+    asked = []
+    monkeypatch.setattr(copilot_service, "start", lambda *turn: asked.append(turn))
+    return asked
 
 
 @pytest.fixture

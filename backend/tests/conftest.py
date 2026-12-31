@@ -35,6 +35,8 @@ def no_runtime(monkeypatch):
     """The agent is on this machine, so no test calls AWS."""
     monkeypatch.delenv("UNDERCOVER_AGENT", raising=False)
     monkeypatch.delenv("UNDERCOVER_AGENT_RUNTIME", raising=False)
+    monkeypatch.delenv("UNDERCOVER_COPILOT", raising=False)
+    monkeypatch.delenv("UNDERCOVER_COPILOT_RUNTIME", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -63,21 +65,35 @@ def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
         yield test_client
 
 
+def answered(sent, replies, payload):
+    sent.append(payload)
+    if isinstance(replies[-1], Exception):
+        raise replies[-1]
+    return replies[-1]
+
+
+@pytest.fixture
+def copilots():
+    """The Copilot, as `service` is the agent."""
+    return [], [httpx.Response(200, json={"accepted": True})]
+
+
 @pytest.fixture(autouse=True)
-def service(monkeypatch):
+def service(monkeypatch, copilots):
     """The agent, as a reply the test chooses, and the payloads it was sent. It takes
     all work unless a test says otherwise, and does none of it."""
     sent = []
     replies = [httpx.Response(200, json={"accepted": True})]
 
     def post(url, json, headers, timeout):
+        if url == "http://127.0.0.1:8081/invocations":
+            assert headers == {}
+            asked, answers = copilots
+            return answered(asked, answers, json)
         assert url == "http://127.0.0.1:8080/invocations"
         assert headers == {"Authorization": f"Bearer {tokens.API_KEY}"}
         assert timeout == agent_service.TIMEOUT
-        sent.append(json)
-        if isinstance(replies[-1], Exception):
-            raise replies[-1]
-        return replies[-1]
+        return answered(sent, replies, json)
 
     monkeypatch.setattr(agent_service.httpx, "post", post)
     return sent, replies

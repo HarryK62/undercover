@@ -3,6 +3,7 @@ laptop they are in `.env`."""
 
 import os
 import re
+from collections.abc import Collection
 
 from bedrock_agentcore.identity.auth import requires_api_key
 
@@ -31,6 +32,8 @@ def fetch(provider: str) -> str:
     return value()  # pyright: ignore[reportCallIssue]
 
 
-def fetch_credentials() -> None:
-    """Put every credential in its setting, or none if one can't be fetched."""
-    os.environ.update({name: fetch(value) for name, value in providers().items()})
+def fetch_credentials(names: Collection[str]) -> None:
+    """Put the credentials named in their settings, or none if one can't be fetched."""
+    held = providers()
+    found = {name: fetch(held[name]) for name in names if name in held}
+    os.environ.update(found)

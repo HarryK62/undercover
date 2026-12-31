@@ -1,13 +1,16 @@
 """The operations for the Copilot's conversations. A handler's sign-in opens each one,
 from the dashboard and from the Copilot alike, which works as the handler who asked."""
 
+import logging
 from http import HTTPStatus
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
-from sqlalchemy import Connection, RowMapping
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import RowMapping
 
-from backend import copilot
+from backend import copilot, copilot_service
+from backend.agent_service import NotTaken
 from backend.auth import SignedIn
 from backend.models import (
     Confirmation,
@@ -23,6 +26,8 @@ from backend.models import (
     TurnWork,
 )
 from backend.requests import Autocommit, Read, in_turn
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/copilot/conversations")
 TURN = "/{conversation_id}/turns/{turn_id}"
@@ -42,18 +47,47 @@ def get_conversation(
     return copilot.read(database, handler.handler_id, conversation_id)
 
 
+async def ask_copilot(
+    request: Request,
+    handler_id: str,
+    operation: str,
+    conversation_id: str,
+    turn_id: int,
+) -> Conversation:
+    """Have the Copilot work a turn that is saved, with no connection held, and return
+    the conversation. If it didn't take the turn, the turn fails with the reason. If we
+    can't know, the turn stands: its steps show whether it did."""
+    # It has been checked, as the operation needs a signed-in handler.
+    sign_in = request.headers["Authorization"].partition(" ")[2]
+    try:
+        await run_in_threadpool(
+            copilot_service.start, operation, conversation_id, turn_id, sign_in
+        )
+    except NotTaken as refused:
+        why = refused.detail
+        await in_turn(
+            request,
+            lambda database: copilot.not_taken(
+                database, handler_id, conversation_id, turn_id, why
+            ),
+        )
+    except HTTPException as error:
+        log.warning(f"Turn {turn_id} may not have reached the Copilot: {error.detail}")
+    return await in_turn(
+        request, lambda database: copilot.read(database, handler_id, conversation_id)
+    )
+
+
 @router.post("", operation_id="start_conversation", status_code=HTTPStatus.ACCEPTED)
 async def start_conversation(
     body: MessageIn, handler: SignedIn, request: Request
 ) -> Conversation:
     """Start a conversation with its first message."""
     who = handler.handler_id
-
-    def save(database: Connection) -> Conversation:
-        conversation_id, _ = copilot.start(database, who, body.message)
-        return copilot.read(database, who, conversation_id)
-
-    return await in_turn(request, save)
+    started = await in_turn(
+        request, lambda database: copilot.start(database, who, body.message)
+    )
+    return await ask_copilot(request, who, "start_turn", *started)
 
 
 @router.post(
@@ -66,12 +100,11 @@ async def send_message(
 ) -> Conversation:
     """Send the next message, unless the Copilot is still working on the last one."""
     who = handler.handler_id
-
-    def save(database: Connection) -> Conversation:
-        copilot.send(database, who, conversation_id, body.message)
-        return copilot.read(database, who, conversation_id)
-
-    return await in_turn(request, save)
+    turn_id = await in_turn(
+        request,
+        lambda database: copilot.send(database, who, conversation_id, body.message),
+    )
+    return await ask_copilot(request, who, "start_turn", conversation_id, turn_id)
 
 
 @router.post(
@@ -88,12 +121,15 @@ async def answer_confirmation(
 ) -> Conversation:
     """Answer the confirmation a turn waits for, so that the Copilot carries on."""
     who = handler.handler_id
-
-    def save(database: Connection) -> Conversation:
-        copilot.answer(database, who, conversation_id, turn_id, body.confirmed)
-        return copilot.read(database, who, conversation_id)
-
-    return await in_turn(request, save)
+    await in_turn(
+        request,
+        lambda database: copilot.answer(
+            database, who, conversation_id, turn_id, body.confirmed
+        ),
+    )
+    return await ask_copilot(
+        request, who, "answer_confirmation", conversation_id, turn_id
+    )
 
 
 def working_turn(

@@ -395,8 +395,8 @@ def test_each_claim_run_on_postgres_has_its_own_saver_on_one_pool(monkeypatch):
     pools = []
 
     class Pool:
-        def __init__(self, url):
-            pools.append(url)
+        def __init__(self, url, size):
+            pools.append((url, size))
 
         def open(self):
             pass
@@ -413,7 +413,7 @@ def test_each_claim_run_on_postgres_has_its_own_saver_on_one_pool(monkeypatch):
     second: Any = new_saver()
     assert first is not second
     assert first.conn is second.conn
-    assert pools == ["postgresql://pooler/db"]
+    assert pools == [("postgresql://pooler/db", 4)]
 
 
 def test_the_postgres_checkpointer_has_its_own_small_pool():

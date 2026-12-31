@@ -10,7 +10,7 @@ import sys
 import httpx
 from sqlalchemy import Connection, func, inspect, select, table
 
-from backend import agent_service, db
+from backend import agent_service, copilot_service, db
 
 BACKEND = "http://127.0.0.1:8000/api/health"
 SHOWN = {
@@ -33,6 +33,7 @@ def running() -> list[str]:
     parts = {
         "the backend": BACKEND,
         "the agent": f"{agent_service.url()}/ping",
+        "the Copilot": f"{copilot_service.url()}/ping",
     }
     found = []
     for name, url in parts.items():

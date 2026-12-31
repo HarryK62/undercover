@@ -8,18 +8,16 @@ agent gets ready on its first request instead."""
 
 import logging
 import os
-import random
 import secrets
 import threading
 from http import HTTPStatus
-from typing import Any, ClassVar
+from typing import Any
 
 from bedrock_agentcore import BedrockAgentCoreApp
 from bedrock_agentcore.runtime import RequestContext
-from pydantic import BaseModel, ConfigDict, ValidationError
 from starlette.exceptions import HTTPException
 
-from agent import api, identity, work
+from agent import api, identity, requests, work
 from agent.harness import CantResume
 
 logging.getLogger("agent").setLevel(logging.INFO)
@@ -29,33 +27,17 @@ app = BedrockAgentCoreApp()
 getting_ready = threading.Lock()
 ready = threading.Event()
 
-
-class Operation(BaseModel):
-    """One of the agent's operations, with its inputs. None is optional."""
-
-    model_config = ConfigDict(extra="forbid", strict=True)
-    answer: ClassVar[dict[str, bool]] = {"accepted": True}
-
-    def run(self) -> None:
-        """Take the work, or raise CantTake or CantResume."""
-        raise NotImplementedError
+CREDENTIALS = ("OPENROUTER_API_KEY", api.KEY, "DATABASE_URL")
 
 
-class Health(Operation):
-    answer = {"healthy": True}
-
-    def run(self) -> None:
-        """Nothing more: a request is only answered once the agent is ready."""
-
-
-class WorkRun(Operation):
+class WorkRun(requests.Operation):
     run_id: int
 
     def run(self) -> None:
         work.start_run(app, self.run_id)
 
 
-class WorkRound(Operation):
+class WorkRound(requests.Operation):
     round_id: int
 
     def run(self) -> None:
@@ -69,15 +51,15 @@ class CarryRoundOn(WorkRound):
         work.carry_round_on(app, self.round_id, self.proposal_id)
 
 
-class ResumeClaim(Operation):
+class ResumeClaim(requests.Operation):
     claim_id: str
 
     def run(self) -> None:
         work.resume_claim(app, self.claim_id)
 
 
-OPERATIONS: dict[str, type[Operation]] = {
-    "health": Health,
+OPERATIONS: dict[str, type[requests.Operation]] = {
+    "health": requests.Health,
     "work_run": WorkRun,
     "work_round": WorkRound,
     "carry_round_on": CarryRoundOn,
@@ -96,41 +78,14 @@ def check_key(context: RequestContext) -> None:
         raise HTTPException(HTTPStatus.UNAUTHORIZED, "This needs the agent's key")
 
 
-def read(payload: Any) -> Operation:
-    """The operation a payload asks for, or a 400 that says what is wrong with it."""
-    if not isinstance(payload, dict):
-        raise HTTPException(HTTPStatus.BAD_REQUEST, "The payload isn't an object")
-    inputs = {**payload}
-    name = inputs.pop("operation", None)
-    if not isinstance(name, str) or name not in OPERATIONS:
-        known = ", ".join(OPERATIONS)
-        message = f"There is no operation {name!r}. The operations are {known}."
-        raise HTTPException(HTTPStatus.BAD_REQUEST, message)
-    try:
-        return OPERATIONS[name].model_validate(inputs)
-    except ValidationError as error:
-        wrong = "; ".join(f"{e['loc'][0]}: {e['msg']}" for e in error.errors())
-        raise HTTPException(HTTPStatus.BAD_REQUEST, f"{name}: {wrong}") from error
-
-
-def get_ready() -> None:
-    """Get the agent ready, once in its process. If it fails, the request that asked is
-    answered with the error, and the next one tries again."""
-    with getting_ready:
-        if ready.is_set():
-            return
-        if identity.on_runtime():
-            # Every session's snapshot has the same random numbers to come.
-            random.seed()
-            identity.fetch_credentials()
-        if not os.environ.get(api.KEY):
-            raise RuntimeError(
-                f"{api.KEY} is missing. Add it to .env, as the backend refuses the "
-                "agent without it."
-            )
-        # Opens the checkpointer's pool.
-        work.new_saver()
-        ready.set()
+def prepare() -> None:
+    """Check that the agent's key is there, and open the checkpointer's pool."""
+    if not os.environ.get(api.KEY):
+        raise RuntimeError(
+            f"{api.KEY} is missing. Add it to .env, as the backend refuses the "
+            "agent without it."
+        )
+    work.new_saver()
 
 
 @app.entrypoint
@@ -138,8 +93,8 @@ def invoke(payload: Any, context: RequestContext) -> dict[str, Any]:
     """Answer one request: that the agent has taken the work, or why it can't."""
     if payload != {"operation": "health"}:
         check_key(context)
-    operation = read(payload)
-    get_ready()
+    operation = requests.read(payload, OPERATIONS)
+    requests.get_ready(ready, getting_ready, CREDENTIALS, prepare)
     try:
         operation.run()
     except (work.CantTake, CantResume) as refused:

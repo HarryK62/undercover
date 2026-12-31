@@ -89,16 +89,17 @@ def test_there_is_no_option_to_save(used):
 
 
 @pytest.mark.parametrize("slow", [False, True])
-def test_it_refuses_while_the_app_is_running(used, monkeypatch, slow):
+@pytest.mark.parametrize(("port", "part"), [(8080, "agent"), (8081, "Copilot")])
+def test_it_refuses_while_the_app_is_running(used, monkeypatch, slow, port, part):
     def reply(url, timeout):
-        if ":8000" in url:
+        if f":{port}/" not in url:
             raise httpx.ConnectError("refused")
         if slow:
             raise httpx.ReadTimeout("busy")
         return httpx.Response(200)
 
     monkeypatch.setattr(seed.httpx, "get", reply)
-    with pytest.raises(SystemExit, match="Stop the agent first"):
+    with pytest.raises(SystemExit, match=f"Stop the {part} first"):
         seed.command(["--yes"])
     assert evaluations(used) == 1
 

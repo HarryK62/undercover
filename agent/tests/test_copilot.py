@@ -8,14 +8,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent import api, copilot, copilot_tools
-from agent.tests.handlers import Talk, hold, result, results, says
+from agent.tests.handlers import LOOK, SIGN, Talk, hold, result, results, says
 from backend.main import app as backend_app
 from backend.tests.decisions import decide
 from backend.tests.test_copilot import go_back
 from backend.tests.tokens import DANA, MARCUS
-
-LOOK = ("get_claim", {"claim_id": "CLM-1003"})
-SIGN = ("sign_off", {"claim_id": "CLM-1003"})
 
 
 @pytest.fixture

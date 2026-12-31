@@ -211,7 +211,7 @@ def test_a_pool_that_cant_open_is_closed(monkeypatch):
             closed.append(True)
 
     monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
-    monkeypatch.setattr(harness, "postgres_pool", lambda _: Pool())
+    monkeypatch.setattr(harness, "postgres_pool", lambda *_: Pool())
     with pytest.raises(ConnectionError):
         harness.savers()
     assert closed == [True]

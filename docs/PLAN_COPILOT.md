@@ -139,14 +139,14 @@ If the model asks for two sign-offs at once, the first gets a card and the secon
 
 **On the laptop.** `npm run dev` serves it on 127.0.0.1:8081 with reload, and `npm run seed` refuses while it runs. Its connection pool holds at most two, so the backend, the agent and the Copilot stay at 10 of Supabase's 15.
 
-- [ ] Tests, through Starlette's `TestClient`: importing it opens nothing and starts no thread, and a wrong payload gets a 400 that doesn't repeat the sign-in
-- [ ] Tests: with a stand-in for Identity, it fetches only `OPENROUTER_API_KEY` and `DATABASE_URL`
-- [ ] Tests: a sign-in our app refuses, and another handler's conversation, end before the model is called
-- [ ] Tests: the ping is busy during a turn, and healthy after it finishes, pauses or fails
-- [ ] Tests: a resume with nothing paused doesn't call the model
-- [ ] Tests: a conflict is retried and nothing else is, the session id is the conversation's, and the agent's key is on neither route
-- [ ] Tests: a turn that wasn't taken fails with the reason, and one we can't know about stays working
-- [ ] `npm run check` is green
+- [x] Tests, through Starlette's `TestClient`: importing it opens nothing and starts no thread, and a wrong payload gets a 400 that doesn't repeat the sign-in
+- [x] Tests: with a stand-in for Identity, it fetches only `OPENROUTER_API_KEY` and `DATABASE_URL`
+- [x] Tests: a sign-in our app refuses, and another handler's conversation, end before the model is called
+- [x] Tests: the ping is busy during a turn, and healthy after it finishes, pauses or fails
+- [x] Tests: a resume with nothing paused doesn't call the model
+- [x] Tests: a conflict is retried and nothing else is, the session id is the conversation's, and the agent's key is on neither route
+- [x] Tests: a turn that wasn't taken fails with the reason, and one we can't know about stays working
+- [x] `npm run check` is green
 
 ## Phase 4: The sidebar
 

@@ -14,6 +14,8 @@ from backend.tests.decisions import decide
 from backend.tests.tokens import DANA
 
 ALL = "/api/copilot/conversations"
+LOOK = ("get_claim", {"claim_id": "CLM-1003"})
+SIGN = ("sign_off", {"claim_id": "CLM-1003"})
 HELD = {"CLM-1003": 3750.0, "CLM-1009": 1800.0}
 
 

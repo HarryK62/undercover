@@ -275,6 +275,15 @@ def fail(database: Connection, turn: RowMapping, error: str) -> None:
     move(database, turn, "failed", error=error)
 
 
+def not_taken(
+    database: Connection, handler_id: str, conversation_id: str, turn_id: int, why: str
+) -> None:
+    """Fail a turn the Copilot didn't take, unless it has ended in the meantime."""
+    turn = turn_row(database, handler_id, conversation_id, turn_id)
+    if state_of(turn) == "working":
+        fail(database, turn, why)
+
+
 def add_step(database: Connection, turn: RowMapping, step: CopilotStepIn) -> int:
     return database.execute(
         insert(db.copilot_steps)

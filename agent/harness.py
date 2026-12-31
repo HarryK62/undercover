@@ -180,13 +180,13 @@ def model(configuration: dict[str, Any], **options: Any) -> ChatOpenAI:
     )
 
 
-def postgres_pool(url: str) -> ConnectionPool:
+def postgres_pool(url: str, size: int = POOL_SIZE) -> ConnectionPool:
     """Build the checkpointer's pool of connections, not yet open, with the
     settings LangGraph asks for."""
     return ConnectionPool(
         url,
         min_size=1,
-        max_size=POOL_SIZE,
+        max_size=size,
         timeout=POOL_TIMEOUT,
         open=False,
         kwargs={
@@ -199,7 +199,7 @@ def postgres_pool(url: str) -> ConnectionPool:
     )
 
 
-def savers() -> Callable[[], Saver]:
+def savers(pool_size: int = POOL_SIZE) -> Callable[[], Saver]:
     """Return a function that gives each claim run its checkpointer: on Postgres
     when DATABASE_URL is set, otherwise one in memory that doesn't outlast the
     process. A PostgresSaver holds a lock around every read and write, so each run
@@ -208,7 +208,7 @@ def savers() -> Callable[[], Saver]:
     if not url:
         memory = InMemorySaver()
         return lambda: memory
-    pool = postgres_pool(url)
+    pool = postgres_pool(url, pool_size)
     try:
         pool.open()
         with pool.connection() as connection:
