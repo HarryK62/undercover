@@ -25,6 +25,7 @@ export function useConversation(handlerId: string) {
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [unsaved, setUnsaved] = useState<string | null>(null);
   const seen = useRef<Conversation | null>(null);
 
   const open = useCallback(
@@ -98,6 +99,7 @@ export function useConversation(handlerId: string) {
       return false;
     } finally {
       setSending(false);
+      setUnsaved(null);
     }
   };
 
@@ -106,11 +108,15 @@ export function useConversation(handlerId: string) {
     conversation,
     error,
     sending,
+    /** A message on its way to our app, which can take a few seconds to save it. */
+    unsaved,
     open,
-    send: (message: string) =>
-      ask(id === null ? CONVERSATIONS : `${CONVERSATIONS}/${id}/turns`, {
+    send: (message: string) => {
+      setUnsaved(message);
+      return ask(id === null ? CONVERSATIONS : `${CONVERSATIONS}/${id}/turns`, {
         message,
-      }),
+      });
+    },
     answer: (turnId: number, confirmed: boolean) =>
       ask(`${CONVERSATIONS}/${id ?? ""}/turns/${String(turnId)}/answer`, {
         confirmed,

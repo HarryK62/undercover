@@ -98,6 +98,23 @@ it("sends with Enter, and starts a new line with Shift+Enter", async () => {
   expect(box().disabled).toBe(true);
 });
 
+it("shows a message at once, before our app has saved it", async () => {
+  renderAs(dana, sidebar());
+  routes[`POST ${ALL}`] = talk(atWork);
+  press("Work the queue and tell me what needs me.");
+  expect(screen.queryByText("Hello, Dana.")).toBeNull();
+  expect(
+    screen.getByText("Work the queue and tell me what needs me."),
+  ).toBeDefined();
+  expect(screen.getByText("The Copilot is working")).toBeDefined();
+  await wait();
+  // Then the saved turn stands in its place.
+  expect(
+    screen.queryByText("Work the queue and tell me what needs me."),
+  ).toBeNull();
+  expect(screen.getByText("What needs me?")).toBeDefined();
+});
+
 it("keeps a message our app didn't take, and says why", async () => {
   await reopened({});
   const why = "The Copilot is still working on your last message.";

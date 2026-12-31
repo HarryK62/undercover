@@ -73,6 +73,28 @@ function betweenSteps(turn: Turn): boolean {
   );
 }
 
+/** What shows while the Copilot is thinking, with no card at work. */
+function Thinking() {
+  return (
+    <p className="thinking">
+      <span className="hidden">The Copilot is working</span>
+      <i />
+      <i />
+      <i />
+    </p>
+  );
+}
+
+/** A message that our app hasn't saved yet. */
+export function UnsavedTurn({ message }: Readonly<{ message: string }>) {
+  return (
+    <div className="turn">
+      <p className="said">{message}</p>
+      <Thinking />
+    </div>
+  );
+}
+
 /** A handler's message, and what the Copilot did and said about it. */
 export function CopilotTurn({
   turn,
@@ -94,14 +116,7 @@ export function CopilotTurn({
           ))}
         </ol>
       )}
-      {betweenSteps(turn) && (
-        <p className="thinking">
-          <span className="hidden">The Copilot is working</span>
-          <i />
-          <i />
-          <i />
-        </p>
-      )}
+      {betweenSteps(turn) && <Thinking />}
       {turn.confirmation && (
         <Confirm
           asked={turn.confirmation}

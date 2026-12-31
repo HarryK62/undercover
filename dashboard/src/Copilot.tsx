@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Conversation, ConversationSummary } from "./copilotApi";
 import { CONVERSATIONS } from "./copilotApi";
-import { CopilotTurn } from "./CopilotTurn";
+import { CopilotTurn, UnsavedTurn } from "./CopilotTurn";
 import { when } from "./format";
 import { useHandler } from "./handler";
 import { Icon } from "./Icon";
@@ -82,17 +82,17 @@ function Earlier({
 }
 
 /** Keep the newest of a conversation in view, unless the handler has scrolled up. */
-function useNewest(conversation: Conversation | null) {
+function useNewest(conversation: Conversation | null, unsaved: string | null) {
   const log = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const turns = conversation?.turns.length;
   useEffect(() => {
     following.current = true;
-  }, [turns]);
+  }, [turns, unsaved]);
   useEffect(() => {
     const element = log.current;
     if (element && following.current) element.scrollTop = element.scrollHeight;
-  }, [conversation]);
+  }, [conversation, unsaved]);
   const onScroll = () => {
     const element = log.current;
     if (!element) return;
@@ -117,10 +117,10 @@ function blockedBy(
 /** The Copilot, beside every page. */
 export function Copilot({ onClose }: Readonly<{ onClose: () => void }>) {
   const handler = useHandler();
-  const { id, conversation, error, sending, open, send, answer } =
+  const { id, conversation, error, sending, unsaved, open, send, answer } =
     useConversation(handler.handler_id);
   const [listing, setListing] = useState(false);
-  const { log, onScroll } = useNewest(conversation);
+  const { log, onScroll } = useNewest(conversation, unsaved);
   const opening = id !== null && conversation === null;
   const change = (next: string | null) => {
     open(next);
@@ -171,7 +171,7 @@ export function Copilot({ onClose }: Readonly<{ onClose: () => void }>) {
       </header>
       <div className="copilot-log" ref={log} onScroll={onScroll}>
         {listing && <Earlier current={id} onOpen={change} />}
-        {!listing && id === null && (
+        {!listing && id === null && unsaved === null && (
           <Greeting
             busy={sending}
             onAsk={(question) => {
@@ -180,9 +180,9 @@ export function Copilot({ onClose }: Readonly<{ onClose: () => void }>) {
           />
         )}
         {!listing && opening && <p className="muted">Loading…</p>}
-        {!listing && conversation && (
+        {!listing && (conversation !== null || unsaved !== null) && (
           <div role="log" aria-label="Conversation">
-            {conversation.turns.map((turn) => (
+            {conversation?.turns.map((turn) => (
               <CopilotTurn
                 key={turn.turn_id}
                 turn={turn}
@@ -192,6 +192,7 @@ export function Copilot({ onClose }: Readonly<{ onClose: () => void }>) {
                 }}
               />
             ))}
+            {unsaved !== null && <UnsavedTurn message={unsaved} />}
           </div>
         )}
       </div>

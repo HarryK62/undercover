@@ -2,7 +2,7 @@
 
 The claims pilot is built, from `docs/PLAN.md`, the agent's harness, from `docs/PLAN_HARNESS.md`, durable state, from `docs/PLAN_DURABLE.md`, and fewer round trips to Supabase between a sign-off and its payment, from `docs/PLAN_ROUND_TRIPS.md`. Every phase of each is done. Loading a claim's checkpoint once per resume, from `docs/PLAN_STATE_LOAD.md`, is done too. The swarm, from `docs/PLAN_SWARM.md`, is done. The database speedup, from `docs/PLAN_DB_SPEED.md`, is done. The improver, from `docs/PLAN_IMPROVE.md`, is done, with its live rounds below. The security changes before UnderCover goes on AWS, from `docs/PLAN_SECURE.md`, are done, with their live checks below: phase 1, the agent's API key, phase 2, the check for instructions hidden in a claim, phase 3, the agent's own API document and a sign-off that pays, and phase 4, an app that runs on Lambda. The context layer, memory and the Gateway for the claim agent, from `docs/PLAN_CONTEXT.md`, are being built: phase 1, tools from the Gateway, phase 2, the context layer, phase 3, a complete decision record, phase 4, memory of each customer, and phase 5, every step on the claim page, are done.
 
-The Copilot for our handlers, from `docs/PLAN_COPILOT.md`, is being built. Phases 1 to 5 are done: the app's side, its graph and tools, its AgentCore app, the sidebar, and its memory and deployment. The live checks are left.
+The Copilot for our handlers, from `docs/PLAN_COPILOT.md`, is built. Its live checks as Dana are done. The one as Marcus is left, and so is the deployed product: its memory, its lookups through the Gateway and AgentCore Runtime haven't been tried.
 
 ## What's built
 
@@ -80,6 +80,24 @@ The Copilot for our handlers, from `docs/PLAN_COPILOT.md`, is being built. Phase
 - `uv run -m context`: serve the context layer on its own, at http://127.0.0.1:8006/mcp.
 
 On Windows, stopping `npm run dev` can leave the backend's worker process running; check that nothing is still listening on ports 8000, 8080 and 8081.
+
+## The Copilot's live checks
+
+On 31 December 2026, after one reseed, on Supabase with GPT-6 Luna, on the direct route with memory off, signed in as Dana in one conversation:
+
+| Asked | Tools | Time | Copilot's cost |
+| --- | --- | --- | --- |
+| Work the queue with 10 agents and tell me what needs me | `start_dispatch`, `wait_for_run` | 4 min 20 s | $0.0004 |
+| Why does CLM-1008 need me? | `get_claim` | 18.0 s | $0.0002 |
+| Send it back with a note | `send_back_claim` | 22.6 s | $0.0003 |
+| Sign off on another one | `list_claims`, `sign_off` | 43.3 s | $0.0005 |
+| Are we meeting the success criteria we agreed? | `check_success_criteria` | 3 min 46 s | $0.0002 |
+
+- **The dispatch:** 26 claims, 17 approved, 5 declined and 4 referred, with 3 held for sign-off. CLM-1008 was sent back, decided again and is held again. CLM-1011 was paid $1,150.00 with Dana's sign-off, from a card that was still there after a reload.
+- **The success criteria:** all three met. 84% straight through against 70%, 84% accuracy against 60%, and 1 of 1 payouts over the limit signed off. The figures match the Scoreboard, the settings and the claim's page.
+- **After `npm run dev` restarted,** the conversation carried on and knew what it had done, without a lookup.
+- **The sign-in** is in none of the Copilot's checkpoints, turns or steps, nor in the logs.
+- **Spend:** $0.0754 for the claim agent's 352 model calls, $0.0007 for the judge and $0.0018 for the Copilot's.
 
 ## Last run
 

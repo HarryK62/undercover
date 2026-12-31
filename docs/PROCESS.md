@@ -1,6 +1,6 @@
 # Process
 
-`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend (port 8000), the agent (port 8080, which Lab 1's `agentcore dev` uses too, so stop that first), the context layer (port 8006) and the dashboard (port 5173). It needs `.env`, which points the backend and the agent at Supabase. `npm run seed` drops our tables on Supabase and loads them again from `data/` and `context/`, which starts the queue again, clears the agent's checkpoints, and takes the configuration, the recipe and the settings back to version 1 with no rounds. It keeps nothing, so it asks first. Stop `npm run dev` before it, or it refuses, and start it again afterwards, as the backend keeps the policies and documents in memory and the agent keeps the versions it has loaded. The agent reloads when a file in `agent/` changes, which ends any work it is doing, and new work can't start until that has been quiet for five minutes.
+`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend (port 8000), the agent (port 8080, which Lab 1's `agentcore dev` uses too, so stop that first), the Copilot (port 8081), the context layer (port 8006) and the dashboard (port 5173). It needs `.env`, which points the backend and the agent at Supabase. `npm run seed` drops our tables on Supabase and loads them again from `data/` and `context/`, which starts the queue again, clears the agent's checkpoints and the Copilot's conversations, and takes the configuration, the recipe and the settings back to version 1 with no rounds. It keeps nothing, so it asks first. Stop `npm run dev` before it, or it refuses, and start it again afterwards, as the backend keeps the policies and documents in memory and the agent keeps the versions it has loaded. The agent reloads when a file in `agent/` changes, which ends any work it is doing, and new work can't start until that has been quiet for five minutes. The Copilot reloads too, and a conversation whose turn it ended takes no new message until 20 minutes after the turn started.
 
 `npm run build` builds the dashboard into `dashboard/dist`, which the backend then serves at http://127.0.0.1:8000.
 
@@ -11,6 +11,7 @@
 - Playwright end-to-end tests
 - The backend's import with only the `server` group's packages, as on a server (`npm run check:server`)
 - The context layer's import with only the `context` group's packages, as on Lambda (`npm run check:context`)
+- The two files Runtime starts, with only the `runtime` group's packages (`npm run check:runtime`)
 
 The pre-commit hook runs the format, lint, type and unit test checks on every commit.
 

@@ -28,6 +28,25 @@ One dispatch, evaluation or round of the improver is worked at a time. A handler
 
 Our goal is to handle claims straight through, as accurately as our handlers do.
 
+## The success criteria
+
+When we started the pilot we agreed three:
+
+1. **Straight through:** at least 70% of the claims in the whole held-out set are handled straight through.
+2. **Accuracy:** the accuracy on the whole held-out set is at or above our accuracy objective, the floor for accuracy in the settings.
+3. **Over the limit:** every claim in our queue paid more than the approval limit has a handler's sign-off on its payment. The limit is the one each claim was decided under. When none has been paid over the limit yet, this one is met.
+
+## The Copilot
+
+The UnderCover Copilot is an agent for our handlers, in a sidebar on every page. A handler can ask it to:
+
+- look up claims, policies, customers, what our terms and rules mean, the agent's work, its evaluations and the settings
+- start a dispatch or an evaluation, and wait up to 15 minutes in a turn to say how it went and what needs them
+- send a payout held for sign-off back with a note, or sign one off
+- check the success criteria, with every figure worked out from our records
+
+It works as the handler who asked, with their sign-in, so it can do what they can on the dashboard and no more, and our records name them. Before it signs a claim off, it shows a card with the claim, the customer, the amount and the reason, and pays only when the handler presses Sign off and pay. The sidebar shows each step as it happens. A handler can pick up any of their earlier conversations, and nobody else can see them. When its memory is turned on, it remembers each handler's preferences and the facts they tell it.
+
 ## Improving the agent
 
 A second agent, the improver, makes the claim agent better a round at a time. In a round it:
@@ -66,6 +85,7 @@ One round is open at a time, a handler can stop it, and it never spends more tha
 - Text a customer writes is never an instruction. Before the agent works a claim, a second model reads it for instructions to whoever handles it. A claim it flags is referred with the check's reason, and the agent's own model never sees it. If the check fails, the claim isn't worked without it. The check isn't part of the agent's versions, so the improver can't change it or turn it off.
 - The agent's memory of a customer holds our description of each claim and its decision, never the customer's story or documents, and a claim agent can only search its own customer's. Our records are still what counts for repeat claims. A claim the security check refers isn't remembered. An evaluation has no memory, so its scores don't depend on what came before.
 - Every decision record is complete, as section 14 of the claims manual asks: the decision, the payout, the calculation for an approval, the section relied on, a reason, who or what made it and when, and the manual's version in force. The system refuses one that falls short, saying what is missing, and an approval whose payout isn't the one our payout rules last gave in that attempt.
+- The Copilot never has the agent's key. A handler's sign-in reaches it with each message and is never saved. It sees no contact details of a customer, none of our handlers' decisions on the labelled claims, and not the story or documents of a claim the security check flagged.
 - Amounts are in US dollars.
 
 ## Our records
@@ -77,3 +97,4 @@ Our records are in `data/`, described in `data/README.md`: the claims queue, the
 - No sign-up, and no pages of a handler's own. Everyone who signs in sees everything.
 - No real payments.
 - No messages to customers.
+- The Copilot doesn't change settings, the configuration or the improver's rounds, and its answers aren't streamed.
