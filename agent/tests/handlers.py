@@ -64,6 +64,7 @@ class Talk:
         self.headers = headers
         self.sign_in = headers["Authorization"].removeprefix("Bearer ")
         self.saver = InMemorySaver()
+        self.store = None
         self.path = ""
 
     def post(self, path, body):
@@ -90,7 +91,7 @@ class Talk:
     def carry_on(self, llm):
         """Work the turn in hand, as the Copilot's app does."""
         context = self.context()
-        graph = copilot.copilot_graph(llm, self.saver)
+        graph = copilot.copilot_graph(llm, self.saver, self.store)
         state = copilot.work_turn(graph, context, context.app.get_turn_work())
         if state["card"]:
             context.app.pause_turn(state["card"])

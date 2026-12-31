@@ -9,7 +9,7 @@ from typing import Any
 
 from bedrock_agentcore import BedrockAgentCoreApp
 
-from agent import api
+from agent import api, memory
 from agent.copilot import CopilotGraph, NotPaused, TooManyModelCalls, copilot_graph
 from agent.copilot import work_turn as run_turn
 from agent.copilot_api import App
@@ -38,7 +38,7 @@ def new_saver() -> Saver:
 
 
 def new_graph(setup: dict[str, Any]) -> CopilotGraph:
-    return copilot_graph(model(setup), new_saver())
+    return copilot_graph(model(setup), new_saver(), memory.handlers_store())
 
 
 def why(error: Exception) -> str:

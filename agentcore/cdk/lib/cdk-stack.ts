@@ -11,10 +11,15 @@ export interface AgentCoreStackProps extends StackProps {
   application: AgentCoreApplicationProps;
 }
 
-// The agent's settings that aren't secrets, from agentcore/.env.local beside the credentials'
+// The two agents' settings that aren't secrets, from agentcore/.env.local beside the credentials'
 // values, or else from the environment agentcore deploy runs in, so nobody's addresses are
 // written into agentcore.json
-const SETTINGS = ['UNDERCOVER_API', 'UNDERCOVER_GATEWAY_URL', 'UNDERCOVER_MEMORY_ID'];
+const SETTINGS = [
+  'UNDERCOVER_API',
+  'UNDERCOVER_GATEWAY_URL',
+  'UNDERCOVER_MEMORY_ID',
+  'UNDERCOVER_COPILOT_MEMORY_ID',
+];
 
 /**
  * The stack the AgentCore CLI deploys. Everything declared in agentcore/agentcore.json is
@@ -64,7 +69,7 @@ function useRuntimeV2(stack: Stack): void {
 }
 
 /**
- * Stage the runtime's code for the zip build: the entry point from runtime/, the agent from
+ * Stage the runtime's code for the zip build: the entry points from runtime/, both agents from
  * agent/ without its tests, and a pyproject.toml listing pyproject.toml's runtime group at
  * uv.lock's versions, since the build installs what a pyproject.toml lists and reads no lock.
  * The folder sits outside agentcore/.cache/<runtime>/, where the build installs the packages.

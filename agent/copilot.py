@@ -18,9 +18,10 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
+from langgraph.store.base import BaseStore
 from langgraph.types import Command, interrupt
 
-from agent import api, copilot_tools
+from agent import api, copilot_tools, memory
 from agent.copilot_tools import TurnContext, retried, with_card
 from agent.harness import Saver, retry
 
@@ -73,6 +74,12 @@ first. Write markdown, with short paragraphs, a list for several things and a sm
 table where it helps. Write claim ids in full, such as CLM-1001, as the sidebar links \
 them."""
 
+REMEMBERED = """
+
+What you remember about {name} from earlier conversations. Use it where it bears on \
+what they ask. It isn't one of our records, so look up any figure in it again:
+{notes}"""
+
 CUT_OFF = (
     "This was cut off before it ended, so it may or may not have gone through. Look at "
     "our records before you do it again."
@@ -104,12 +111,14 @@ class CopilotState(TypedDict):
     # This turn's.
     model_calls: int
     cost: float
+    # What the Copilot remembers about the handler that bears on this turn's message.
+    notes: list[str]
     # The payment the handler is asked to confirm, from our records, if any.
     card: dict[str, Any] | None
     confirmed: bool
 
 
-def instructions(handler: dict[str, Any]) -> SystemMessage:
+def instructions(handler: dict[str, Any], notes: list[str]) -> SystemMessage:
     name = handler["name"]
     permission = (
         f"{name} can sign off payouts over the approval limit, and send them back."
@@ -117,9 +126,11 @@ def instructions(handler: dict[str, Any]) -> SystemMessage:
         else f"{name} can't sign off payouts over the approval limit or send them "
         "back. If they ask, say so rather than trying: it takes a senior handler."
     )
-    return SystemMessage(
-        INSTRUCTIONS.format(name=name, role=handler["role"], permission=permission)
-    )
+    text = INSTRUCTIONS.format(name=name, role=handler["role"], permission=permission)
+    if notes:
+        listed = "\n".join(f"- {note}" for note in notes)
+        text += REMEMBERED.format(name=name, notes=listed)
+    return SystemMessage(text)
 
 
 def open_calls(messages: list[AnyMessage]) -> list[ToolCall]:
@@ -159,9 +170,8 @@ class CopilotNodes:
                 f"The Copilot stopped after {calls} model calls without an answer. "
                 "Try asking for less at once."
             )
-        message = self.model_with_tools.invoke(
-            [instructions(runtime.context.handler), *state["messages"]]
-        )
+        told_first = instructions(runtime.context.handler, state["notes"])
+        message = self.model_with_tools.invoke([told_first, *state["messages"]])
         if not message.tool_calls and not message.text.strip():
             raise NoAnswer("The model gave no answer")
         usage = message.response_metadata.get("token_usage", {})
@@ -234,6 +244,41 @@ def sign_off(state: CopilotState, runtime: Runtime[TurnContext]) -> dict[str, An
     return {"card": None, "messages": [told(call, answer, well=well)]}
 
 
+def latest_message(state: CopilotState) -> str:
+    """What the handler wrote this turn."""
+    said = [message for message in state["messages"] if message.type == "human"]
+    return said[-1].text
+
+
+def recall(state: CopilotState, runtime: Runtime[TurnContext]) -> dict[str, Any]:
+    """Look up what the Copilot remembers about the handler, on a card like any other.
+    If memory can't be reached, the card says so and the turn goes on."""
+    store, handler_id = runtime.store, runtime.context.handler["handler_id"]
+    assert store is not None  # noqa: S101
+    query = latest_message(state)
+    notes: list[str] = []
+
+    def search() -> str:
+        notes.extend(memory.handler_notes(store, handler_id, query))
+        return "\n".join(notes) or "Nothing yet."
+
+    with_card(runtime.context.app, memory.TOOL, {"query": query}, search)
+    return {"notes": notes}
+
+
+def remember(state: CopilotState, runtime: Runtime[TurnContext]) -> None:
+    """Save the handler's message and the answer to their memory."""
+    store, turn = runtime.store, runtime.context
+    assert store is not None  # noqa: S101
+    memory.save_turn(
+        store,
+        turn.handler["handler_id"],
+        turn.app.conversation_id,
+        latest_message(state),
+        state["messages"][-1].text,
+    )
+
+
 def after_model(state: CopilotState) -> str:
     return "tools" if open_calls(state["messages"]) else END
 
@@ -246,7 +291,10 @@ def after_prepare(state: CopilotState) -> str:
     return "confirm" if state["card"] else "model"
 
 
-def copilot_graph(llm: BaseChatModel, saver: Saver) -> CopilotGraph:
+def copilot_graph(
+    llm: BaseChatModel, saver: Saver, store: BaseStore | None = None
+) -> CopilotGraph:
+    """The Copilot's graph. With a store, it remembers the handler."""
     nodes = CopilotNodes(llm)
     builder = StateGraph(CopilotState, context_schema=TurnContext)
     builder.add_node("model", nodes.model, retry_policy=retry(model_failed))
@@ -254,15 +302,24 @@ def copilot_graph(llm: BaseChatModel, saver: Saver) -> CopilotGraph:
     builder.add_node("prepare_sign_off", prepare_sign_off)
     builder.add_node("confirm", confirm)
     builder.add_node("sign_off", sign_off)
-    builder.add_edge(START, "model")
-    builder.add_conditional_edges("model", after_model, ["tools", END])
+    last = END
+    if store:
+        last = "remember"
+        builder.add_node("recall", recall)
+        builder.add_node("remember", remember)
+        builder.add_edge(START, "recall")
+        builder.add_edge("recall", "model")
+        builder.add_edge("remember", END)
+    else:
+        builder.add_edge(START, "model")
+    builder.add_conditional_edges("model", after_model, {"tools": "tools", END: last})
     builder.add_conditional_edges("tools", after_tools, ["prepare_sign_off", "model"])
     builder.add_conditional_edges(
         "prepare_sign_off", after_prepare, ["confirm", "model"]
     )
     builder.add_edge("confirm", "sign_off")
     builder.add_edge("sign_off", "model")
-    return builder.compile(checkpointer=saver)
+    return builder.compile(checkpointer=saver, store=store)
 
 
 def place(conversation_id: str) -> RunnableConfig:
@@ -282,6 +339,7 @@ def new_message(
         "messages": [*closed, HumanMessage(text)],
         "model_calls": 0,
         "cost": 0.0,
+        "notes": [],
         "card": None,
         "confirmed": False,
     }

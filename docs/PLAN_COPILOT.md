@@ -182,14 +182,14 @@ If the model asks for two sign-offs at once, the first gets a card and the secon
 - `npm run check:runtime` imports both files.
 - The two lab fixes, if you agree to them.
 
-- [ ] Tests, with a stand-in store: the search uses the signed-in handler's id whatever the message says, and another handler's notes are dropped
-- [ ] Tests: a finished turn saves two events and nothing from its tools, a failed one saves nothing, and a turn with a confirmation saves once
-- [ ] Tests: without the setting there is no card, no save and no AWS client
-- [ ] Tests: memory that can't be reached doesn't stop a turn
-- [ ] `agentcore.json` differs from today's only by the new runtime, whose name gives `undercover_default_copilot`, as the lab expects
-- [ ] The CDK project's TypeScript compiles. I don't run `agentcore deploy`
-- [ ] With only the `runtime` group installed, `runtime/copilot.py` answers `{"operation": "health"}` with `{"healthy": true}`
-- [ ] `npm run check` is green
+- [x] Tests, with a stand-in store: the search uses the signed-in handler's id whatever the message says, and another handler's notes are dropped
+- [x] Tests: a finished turn saves two events and nothing from its tools, a failed one saves nothing, and a turn with a confirmation saves once
+- [x] Tests: without the setting there is no card, no save and no AWS client
+- [x] Tests: memory that can't be reached doesn't stop a turn
+- [x] `agentcore.json` differs from today's only by the new runtime, whose name gives `undercover_default_copilot`, as the lab expects
+- [x] The CDK project's TypeScript compiles. I don't run `agentcore deploy`
+- [x] With only the `runtime` group installed, `runtime/copilot.py` answers `{"operation": "health"}` with `{"healthy": true}`
+- [x] `npm run check` is green
 
 ## Phase 6: The live checks and the documents
 

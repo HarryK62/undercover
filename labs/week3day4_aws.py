@@ -467,6 +467,7 @@ def enforce_policy(gateway, role):
         time.sleep(3)
 
     existing = {p["name"]: p for p in find_policies(engine_id)}
+    failed = []
     for name, statement in policies.items():
         if name in existing:
             policy_id = existing[name]["policyId"]
@@ -478,7 +479,12 @@ def enforce_policy(gateway, role):
                 definition={"cedar": {"statement": statement}},
                 validationMode="IGNORE_ALL_FINDINGS",
             )["policyId"]
-        wait_for(lambda: agentcore.get_policy(policyEngineId=engine_id, policyId=policy_id), f"Policy {name}")
+        policy = wait_for(lambda: agentcore.get_policy(policyEngineId=engine_id, policyId=policy_id), f"Policy {name}")
+        if policy["status"] != "ACTIVE":
+            failed.append(f"{name}: {policy['status']} {' '.join(policy.get('statusReasons', []))}".strip())
+    if failed:
+        # The Gateway refuses whatever no policy permits, so nothing after this would work.
+        raise RuntimeError("Not every policy is active. " + "; ".join(failed))
 
 
 def create_gateway(app_url, context_url, api_key):

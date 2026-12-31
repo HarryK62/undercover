@@ -16,7 +16,7 @@ from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
 
-from agent import api, copilot_context, harness
+from agent import api, copilot_context, harness, memory
 from agent.copilot_api import App
 
 log = logging.getLogger(__name__)
@@ -365,6 +365,7 @@ KINDS: dict[str, Kind] = {
     "list_evaluations": "work",
     "get_settings": "work",
     "wait_for_run": "work",
+    memory.TOOL: "memory",
     "start_dispatch": "action",
     "start_evaluation": "action",
     "send_back_claim": "action",
