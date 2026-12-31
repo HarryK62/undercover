@@ -2,7 +2,7 @@
 
 The claims pilot is built, from `docs/PLAN.md`, the agent's harness, from `docs/PLAN_HARNESS.md`, durable state, from `docs/PLAN_DURABLE.md`, and fewer round trips to Supabase between a sign-off and its payment, from `docs/PLAN_ROUND_TRIPS.md`. Every phase of each is done. Loading a claim's checkpoint once per resume, from `docs/PLAN_STATE_LOAD.md`, is done too. The swarm, from `docs/PLAN_SWARM.md`, is done. The database speedup, from `docs/PLAN_DB_SPEED.md`, is done. The improver, from `docs/PLAN_IMPROVE.md`, is done, with its live rounds below. The security changes before UnderCover goes on AWS, from `docs/PLAN_SECURE.md`, are done, with their live checks below: phase 1, the agent's API key, phase 2, the check for instructions hidden in a claim, phase 3, the agent's own API document and a sign-off that pays, and phase 4, an app that runs on Lambda. The context layer, memory and the Gateway for the claim agent, from `docs/PLAN_CONTEXT.md`, are being built: phase 1, tools from the Gateway, phase 2, the context layer, phase 3, a complete decision record, phase 4, memory of each customer, and phase 5, every step on the claim page, are done.
 
-The Copilot for our handlers, from `docs/PLAN_COPILOT.md`, is built. Its live checks as Dana are done. The one as Marcus is left, and so is the deployed product: its memory, its lookups through the Gateway and AgentCore Runtime haven't been tried.
+The Copilot for our handlers, from `docs/PLAN_COPILOT.md`, is built. Its live checks as Dana and as Marcus are done. The deployed product is left: its memory, its lookups through the Gateway and AgentCore Runtime haven't been tried.
 
 ## What's built
 
@@ -96,8 +96,10 @@ On 31 December 2026, after one reseed, on Supabase with GPT-6 Luna, on the direc
 - **The dispatch:** 26 claims, 17 approved, 5 declined and 4 referred, with 3 held for sign-off. CLM-1008 was sent back, decided again and is held again. CLM-1011 was paid $1,150.00 with Dana's sign-off, from a card that was still there after a reload.
 - **The success criteria:** all three met. 84% straight through against 70%, 84% accuracy against 60%, and 1 of 1 payouts over the limit signed off. The figures match the Scoreboard, the settings and the claim's page.
 - **After `npm run dev` restarted,** the conversation carried on and knew what it had done, without a lookup.
+- **As Marcus,** a request to sign off CLM-1003 was refused with "Marcus Oyelaran can't sign off payouts over the limit", and nothing was paid. Dana's conversation isn't in Marcus's list, and asking the app for it by its id gets a 404.
+- **A closed connection failed Marcus's first try.** The app had been idle, Supabase had closed the checkpointer's connection, and the turn ended with `OperationalError`. The checkpointer's pool, which the claim agent uses too, now tries a connection last taken 30 seconds ago or more before using it. With a connection cut on purpose on Supabase, a read failed without the check and worked with it.
 - **The sign-in** is in none of the Copilot's checkpoints, turns or steps, nor in the logs.
-- **Spend:** $0.0754 for the claim agent's 352 model calls, $0.0007 for the judge and $0.0018 for the Copilot's.
+- **Spend:** $0.0754 for the claim agent's 352 model calls, $0.0007 for the judge and $0.0018 for the Copilot's, up to Dana's last question. The follow-up after the restart cost $0.0001 and Marcus's turn $0.0004.
 
 ## Last run
 

@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from functools import partial
 from http import HTTPStatus
 from typing import Annotated, Any, TypedDict
+from weakref import WeakKeyDictionary
 
 import httpx
 from langchain.agents.middleware import InputAgentState
@@ -45,6 +46,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.runtime import Runtime
 from langgraph.types import Command, RetryPolicy, interrupt
+from psycopg import Connection
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import SecretStr
@@ -71,6 +73,9 @@ SCHEMA = "undercover"
 POOL_SIZE = 4
 # How long a claim waits for a connection, with 25 claims sharing them.
 POOL_TIMEOUT = 120
+# Supabase closes idle connections, so one last taken this long ago is tried before it
+# is used. Trying it is a round trip, so one taken more recently counts as good.
+TRY_AFTER = 30
 # Tool results are long JSON; the dashboard only needs enough to follow along.
 STEP_LENGTH: dict[api.StepKind, int] = {
     "check": 600,
@@ -180,6 +185,19 @@ def model(configuration: dict[str, Any], **options: Any) -> ChatOpenAI:
     )
 
 
+def tries_idle_connections() -> Callable[[Connection[Any]], None]:
+    """A check for a pool, which replaces a connection that fails it."""
+    taken: WeakKeyDictionary[Connection[Any], float] = WeakKeyDictionary()
+
+    def check_idle(connection: Connection[Any]) -> None:
+        now = time.monotonic()
+        if now - taken.get(connection, -TRY_AFTER) >= TRY_AFTER:
+            ConnectionPool.check_connection(connection)
+        taken[connection] = now
+
+    return check_idle
+
+
 def postgres_pool(url: str, size: int = POOL_SIZE) -> ConnectionPool:
     """Build the checkpointer's pool of connections, not yet open, with the
     settings LangGraph asks for."""
@@ -189,6 +207,7 @@ def postgres_pool(url: str, size: int = POOL_SIZE) -> ConnectionPool:
         max_size=size,
         timeout=POOL_TIMEOUT,
         open=False,
+        check=tries_idle_connections(),
         kwargs={
             "autocommit": True,
             # Supabase's transaction pooler can't keep prepared statements.

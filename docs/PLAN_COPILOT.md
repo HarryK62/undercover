@@ -198,10 +198,10 @@ On Supabase with the default model, on the direct route with memory off, after o
 - [x] As Dana, in one conversation, the five questions of the handover, each answered in one turn
 - [x] Every figure in the last answer matches the Scoreboard, Settings and the claims' pages
 - [x] The same conversation carries on after `npm run dev` restarts
-- [ ] As Marcus, a request to sign off is declined with the reason, and Dana's conversation isn't there
+- [x] As Marcus, a request to sign off is declined with the reason, and Dana's conversation isn't there
 - [x] The sidebar in light and dark, through the Playwright MCP server
 - [x] The saved checkpoints on Supabase hold no sign-in
-- [ ] `npm run check` is green without `.env`, in a git worktree of the commit
+- [x] `npm run check` is green without `.env`, in a git worktree of the commit
 - [x] `SPEC.md` (with the three criteria), `TECH_STACK.md`, `CODE_STANDARDS.md`, `PROCESS.md` and `STATUS.md` describe the product as it now is, with what the runs spent
 
 A dispatch costs about $0.04 and a whole held-out evaluation about $0.03. I expect less than $0.25 with the Copilot's own calls, which I haven't measured.

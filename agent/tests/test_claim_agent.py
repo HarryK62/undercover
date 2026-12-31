@@ -11,6 +11,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
+from psycopg import OperationalError
 from pydantic import Field
 from sqlalchemy import select
 
@@ -426,6 +427,47 @@ def test_the_postgres_checkpointer_has_its_own_small_pool():
         "row_factory": harness.dict_row,
         "options": "-c search_path=undercover",
     }
+
+
+class Idle:
+    """A connection of the pool's, which Supabase may have closed."""
+
+    autocommit = True
+
+    def __init__(self):
+        self.tried = 0
+        self.closed = False
+
+    def execute(self, statement):
+        self.tried += 1
+        if self.closed:
+            raise OperationalError("server closed the connection unexpectedly")
+
+
+def test_a_connection_is_tried_only_after_a_while_idle(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(harness.time, "monotonic", lambda: clock[0])
+    check: Any = harness.tries_idle_connections()
+    connection = Idle()
+    # A new one may have waited in the pool since it was opened.
+    check(connection)
+    assert connection.tried == 1
+    for _ in range(3):
+        clock[0] += harness.TRY_AFTER - 1
+        check(connection)
+    assert connection.tried == 1
+    connection.closed = True
+    clock[0] += harness.TRY_AFTER
+    # The pool then discards it and takes another.
+    with pytest.raises(OperationalError):
+        check(connection)
+
+
+def test_the_checkpointers_pool_tries_its_idle_connections(monkeypatch):
+    check = object()
+    monkeypatch.setattr(harness, "tries_idle_connections", lambda: check)
+    pool = harness.postgres_pool("postgresql://postgres.ref:secret@pooler:5432/db")
+    assert pool._check is check
 
 
 def recorded(table):
