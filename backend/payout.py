@@ -7,10 +7,21 @@ context/plans.yaml and sections 6, 7 and 10 of the claims manual.
 from math import ceil, inf
 from typing import Any
 
-from backend.models import Benefit, Line, Payout, PayoutStep
+from backend.models import (
+    AmendableLine,
+    Benefit,
+    Calculation,
+    Line,
+    Payout,
+    PayoutStep,
+)
 
 CASH_LIMIT = 100.0
 HOTEL_NIGHT_LIMIT = 350.0
+
+# The deductions, as a calculation words them.
+DEDUCTIBLE = "Less the deductible"
+OVER_MAXIMUM = "Less the amount over the maximum of"
 
 BENEFIT_MAXIMUM: dict[Benefit, str] = {
     "trip_cancellation": "trip_cancellation_max",
@@ -110,16 +121,12 @@ def calculate(
     if benefit in rules.deductible_benefits and total > 0:
         deductible = min(rules.plans[policy["plan"]]["deductible"], total)
         if deductible:
-            calculation.append(step("Less the deductible", -deductible))
+            calculation.append(step(DEDUCTIBLE, -deductible))
             total -= deductible
 
     maximum = benefit_maximum(policy, benefit, rules)
     if total > maximum:
-        calculation.append(
-            step(
-                f"Less the amount over the maximum of ${maximum:,.0f}", maximum - total
-            )
-        )
+        calculation.append(step(f"{OVER_MAXIMUM} ${maximum:,.0f}", maximum - total))
         total = maximum
 
     if total < 0:
@@ -132,3 +139,40 @@ def calculate(
         payout=payout,
         needs_sign_off=payout > rules.approval_limit,
     )
+
+
+def amendable_lines(calculation: Calculation) -> list[AmendableLine]:
+    """The amounts a calculation covers, numbered from 1. Only a deduction is below
+    zero."""
+    covered = [entry for entry in calculation.lines if entry.amount >= 0]
+    return [
+        AmendableLine(line=i, **entry.model_dump())
+        for i, entry in enumerate(covered, start=1)
+    ]
+
+
+def amend(calculation: Calculation, amounts: dict[int, float]) -> Calculation:
+    """Work out a calculation again with some of its lines lowered. Its lines already
+    keep to their limits, so lower amounts do too. The deductions come off as before,
+    and the maximum still holds."""
+    lines: list[PayoutStep] = []
+    for entry in amendable_lines(calculation):
+        now = amounts.get(entry.line, entry.amount)
+        said = entry.step
+        if now == 0 < entry.amount:
+            said += f", ${entry.amount:,.2f} left out"
+        elif now < entry.amount:
+            said += f", lowered from ${entry.amount:,.2f}"
+        lines.append(step(said, now))
+    total = sum(entry.amount for entry in lines)
+    for entry in calculation.lines:
+        if entry.amount >= 0:
+            continue
+        less = entry.amount
+        if entry.step.startswith(OVER_MAXIMUM):
+            # The maximum is what the calculation paid.
+            less = min(calculation.payout - total, 0)
+        if less:
+            lines.append(step(entry.step, less))
+            total += less
+    return Calculation(lines=lines, payout=round(max(total, 0), 2))

@@ -15,6 +15,7 @@ from langchain_core.tools import BaseTool
 from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
+from pydantic import BaseModel, Field
 
 from agent import api, copilot_context, harness, memory
 from agent.copilot_api import App
@@ -354,6 +355,25 @@ def sign_off(claim_id: str) -> str:
     raise NotImplementedError("The graph does this once the handler has confirmed")
 
 
+class LineChange(BaseModel):
+    """A line of the calculation to lower or leave out."""
+
+    line: int = Field(description="The line's number in the claim's to_amend")
+    amount: float = Field(description="What it should pay instead: 0 leaves it out")
+
+
+@tool
+def amend_payout(claim_id: str, changes: list[LineChange], reason: str) -> str:
+    """Approve a payout as the handler wants it, with lines of its calculation lowered
+    or left out, which pays it. It works on a claim whose to_amend isn't null: a payout
+    held for sign-off, or a claim the agent worked out and then referred, which can also
+    be approved as it was worked out, with no changes. Our app works out the new payout.
+    The reason goes on the claim's record in the handler's name, so it is theirs. The
+    handler sees a card with the old and new payouts, and nothing is paid unless they
+    confirm it there, so don't ask them to confirm first. One at a time."""
+    raise NotImplementedError("The graph does this once the handler has confirmed")
+
+
 KINDS: dict[str, Kind] = {
     "list_claims": "claims",
     "get_claim": "claims",
@@ -371,7 +391,10 @@ KINDS: dict[str, Kind] = {
     "send_back_claim": "action",
     "check_success_criteria": "action",
     "sign_off": "action",
+    "amend_payout": "action",
 }
+# The tools that pay, which the graph runs once the handler has confirmed.
+PAYING: list[BaseTool] = [sign_off, amend_payout]
 OURS: list[BaseTool] = [
     list_claims,
     get_claim,
@@ -400,6 +423,7 @@ def about(arguments: dict[str, Any]) -> str:
         "agents": lambda value: f"{value} agents",
         "run_id": lambda value: f"run {value}",
         "number": lambda value: f"section {value}",
+        "changes": lambda value: f"{len(value)} line{'' if len(value) == 1 else 's'}",
         "tiny": lambda value: "five tiny claims" if value else "whole set",
     }
     said = [
@@ -500,5 +524,5 @@ def tool_node(tools: list[BaseTool]) -> ToolNode:
 
 
 def every_tool() -> list[BaseTool]:
-    """What the Copilot can call, but for the sign-off."""
+    """What the Copilot can call, but for the tools that pay."""
     return [*OURS, *copilot_context.lookups()]

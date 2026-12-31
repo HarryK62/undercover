@@ -86,6 +86,8 @@ export function claim(overrides: Partial<Claim> = {}): Claim {
     sign_off: null,
     payment: null,
     sent_back: [],
+    amendment: null,
+    to_amend: null,
     evaluation_id: null,
     ...overrides,
   };

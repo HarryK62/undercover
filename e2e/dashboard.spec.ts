@@ -162,3 +162,34 @@ test("a handler sends a claim back with a note", async ({ page, request }) => {
     .poll(() => received(request))
     .toContainEqual({ operation: "resume_claim", claim_id: "CLM-1006" });
 });
+
+test("a senior handler lowers a payout, which pays it", async ({
+  page,
+  request,
+}) => {
+  const claim = "/api/claims/CLM-1021";
+  await request.post(`${claim}/start`, { data: { run_id: null } });
+  await decide(request, claim, {
+    decision: "approve",
+    payout: 1500,
+    reason: "Covered by Emergency Medical.",
+    section: "7. Emergency Medical",
+  });
+  await page.goto("/#/claims/CLM-1021");
+  await page.getByRole("button", { name: "Amend and approve" }).click();
+  const form = page.getByRole("form", { name: "Amend the payout" });
+  const line = form.getByLabel("What is covered", { exact: true });
+  const full = Number(await line.inputValue());
+  await line.fill(String(full - 600));
+  await form.getByLabel(/^Your reason/).fill("One night wasn't needed.");
+  await form.getByRole("button", { name: "Work out the payout" }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Approve and pay $900.00?",
+  });
+  await expect(dialog).toContainText("$1,500.00");
+  await dialog.getByRole("button", { name: "Approve and pay" }).click();
+  await expect(page.getByText(/^Paid \$900\.00, signed off by/)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /^Amended: Approved/ }),
+  ).toContainText("$1,500.00");
+});

@@ -32,6 +32,7 @@ The Copilot for our handlers, from `docs/PLAN_COPILOT.md`, is built. Its live ch
   - `take_claim` moves a claim sent back to in progress, for the first caller only: the resume, or a dispatch if the resume never reached the agent. While a resume works a claim it calls `claim_heard` every minute, and a dispatch leaves the claim alone until it has been quiet for five minutes.
   - `hold_claim` moves an approved, unpaid claim in progress to waiting for a sign-off, for a payment the Gateway refused. Such a claim says it doesn't need a sign-off for its amount, so any handler can sign it off, and its page says that the Gateway refused.
   - `get_agent_document`, at `GET /api/agent/openapi.json`, gives the API document of the claim agent's six operations, for an AgentCore Gateway (`backend/agent_document.py`). It needs the key or a sign-in.
+  - `amend_claim`, with `check_amendment` before it, lets a handler who may approve over the limit lower lines of a claim's calculation or leave them out, with a reason. `amend` in `backend/payout.py` works out the payout again: the lines already keep to their limits, the deductions come off as before and the maximum holds. It works on an approval waiting for a handler, and on a referral with a calculation, from its own attempt or from the decision last sent back. In one transaction it keeps the agent's decision in `amendments`, puts the handler's in its place, and records the sign-off and the payment. The payout sent must be the one they confirmed. A referral amended this way stays in the claim agent's memory of the customer as a referral. The claim page has a form for it, and the Copilot's `amend_payout` uses the same card as a sign-off.
   - A failed attempt is released: the claim goes back to `waiting`, or to `needs_handler` after its second failure. A claim left in progress by a run that was stopped stays in progress, for the next dispatch to carry on with.
 - The Copilot's side of the app: `backend/copilot.py` keeps the handlers' conversations, with their turns and steps, and `backend/copilot_routes.py` has their operations, each for the signed-in handler's own conversations only. One turn at a time: a second message gets a 409 while the Copilot works or waits for a confirmation. A turn that has worked for over 20 minutes reads as stopped, and its Copilot then gets a 410. `find_customers`, `get_customer` (`backend/customers.py`, without contact details) and `get_payouts_over_limit` are its new reads, a handler can now read `get_run`, and `start_dispatch` and `start_evaluation` answer with the run they started.
 - `backend/instructions/claim.md`: the claim agent's instructions, written from the policy wording and the claims manual, as version 1 of the configuration. The claim agent works out payouts with `calculate_payout` and never pays a claim itself.
@@ -80,6 +81,10 @@ The Copilot for our handlers, from `docs/PLAN_COPILOT.md`, is built. Its live ch
 - `uv run -m context`: serve the context layer on its own, at http://127.0.0.1:8006/mcp.
 
 On Windows, stopping `npm run dev` can leave the backend's worker process running; check that nothing is still listening on ports 8000, 8080 and 8081.
+
+## Amending a payout
+
+Built on 31 December 2026, after the handover on AWS: Dana sent CLM-1011 back to have the shoes left out, the agent found the wording covers them and referred the claim, and nobody could then do anything with it. It is tested with stand-ins only, not yet with the real model or on AWS.
 
 ## The Copilot's live checks
 

@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import type { Claim, ClaimHistory, Policy, Step, StepKind } from "./api";
 import { day, decisionLabels, label, money, when } from "./format";
 import { ContextUsed } from "./ContextUsed";
+import { Amend } from "./Amend";
 import { DecisionRecord } from "./DecisionRecord";
+import { useHandler } from "./handler";
 import { PageHeader, Pending, Stale } from "./Page";
 import { SignOff } from "./SignOff";
 import { StatusBadge } from "./StatusBadge";
@@ -20,6 +22,7 @@ const lastKinds = new Set<StepKind>([
   "payment",
   "memory_save",
   "refusal",
+  "amended",
 ]);
 
 /** Whether the page can stop polling: the claim needs no work, the agent's work
@@ -86,7 +89,8 @@ function DecisionPanel({
   claim,
   onChange,
 }: Readonly<{ claim: Claim; onChange: () => void }>) {
-  const { decision, payment } = claim;
+  const { decision, payment, to_amend: toAmend } = claim;
+  const handler = useHandler();
   if (decision === null) {
     return (
       <p className="muted">
@@ -117,7 +121,32 @@ function DecisionPanel({
         </p>
       )}
       <SignOffPanel claim={claim} onChange={onChange} />
+      {toAmend && handler.can_approve_over_limit && (
+        <Amend claim={claim} toAmend={toAmend} onAnswered={onChange} />
+      )}
     </>
+  );
+}
+
+/** What the agent had recorded, on a claim whose payout a handler amended. */
+function AmendedDecision({ claim }: Readonly<{ claim: Claim }>) {
+  if (claim.amendment === null) return null;
+  const { decision, calculation, amended_by, amended_at } = claim.amendment;
+  return (
+    <section className="sent-back">
+      <h3>
+        Amended: {decisionLabels[decision.decision]}, worked out as{" "}
+        <span className="mono">{money(calculation.payout)}</span>
+      </h3>
+      <p>
+        {amended_by} on {when(amended_at)}
+      </p>
+      <details>
+        <summary>The agent&apos;s decision</summary>
+        <p>{decision.reason}</p>
+        <DecisionRecord decision={{ ...decision, calculation }} />
+      </details>
+    </section>
   );
 }
 
@@ -282,6 +311,7 @@ export function ClaimView({ claimId }: Readonly<{ claimId: string }>) {
           <div className="panel">
             <h2>Decision</h2>
             <DecisionPanel claim={claim} onChange={refresh} />
+            <AmendedDecision claim={claim} />
             <SentBackDecisions claim={claim} />
           </div>
           <div className="panel">

@@ -178,6 +178,19 @@ sent_back = Table(
     Column("sent_by", Text, ForeignKey("handlers.handler_id"), nullable=False),
     Column("sent_at", Text, nullable=False),
 )
+# The payouts a handler amended and approved, with what the agent had recorded. The
+# handler's own decision is then the one in `decisions`.
+amendments = Table(
+    "amendments",
+    metadata,
+    Column("claim_id", Text, ForeignKey("claims.claim_id"), primary_key=True),
+    # The whole record, as it was in `decisions`.
+    Column("decision", JSON, nullable=False),
+    # The calculation they amended. A referral has none of its own.
+    Column("calculation", JSON, nullable=False),
+    Column("amended_by", Text, ForeignKey("handlers.handler_id"), nullable=False),
+    Column("amended_at", Text, nullable=False),
+)
 steps = Table(
     "steps",
     metadata,

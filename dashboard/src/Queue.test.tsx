@@ -50,6 +50,21 @@ it("lists the claims with where each stands", async () => {
   );
 });
 
+it("shows an approved payout only for an approval", async () => {
+  serve({
+    "GET /api/claims": [
+      summary({ status: "decided", decision: "refer", payout: 0 }),
+    ],
+    "GET /api/dispatches/latest": null,
+  });
+  render(<Queue />);
+  const row = (await screen.findByText("Maya Patel")).closest("tr");
+  expect(
+    screen.getByRole("columnheader", { name: "Approved payout" }),
+  ).toBeDefined();
+  expect(row?.lastElementChild?.textContent).toBe("");
+});
+
 it("shows an error when the queue can't load", async () => {
   serve({
     "GET /api/claims": new Reply(500, { detail: "The database is locked" }),

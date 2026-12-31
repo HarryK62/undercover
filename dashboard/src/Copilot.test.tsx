@@ -235,6 +235,25 @@ it("shows a confirmation, and doesn't check while it waits", async () => {
   expect(box().placeholder).toBe("Answer the confirmation above first.");
 });
 
+it("shows what an amended payout was, and what changes", async () => {
+  const { confirmation } = waiting;
+  if (!confirmation) throw new Error("nothing to confirm");
+  const changes = [
+    { step: "Dress shoes", was: 230, now: 0 },
+    { step: "Shirts", was: 340, now: 300.5 },
+  ];
+  await reopened({
+    ...waiting,
+    confirmation: { ...confirmation, was: 4020, changes },
+  });
+  const asked = screen.getByRole("region", { name: "Confirm the payment" });
+  expect(asked.textContent).toContain("Approve and pay $3,750.00?");
+  expect(asked.textContent).toContain("Worked out as$4,020.00");
+  expect(asked.textContent).toContain("Dress shoes: $230.00 left out");
+  expect(asked.textContent).toContain("Shirts: $340.00 to $300.50");
+  expect(screen.getByRole("button", { name: "Approve and pay" })).toBeDefined();
+});
+
 it.each([
   ["Sign off and pay", true],
   ["Cancel", false],

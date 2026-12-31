@@ -19,7 +19,8 @@ export type StepKind =
   | "reply"
   | "error"
   | "payment"
-  | "sent_back";
+  | "sent_back"
+  | "amended";
 export type RunStatus = "running" | "finished" | "stopped";
 
 export interface ClaimSummary {
@@ -85,6 +86,32 @@ export interface SentBack {
   sent_at: string;
 }
 
+/** What the agent had recorded on a claim whose payout a handler amended. */
+export interface Amendment {
+  decision: Decision;
+  /** The calculation the handler amended. */
+  calculation: Calculation;
+  amended_by: string;
+  amended_at: string;
+}
+
+/** The amounts a handler may lower or leave out, without the deductions. */
+export interface Amendable {
+  lines: { line: number; step: string; amount: number }[];
+  payout: number;
+}
+
+/** A payment to confirm, from our records. */
+export interface Confirmation {
+  claim_id: string;
+  customer_name: string;
+  amount: number;
+  reason: string;
+  /** Only for an amended payout: what it was, and the lines that change. */
+  was?: number;
+  changes?: { step: string; was: number; now: number }[];
+}
+
 export interface Claim {
   claim_id: string;
   policy_id: string;
@@ -106,6 +133,9 @@ export interface Claim {
   sign_off: SignOff | null;
   payment: Payment | null;
   sent_back: SentBack[];
+  amendment: Amendment | null;
+  /** Null unless a handler may still amend the payout. */
+  to_amend: Amendable | null;
   /** The evaluation this copy was made for, if it is one. */
   evaluation_id: number | null;
 }

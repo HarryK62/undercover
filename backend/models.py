@@ -25,6 +25,7 @@ StepKind = Literal[
     "error",
     "payment",
     "sent_back",
+    "amended",
 ]
 RunKind = Literal["dispatch", "evaluation"]
 ClaimSet = Literal["evaluation", "held_out"]
@@ -96,6 +97,30 @@ class SentBack(BaseModel):
     sent_at: str
 
 
+class Amendment(BaseModel):
+    """What the agent had recorded on a claim whose payout a handler amended."""
+
+    decision: Decision
+    # The calculation the handler amended.
+    calculation: Calculation
+    # The handler's name.
+    amended_by: str
+    amended_at: str
+
+
+class AmendableLine(PayoutStep):
+    """An amount a handler may lower or leave out, by its number."""
+
+    line: int
+
+
+class Amendable(BaseModel):
+    """The calculation a handler may amend, without its deductions, which follow."""
+
+    lines: list[AmendableLine]
+    payout: float
+
+
 class ClaimSummary(BaseModel):
     claim_id: str
     customer_name: str
@@ -130,6 +155,9 @@ class Claim(BaseModel):
     payment: Payment | None
     # The earlier decisions handlers sent back, oldest first.
     sent_back: list[SentBack]
+    # Set once a handler has amended the payout, or while one still may.
+    amendment: Amendment | None
+    to_amend: Amendable | None
     # The evaluation this copy was made for, if it is one.
     evaluation_id: int | None
 
@@ -256,6 +284,25 @@ class SendBackIn(BaseModel):
     note: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
     ]
+
+
+class LineChange(BaseModel):
+    """A lower amount for a line of the calculation, or zero to leave it out."""
+
+    line: int
+    amount: float = Field(ge=0)
+
+
+class AmendmentIn(BaseModel):
+    changes: list[LineChange]
+    reason: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+    ]
+
+
+class ConfirmedAmendmentIn(AmendmentIn):
+    # What the handler was told it pays.
+    payout: float
 
 
 class StartIn(BaseModel):
@@ -774,6 +821,23 @@ class Confirmation(BaseModel):
     reason: str
 
 
+class PayoutChange(BaseModel):
+    step: str
+    was: float
+    now: float
+
+
+class AmendmentConfirmation(Confirmation):
+    """An amended payout to confirm. The reason is the handler's."""
+
+    was: float
+    changes: list[PayoutChange]
+
+
+# The fuller one first, as it has everything the other has.
+ToConfirm = AmendmentConfirmation | Confirmation
+
+
 class CopilotStepIn(BaseModel):
     """A tool the Copilot is calling: what it's about, in a few words, and everything
     it was asked."""
@@ -824,7 +888,7 @@ class Turn(BaseModel):
     state: TurnState
     steps: list[CopilotStep]
     # Only while the turn waits for the handler's answer.
-    confirmation: Confirmation | None
+    confirmation: ToConfirm | None
     answer: str | None
     error: str | None
     model_calls: int

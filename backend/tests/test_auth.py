@@ -87,6 +87,8 @@ ACCESS = {
             "find_customers",
             "get_customer",
             "check_sign_off",
+            "check_amendment",
+            "amend_claim",
             "get_payouts_over_limit",
             "list_conversations",
             "get_conversation",
@@ -107,6 +109,8 @@ ACCESS = {
 ACTIONS = [
     ("POST", "/api/claims/CLM-1001/sign-off"),
     ("POST", "/api/claims/CLM-1001/send-back"),
+    ("POST", "/api/claims/CLM-1001/amendment/check"),
+    ("POST", "/api/claims/CLM-1001/amendment"),
     ("POST", "/api/dispatches"),
     ("POST", "/api/evaluations"),
     ("PUT", "/api/settings"),

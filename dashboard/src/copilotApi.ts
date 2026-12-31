@@ -1,4 +1,4 @@
-import type { Source } from "./api";
+import type { Confirmation, Source } from "./api";
 
 export type CopilotKind =
   "claims" | "customers" | "context" | "work" | "memory" | "action";
@@ -17,13 +17,6 @@ export interface CopilotStep {
   result: string | null;
   sources: Source[];
   seconds: number;
-}
-
-export interface Confirmation {
-  claim_id: string;
-  customer_name: string;
-  amount: number;
-  reason: string;
 }
 
 export interface Turn {

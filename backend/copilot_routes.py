@@ -13,7 +13,6 @@ from backend import copilot, copilot_service
 from backend.agent_service import NotTaken
 from backend.auth import SignedIn
 from backend.models import (
-    Confirmation,
     ConfirmationIn,
     Conversation,
     ConversationSummary,
@@ -21,6 +20,7 @@ from backend.models import (
     CopilotStepId,
     CopilotStepIn,
     MessageIn,
+    ToConfirm,
     TurnAnswer,
     TurnError,
     TurnWork,
@@ -166,7 +166,7 @@ def end_copilot_step(
 
 
 @router.post(f"{TURN}/pause", operation_id="pause_turn")
-def pause_turn(body: Confirmation, turn: Working, database: Autocommit) -> None:
+def pause_turn(body: ToConfirm, turn: Working, database: Autocommit) -> None:
     """Have a turn wait for the handler to confirm a payment."""
     copilot.pause(database, turn, body)
 

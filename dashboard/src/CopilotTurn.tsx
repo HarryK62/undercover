@@ -1,6 +1,8 @@
 import { Answer } from "./Answer";
-import type { Confirmation, Turn } from "./copilotApi";
+import type { Confirmation } from "./api";
+import type { Turn } from "./copilotApi";
 import { duration, modelCost, money } from "./format";
+import { PayoutChanges } from "./PayoutChanges";
 import { StepCard } from "./StepCard";
 
 const STOPPED =
@@ -15,9 +17,13 @@ function Confirm({
   busy: boolean;
   onAnswer: (confirmed: boolean) => void;
 }>) {
+  const action =
+    asked.was === undefined ? "Sign off and pay" : "Approve and pay";
   return (
     <section className="confirm" aria-label="Confirm the payment">
-      <h3>Sign off and pay {money(asked.amount)}?</h3>
+      <h3>
+        {action} {money(asked.amount)}?
+      </h3>
       <dl>
         <dt>Claim</dt>
         <dd>
@@ -29,6 +35,7 @@ function Confirm({
         <dd>{asked.customer_name}</dd>
         <dt>Amount</dt>
         <dd className="number">{money(asked.amount)}</dd>
+        <PayoutChanges asked={asked} />
         <dt>Reason</dt>
         <dd>{asked.reason}</dd>
       </dl>
@@ -50,7 +57,7 @@ function Confirm({
             onAnswer(true);
           }}
         >
-          Sign off and pay
+          {action}
         </button>
       </div>
     </section>

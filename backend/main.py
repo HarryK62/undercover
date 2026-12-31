@@ -31,11 +31,16 @@ from backend import (
 from backend.auth import AGENT, AGENT_OR_HANDLER, HANDLER, SignedIn
 from backend.judge import Graded
 from backend.models import (
+    Amendable,
+    Amendment,
+    AmendmentConfirmation,
+    AmendmentIn,
     Calculation,
     Claim,
     ClaimHistory,
     ClaimSummary,
     Confirmation,
+    ConfirmedAmendmentIn,
     Customer,
     Decision,
     DecisionIn,
@@ -50,6 +55,7 @@ from backend.models import (
     Payment,
     PaymentIn,
     Payout,
+    PayoutChange,
     PayoutIn,
     PayoutsOverLimit,
     Policy,
@@ -69,8 +75,8 @@ from backend.models import (
     WorkPeriod,
 )
 from backend.pages import serve_pages
-from backend.payout import Rules, calculate
-from backend.records import Known
+from backend.payout import Rules, amend, amendable_lines, calculate
+from backend.records import Known, known_records
 from backend.requests import (
     Autocommit,
     Db,
@@ -147,6 +153,7 @@ class Record:
     payment: Payment | None
     sign_off: SignOff | None
     sent_back: list[SentBack]
+    amendment: Amendment | None
     limit: float
     # The improver's round an evaluation's copy is part of, if any.
     round_id: int | None
@@ -201,6 +208,7 @@ def read_claim(database: Connection, claim_id: str) -> Record:
     query is a round trip. There is a row for each decision sent back."""
     c, d, p, s = db.claims, db.decisions, db.payments, db.sign_offs
     r, b, h = db.runs, db.sent_back, db.handlers
+    a, by = db.amendments, db.handlers.alias("amender")
     limit = (
         select(db.settings.c.value)
         .where(db.settings.c.name == "approval_limit")
@@ -215,6 +223,8 @@ def read_claim(database: Connection, claim_id: str) -> Record:
                 *joined(s),
                 *joined(b),
                 h.c.body.label("sent_by_body"),
+                *joined(a),
+                by.c.body.label("amended_by_body"),
                 limit.label("limit"),
                 r.c.round_id,
             )
@@ -225,6 +235,8 @@ def read_claim(database: Connection, claim_id: str) -> Record:
                 .outerjoin(r, r.c.run_id == c.c.evaluation_id)
                 .outerjoin(b, b.c.claim_id == c.c.claim_id)
                 .outerjoin(h, h.c.handler_id == b.c.sent_by)
+                .outerjoin(a, a.c.claim_id == c.c.claim_id)
+                .outerjoin(by, by.c.handler_id == a.c.amended_by)
             )
             .where(c.c.claim_id == claim_id)
             .order_by(b.c.sent_back_id)
@@ -252,13 +264,39 @@ def read_claim(database: Connection, claim_id: str) -> Record:
             for each in rows
             if each["sent_back_sent_back_id"] is not None
         ],
+        amendment=Amendment(
+            decision=row["amendments_decision"],
+            calculation=row["amendments_calculation"],
+            amended_by=json.loads(row["amended_by_body"])["name"],
+            amended_at=row["amendments_amended_at"],
+        )
+        if row["amendments_claim_id"] is not None
+        else None,
         limit=decision.approval_limit if decision else row["limit"],
         round_id=row["round_id"],
     )
 
 
+def calculation_to_amend(record: Record) -> Calculation | None:
+    """The calculation a handler may still amend: that of an approval waiting for them,
+    or the last one made before the agent referred the claim."""
+    decision, status = record.decision, record.row["status"]
+    if decision is None or record.payment or record.row["evaluation_id"] is not None:
+        return None
+    if decision.decision == "approve":
+        return decision.calculation if status in FOR_SIGN_OFF else None
+    if decision.decision != "refer":
+        return None
+    latest = record.row["calculation"]
+    if latest is None and record.sent_back:
+        latest = record.sent_back[-1].decision.calculation
+    found = latest and Calculation.model_validate(latest)
+    return found if found and found.payout > 0 else None
+
+
 def claim_of(record: Record) -> Claim:
     decision, payment, signed = record.decision, record.payment, record.sign_off
+    to_amend = calculation_to_amend(record)
     return Claim(
         **json.loads(record.row["body"]),
         status=record.row["status"],
@@ -273,6 +311,9 @@ def claim_of(record: Record) -> Claim:
         sign_off=signed,
         payment=payment,
         sent_back=record.sent_back,
+        amendment=record.amendment,
+        to_amend=to_amend
+        and Amendable(lines=amendable_lines(to_amend), payout=to_amend.payout),
         evaluation_id=record.row["evaluation_id"],
     )
 
@@ -820,6 +861,163 @@ async def send_back_claim(
         request, lambda db: sent_back(db, claim_id, handler, body.note)
     )
     tasks.add_task(agent_service.resume_claim, claim_id)
+    return claim
+
+
+def unusable(why: str) -> HTTPException:
+    return HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, why)
+
+
+@dataclass(frozen=True)
+class Amended:
+    """A payout as a handler would have it, and the calculation it comes from."""
+
+    before: Calculation
+    after: Calculation
+    changes: list[PayoutChange]
+
+
+def amended(record: Record, handler: Handler, asked: AmendmentIn) -> Amended:
+    """Work out what an amendment pays, or refuse it and say why."""
+    claim_id = record.row["claim_id"]
+    if not handler.can_approve_over_limit:
+        raise HTTPException(HTTPStatus.FORBIDDEN, f"{handler.name} can't amend payouts")
+    before, decision = calculation_to_amend(record), record.decision
+    if before is None or decision is None:
+        raise conflict(f"Claim {claim_id} has no unpaid calculation to amend")
+    lines = {entry.line: entry for entry in amendable_lines(before)}
+    amounts = {change.line: round(change.amount, 2) for change in asked.changes}
+    if len(amounts) < len(asked.changes):
+        raise unusable("Change each line once")
+    for number, amount in amounts.items():
+        if number not in lines:
+            raise unusable(f"The calculation has no line {number}")
+        if amount > lines[number].amount:
+            raise unusable(
+                f"An amendment can only lower a line. Line {number} is "
+                f"{money(lines[number].amount)}"
+            )
+    changes = [
+        PayoutChange(step=lines[number].step, was=lines[number].amount, now=amount)
+        for number, amount in sorted(amounts.items())
+        if amount != lines[number].amount
+    ]
+    # A referral may stand as it was worked out, once a handler has settled it.
+    if not changes and decision.decision == "approve":
+        raise unusable("This changes nothing. Sign the claim off instead")
+    after = amend(before, amounts)
+    if after.payout <= 0:
+        raise unusable("Nothing would be left to pay")
+    return Amended(before, after, changes)
+
+
+@app.post("/api/claims/{claim_id}/amendment/check", operation_id="check_amendment")
+def check_amendment(
+    claim_id: str, body: AmendmentIn, handler: SignedIn, database: Read, known: Known
+) -> AmendmentConfirmation:
+    """Get what an amended payout would pay, or why the handler can't amend it."""
+    record = read_claim(database, claim_id)
+    worked = amended(record, handler, body)
+    return AmendmentConfirmation(
+        claim_id=claim_id,
+        customer_name=known.customers[record.row["customer_id"]]["name"],
+        amount=worked.after.payout,
+        reason=body.reason,
+        was=worked.before.payout,
+        changes=worked.changes,
+    )
+
+
+def approved_amended(
+    database: Connection,
+    record: Record,
+    handler: Handler,
+    asked: ConfirmedAmendmentIn,
+    manual_version: str,
+) -> Claim:
+    """Put the handler's decision in place of the agent's, which is kept, and pay it."""
+    claim_id, original = record.row["claim_id"], record.decision
+    worked = amended(record, handler, asked)
+    before, after = worked.before, worked.after
+    assert original is not None  # noqa: S101
+    if round(asked.payout, 2) != after.payout:
+        raise conflict(
+            f"Claim {claim_id} would now pay {money(after.payout)}, not "
+            f"{money(asked.payout)}. Look at it again."
+        )
+    move(database, record, "decided")
+    signed = SignOff(handler_id=handler.handler_id, signed_off_at=db.now())
+    kept = {
+        "decision": original.model_dump(),
+        "calculation": before.model_dump(),
+        "amended_at": signed.signed_off_at,
+    }
+    # A referral is decided before and after, so of two at once this lets one through.
+    try:
+        database.execute(
+            insert(db.amendments).values(
+                claim_id=claim_id, amended_by=handler.handler_id, **kept
+            )
+        )
+    except IntegrityError as error:
+        raise conflict(f"Claim {claim_id} has already been amended") from error
+    made = Decision(
+        decision="approve",
+        payout=after.payout,
+        reason=asked.reason,
+        section=original.section,
+        decided_by=f"{handler.name}, {handler.role}",
+        calculation=after,
+        manual_version=manual_version,
+        approval_limit=record.limit,
+        decided_at=signed.signed_off_at,
+    )
+    database.execute(
+        update(db.decisions)
+        .where(db.decisions.c.claim_id == claim_id)
+        .values(**made.model_dump())
+    )
+    database.execute(insert(db.sign_offs).values(claim_id=claim_id, **dict(signed)))
+    paid = record_payment(database, claim_id, after.payout, signed)
+    said = (
+        f"{handler.name} approved {money(after.payout)}, from a calculation of "
+        f"{money(before.payout)}: {asked.reason}"
+    )
+    add_steps(database, claim_id, [StepIn(kind="amended", content=said, sources=[])])
+    amendment = Amendment(amended_by=handler.name, **kept)
+    return claim_of(
+        with_status(
+            record,
+            "decided",
+            decision=made,
+            sign_off=signed,
+            payment=paid,
+            amendment=amendment,
+        )
+    )
+
+
+@app.post("/api/claims/{claim_id}/amendment", operation_id="amend_claim")
+async def amend_claim(
+    claim_id: str,
+    body: ConfirmedAmendmentIn,
+    handler: SignedIn,
+    request: Request,
+    tasks: BackgroundTasks,
+) -> Claim:
+    """Approve a payout with some of its lines lowered or left out, which pays it."""
+    known = await known_records(request)
+    version = known.versions["claims_manual"]
+
+    def work(database: Connection) -> tuple[Claim, bool]:
+        record = read_claim(database, claim_id)
+        claim = approved_amended(database, record, handler, body, version)
+        return claim, record.row["status"] in FOR_SIGN_OFF
+
+    claim, waited = await in_turn(request, work)
+    # The agent's work on a referral has ended, so it has nothing to carry on with.
+    if waited:
+        tasks.add_task(agent_service.resume_claim, claim_id)
     return claim
 
 

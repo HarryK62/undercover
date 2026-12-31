@@ -88,6 +88,16 @@ class App:
     def sign_off(self, claim_id: str) -> dict[str, Any]:
         return self.call("POST", f"/claims/{at(claim_id)}/sign-off")
 
+    def check_amendment(self, claim_id: str, asked: dict[str, Any]) -> dict[str, Any]:
+        """What an amended payout would pay, or a refusal with why they can't."""
+        return self.call("POST", f"/claims/{at(claim_id)}/amendment/check", asked)
+
+    def amend_claim(
+        self, claim_id: str, asked: dict[str, Any], payout: float
+    ) -> dict[str, Any]:
+        body = {**asked, "payout": payout}
+        return self.call("POST", f"/claims/{at(claim_id)}/amendment", body)
+
     @property
     def turn(self) -> str:
         return f"/copilot/conversations/{self.conversation_id}/turns/{self.turn_id}"

@@ -57,7 +57,7 @@ export function Queue() {
               <th className="amount">Claimed</th>
               <th>Status</th>
               <th>Decision</th>
-              <th className="amount">Payout</th>
+              <th className="amount">Approved payout</th>
             </tr>
           </thead>
           <tbody>
@@ -78,7 +78,9 @@ export function Queue() {
                 </td>
                 <td>{claim.decision ? decisionLabels[claim.decision] : ""}</td>
                 <td className="amount mono">
-                  {claim.payout === null ? "" : money(claim.payout)}
+                  {claim.decision === "approve" && claim.payout !== null
+                    ? money(claim.payout)
+                    : ""}
                 </td>
               </tr>
             ))}

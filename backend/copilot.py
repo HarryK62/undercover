@@ -10,12 +10,12 @@ from sqlalchemy import Connection, RowMapping, insert, select, update
 
 from backend import configuration, db
 from backend.models import (
-    Confirmation,
     Conversation,
     ConversationSummary,
     CopilotStep,
     CopilotStepEnd,
     CopilotStepIn,
+    ToConfirm,
     Turn,
     TurnAnswer,
     TurnState,
@@ -263,7 +263,7 @@ def move(database: Connection, turn: RowMapping, state: TurnState, **more: Any) 
         raise not_working(turn["turn_id"])
 
 
-def pause(database: Connection, turn: RowMapping, asked: Confirmation) -> None:
+def pause(database: Connection, turn: RowMapping, asked: ToConfirm) -> None:
     move(database, turn, "waiting", confirmation=asked.model_dump(), confirmed=None)
 
 
