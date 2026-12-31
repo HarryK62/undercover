@@ -15,9 +15,10 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from agent import mcp_client
-from backend.agent_document import agent_document
+from backend.agent_document import OPERATIONS, agent_document
 from backend.main import app
 from backend.tests.tokens import AGENT
+from context.server import build_server
 
 APP = "undercover-app___"
 CONTEXT = "undercover-context___"
@@ -82,6 +83,18 @@ class Gateway:
         assert name.startswith(APP)
         return {"result": self.ask_app(name.removeprefix(APP), arguments)}
 
+    async def tools(self) -> list[dict[str, Any]]:
+        """The tools of both targets, under the names the Gateway gives them."""
+        ours = [
+            {"name": f"{APP}{name}", "inputSchema": {"type": "object"}}
+            for name in sorted(OPERATIONS)
+        ]
+        theirs = [
+            {**tool.model_dump(exclude_none=True), "name": f"{CONTEXT}{tool.name}"}
+            for tool in await build_server().list_tools()
+        ]
+        return ours + theirs
+
     async def handle(self, request: Request) -> Response:
         if request.method != "POST":
             return Response(status_code=405)
@@ -99,6 +112,8 @@ class Gateway:
                 "serverInfo": {"name": "gateway", "version": "1"},
             }
             reply = {"result": info}
+        elif asked["method"] == "tools/list":
+            reply = {"result": {"tools": await self.tools()}}
         elif asked["method"] == "tools/call":
             called = asked["params"]
             reply = await run_in_threadpool(

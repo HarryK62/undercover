@@ -110,20 +110,20 @@ If the model asks for two sign-offs at once, the first gets a card and the secon
 
 **The success criteria.** One tool starts the whole held-out evaluation, waits for it, and compares each figure with its target in code. The 70% is a constant beside it. It answers with the table's rows ready to show, or with the reason the first two have no figures.
 
-- [ ] Tests: the loop answers after its tools, records each card in order with its times, and stops at 25 calls with a message
-- [ ] Tests: a pause is answered by a freshly built graph on the same saved state, the tool before it isn't run again, and the claim is paid once
-- [ ] Tests: the card shows our records even when the model wrote another amount
-- [ ] Tests: Marcus asks for a sign-off over the limit and gets no card and no call to sign off
-- [ ] Tests: a Cancel signs nothing off, and the conversation goes on
-- [ ] Tests: the sign-in is in no checkpoint, step, log line or printed context
-- [ ] Tests: with `UNDERCOVER_API_KEY` set, no request to our app carries it
-- [ ] Tests: a refusal from our app reaches the model and the card
-- [ ] Tests: the wait goes on until the run ends without calling the model, and stops after 15 minutes in all
-- [ ] Tests: the criteria when met and when missed, with none paid over the limit, and with an evaluation refused, stopped or still going
-- [ ] Tests: a message after a failed turn, a turn cut off in a tool, and a turn stopped at a confirmation
-- [ ] Tests: the seven lookups on both routes against a local MCP server, with the Gateway's app tools left out and the cards showing the tools' own names
-- [ ] Tests: a flagged claim arrives without its story and documents
-- [ ] `npm run check` is green
+- [x] Tests: the loop answers after its tools, records each card in order with its times, and stops at 25 calls with a message
+- [x] Tests: a pause is answered by a freshly built graph on the same saved state, the tool before it isn't run again, and the claim is paid once
+- [x] Tests: the card shows our records even when the model wrote another amount
+- [x] Tests: Marcus asks for a sign-off over the limit and gets no card and no call to sign off
+- [x] Tests: a Cancel signs nothing off, and the conversation goes on
+- [x] Tests: the sign-in is in no checkpoint, step, log line or printed context
+- [x] Tests: with `UNDERCOVER_API_KEY` set, no request to our app carries it
+- [x] Tests: a refusal from our app reaches the model and the card
+- [x] Tests: the wait goes on until the run ends without calling the model, and stops after 15 minutes in all
+- [x] Tests: the criteria when met and when missed, with none paid over the limit, and with an evaluation refused, stopped or still going
+- [x] Tests: a message after a failed turn, a turn cut off in a tool, and a turn stopped at a confirmation
+- [x] Tests: the seven lookups on both routes against a local MCP server, with the Gateway's app tools left out and the cards showing the tools' own names
+- [x] Tests: a flagged claim arrives without its story and documents
+- [x] `npm run check` is green
 
 ## Phase 3: The Copilot as an AgentCore app
 

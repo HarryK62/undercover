@@ -86,6 +86,7 @@ ACCESS = {
             "reject_proposal",
             "find_customers",
             "get_customer",
+            "check_sign_off",
             "get_payouts_over_limit",
             "list_conversations",
             "get_conversation",

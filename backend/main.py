@@ -35,6 +35,7 @@ from backend.models import (
     Claim,
     ClaimHistory,
     ClaimSummary,
+    Confirmation,
     Customer,
     Decision,
     DecisionIn,
@@ -82,6 +83,8 @@ from backend.requests import (
 
 # A claim that fails this many times is left for a handler.
 MAX_ATTEMPTS = 2
+# Where an approval may stand for a handler to sign it off.
+FOR_SIGN_OFF: set[Status] = {"awaiting_signoff", "needs_handler"}
 
 
 @asynccontextmanager
@@ -739,13 +742,27 @@ def decision_to(
 def signed_off(database: Connection, claim_id: str, handler: Handler) -> Claim:
     """Record a sign-off and pay the claim, while it waits for a handler."""
     record = read_claim(database, claim_id)
-    waiting: set[Status] = {"awaiting_signoff", "needs_handler"}
-    decision = decision_to("sign off", record, handler, waiting)
+    decision = decision_to("sign off", record, handler, FOR_SIGN_OFF)
     move(database, record, "decided")
     signed = SignOff(handler_id=handler.handler_id, signed_off_at=db.now())
     database.execute(insert(db.sign_offs).values(claim_id=claim_id, **dict(signed)))
     paid = record_payment(database, claim_id, decision.payout, signed)
     return claim_of(with_status(record, "decided", sign_off=signed, payment=paid))
+
+
+@app.get("/api/claims/{claim_id}/sign-off", operation_id="check_sign_off")
+def check_sign_off(
+    claim_id: str, handler: SignedIn, database: Read, known: Known
+) -> Confirmation:
+    """Get what signing a claim off would pay, or why the handler can't sign it off."""
+    record = read_claim(database, claim_id)
+    decision = decision_to("sign off", record, handler, FOR_SIGN_OFF)
+    return Confirmation(
+        claim_id=claim_id,
+        customer_name=known.customers[record.row["customer_id"]]["name"],
+        amount=decision.payout,
+        reason=decision.reason,
+    )
 
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off")

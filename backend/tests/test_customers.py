@@ -8,7 +8,7 @@ import pytest
 from backend import db
 from backend.tests.decisions import decide
 from backend.tests.evaluations import evaluate
-from backend.tests.tokens import DANA
+from backend.tests.tokens import DANA, MARCUS
 
 COUNT = "/api/payouts-over-limit"
 
@@ -123,3 +123,20 @@ def test_a_payout_is_held_to_the_limit_it_was_decided_under(client):
 def test_an_evaluations_copies_arent_counted(client):
     evaluate(client, "evaluation", tiny=False)
     assert count(client) == (0, 0)
+
+
+def test_what_a_sign_off_would_pay_changes_nothing(client):
+    path = "/api/claims/CLM-1003/sign-off"
+    waiting = client.get(path, headers=DANA)
+    assert waiting.status_code == 409
+    approve(client, "CLM-1003", 3750)
+    found = client.get(path, headers=DANA).json()
+    assert (found["claim_id"], found["amount"]) == ("CLM-1003", 3750)
+    assert found["reason"] == "Covered."
+    refused = client.get(path, headers=MARCUS)
+    assert refused.status_code == 403
+    # The same reason as for the sign-off itself.
+    assert refused.json() == client.post(path, headers=MARCUS).json()
+    assert client.get("/api/claims/CLM-1003").json()["payment"] is None
+    sign_off(client, "CLM-1003")
+    assert client.get(path, headers=DANA).status_code == 409

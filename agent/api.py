@@ -97,16 +97,15 @@ def backend() -> httpx.Client:
     return httpx.Client(base_url=url, timeout=TIMEOUT)
 
 
-def call(
+def send(
     method: str,
     path: str,
+    headers: dict[str, str],
     body: dict[str, Any] | None = None,
     params: dict[str, str] | None = None,
 ) -> Any:
-    """Send one request to the backend and return its JSON, or raise Refused or
-    Stopped. The key is read each time, as a process may load `.env` after it
-    imports this."""
-    headers = {"X-API-Key": os.environ.get(KEY, "")}
+    """Send one request to the backend, with headers that say who it is from, and return
+    its JSON, or raise Refused or Stopped."""
     with backend() as client:
         response = client.request(
             method, f"/api{path}", json=body, params=params, headers=headers
@@ -117,6 +116,17 @@ def call(
             raise Stopped(detail)
         raise Refused(f"Error {status}: {detail}", status, detail)
     return response.json()
+
+
+def call(
+    method: str,
+    path: str,
+    body: dict[str, Any] | None = None,
+    params: dict[str, str] | None = None,
+) -> Any:
+    """Send one request as the agent. The key is read each time, as a process may load
+    `.env` after it imports this."""
+    return send(method, path, {"X-API-Key": os.environ.get(KEY, "")}, body, params)
 
 
 def get_claim(claim_id: str) -> dict[str, Any]:
