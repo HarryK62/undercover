@@ -414,14 +414,25 @@ export interface RoundDetail extends Round {
   proposals: Proposal[];
 }
 
+/** A request the backend refused, with why in its message. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 async function read<T>(response: Response): Promise<T> {
   const body = (await response.json()) as unknown;
   if (!response.ok) {
     const detail = (body as { detail?: unknown }).detail;
-    throw new Error(
+    throw new ApiError(
       typeof detail === "string"
         ? detail
         : `The request failed (${String(response.status)})`,
+      response.status,
     );
   }
   return body as T;

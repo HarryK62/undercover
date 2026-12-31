@@ -151,7 +151,7 @@ function startButton() {
 it("starts a dispatch with N claim agents, 3 to start with", async () => {
   const fetched = serve({
     [LATEST]: null,
-    "POST /api/dispatches": new Reply(202, { agents: 5 }),
+    "POST /api/dispatches": new Reply(202, dispatch({ agents: 5 })),
   });
   render(<RunPanel pollMs={3000} />);
   const agents = await agentsAtOnce();

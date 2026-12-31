@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT, AGENT_PORT, API_KEY } from "./e2e/agent";
 import { AUTH, AUTH_PORT, PASSWORD } from "./e2e/auth";
+import { COPILOT, COPILOT_PORT } from "./e2e/copilot";
 
+const BACKEND = "http://127.0.0.1:8001";
 // Where the stand-in for the judge listens.
 const JUDGE_PORT = 8005;
 const JUDGE = `http://127.0.0.1:${String(JUDGE_PORT)}`;
@@ -45,13 +47,20 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: `node e2e/copilot-stand-in.ts ${String(COPILOT_PORT)} ${BACKEND}`,
+      url: `${COPILOT}/ping`,
+      reuseExistingServer: false,
+    },
+    {
       command: "uv run -m uvicorn backend.main:app --port 8001",
-      url: "http://127.0.0.1:8001/api/health",
+      url: `${BACKEND}/api/health`,
       reuseExistingServer: false,
       env: {
         UNDERCOVER_DB: database,
         UNDERCOVER_AGENT: AGENT,
         UNDERCOVER_AGENT_RUNTIME: "",
+        UNDERCOVER_COPILOT: COPILOT,
+        UNDERCOVER_COPILOT_RUNTIME: "",
         UNDERCOVER_API_KEY: API_KEY,
         VITE_SUPABASE_URL: AUTH,
         OPENROUTER_ORIGIN: JUDGE,
@@ -63,7 +72,7 @@ export default defineConfig({
       url: "http://localhost:5174",
       reuseExistingServer: false,
       env: {
-        UNDERCOVER_API: "http://127.0.0.1:8001",
+        UNDERCOVER_API: BACKEND,
         VITE_SUPABASE_URL: AUTH,
         VITE_SUPABASE_PUBLISHABLE_KEY: "a-publishable-key",
       },

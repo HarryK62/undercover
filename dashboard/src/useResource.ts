@@ -10,6 +10,13 @@ export interface Resource<T> {
   refresh: () => void;
 }
 
+const CHANGED = "undercover-changed";
+
+/** Have the page fetch what it shows again at once, as something has changed. */
+export function refreshPage(): void {
+  window.dispatchEvent(new Event(CHANGED));
+}
+
 /** Fetch a path from the API, and again `pollMs` after each answer unless it is
  * null, so requests never pile up when the answers are slow. */
 export function useResource<T>(
@@ -51,6 +58,16 @@ export function useResource<T>(
       clearTimeout(timer);
     };
   }, [path, pollMs, version]);
+
+  useEffect(() => {
+    const again = () => {
+      setVersion((v) => v + 1);
+    };
+    window.addEventListener(CHANGED, again);
+    return () => {
+      window.removeEventListener(CHANGED, again);
+    };
+  }, []);
 
   return {
     data,

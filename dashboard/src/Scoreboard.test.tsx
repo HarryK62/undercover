@@ -80,7 +80,7 @@ it("lists the evaluations with every measure", async () => {
 it("starts an evaluation with its set, its claims and N", async () => {
   const fetched = serve({
     "GET /api/evaluations": [],
-    "POST /api/evaluations": new Reply(202, {}),
+    "POST /api/evaluations": new Reply(202, evaluation()),
   });
   render(<Scoreboard />);
   expect(

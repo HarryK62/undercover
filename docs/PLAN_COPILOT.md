@@ -158,17 +158,17 @@ If the model asks for two sign-offs at once, the first gets a card and the secon
 
 **End to end.** `e2e/copilot-stand-in.ts` plays a scripted turn through our app with the handler's sign-in.
 
-- [ ] Tests: it opens at first, stays collapsed after a reload, and is on every page
-- [ ] Tests: a card in each state, opened to show what was asked and what came back, with a lookup's file and owner
-- [ ] Tests: an answer with a list, a table and claim links, and one with HTML in it, which shows as text
-- [ ] Tests: Enter sends, Shift+Enter starts a new line, and the box is disabled during a turn and says why during a confirmation
-- [ ] Tests: it checks for steps while a turn works, and stops when it ends or waits
-- [ ] Tests: a sign-in with 19 minutes left is renewed before sending, and one with 21 isn't
-- [ ] End to end: a lookup, an action, a refusal, a confirmation still there after a reload, and a formatted answer
-- [ ] End to end: Marcus doesn't see Dana's conversations
-- [ ] The existing end-to-end tests pass unchanged, with the sidebar open
-- [ ] Checked through the Playwright MCP server in light and dark, wide and narrow
-- [ ] `npm run check` is green
+- [x] Tests: it opens at first, stays collapsed after a reload, and is on every page
+- [x] Tests: a card in each state, opened to show what was asked and what came back, with a lookup's file and owner
+- [x] Tests: an answer with a list, a table and claim links, and one with HTML in it, which shows as text
+- [x] Tests: Enter sends, Shift+Enter starts a new line, and the box is disabled during a turn and says why during a confirmation
+- [x] Tests: it checks for steps while a turn works, and stops when it ends or waits
+- [x] Tests: a sign-in with 19 minutes left is renewed before sending, and one with 21 isn't
+- [x] End to end: a lookup, an action, a refusal, a confirmation still there after a reload, and a formatted answer
+- [x] End to end: Marcus doesn't see Dana's conversations
+- [x] The existing end-to-end tests pass unchanged, with the sidebar open
+- [x] Checked through the Playwright MCP server in light and dark, wide and narrow
+- [x] `npm run check` is green
 
 ## Phase 5: Memory and deployment
 

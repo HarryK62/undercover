@@ -18,6 +18,19 @@ export async function signIn(
     : "Sign-in isn't working at the moment. Try again in a minute.";
 }
 
+/** Longer than a turn of the Copilot's may take, in seconds. */
+const RENEW_WITHIN = 20 * 60;
+
+/** Renew a sign-in that could end while the Copilot is working with it. If it can't be
+ * renewed now, it still has some time left, so it's used as it is. */
+export async function renewSignIn(): Promise<void> {
+  const { data } = await auth.getSession();
+  const expires = data.session?.expires_at;
+  if (expires !== undefined && expires - Date.now() / 1000 < RENEW_WITHIN) {
+    await auth.refreshSession();
+  }
+}
+
 /** Sign out in this browser only. */
 export async function signOut(): Promise<void> {
   await auth.signOut({ scope: "local" });

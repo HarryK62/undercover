@@ -3,6 +3,7 @@ import type { Handler } from "./api";
 import { getMe } from "./api";
 import { auth, signOut } from "./auth";
 import { ClaimView } from "./ClaimView";
+import { Copilot, CopilotTab } from "./Copilot";
 import { Configuration, VersionView } from "./Configuration";
 import { errorText } from "./errors";
 import { EvaluationView } from "./EvaluationView";
@@ -11,6 +12,7 @@ import { Improvement } from "./Improvement";
 import { Pending } from "./Page";
 import { Queue } from "./Queue";
 import { RecipeView } from "./RecipeView";
+import { readOpen, saveOpen } from "./remember";
 import { RoundView } from "./RoundView";
 import { Scoreboard } from "./Scoreboard";
 import { SettingsPage } from "./SettingsPage";
@@ -98,34 +100,58 @@ function SignOutButton() {
 
 function Dashboard({ handler }: Readonly<{ handler: Handler }>) {
   const hash = useHash();
+  const [open, setOpen] = useState(readOpen);
+  const change = (next: boolean) => {
+    saveOpen(next);
+    setOpen(next);
+  };
   return (
     <SignedInHandler value={handler}>
-      <header className="header">
-        <a className="brand" href="#/">
-          UnderCover <span className="tagline">Claims</span>
-        </a>
-        <nav aria-label="Pages">
-          {PAGES.map((page) => (
-            <a
-              key={page.hash}
-              href={page.hash}
-              aria-current={menuPage(hash) === page.hash ? "page" : undefined}
-            >
-              {page.name}
+      <div className={open ? "beside" : "beside closed"}>
+        <div>
+          <header className="header">
+            <a className="brand" href="#/">
+              UnderCover <span className="tagline">Claims</span>
             </a>
-          ))}
-        </nav>
-        <div className="who">
-          <div>
-            {handler.name}
-            <div className="muted small">{handler.role}</div>
-          </div>
-          <SignOutButton />
+            <nav aria-label="Pages">
+              {PAGES.map((page) => (
+                <a
+                  key={page.hash}
+                  href={page.hash}
+                  aria-current={
+                    menuPage(hash) === page.hash ? "page" : undefined
+                  }
+                >
+                  {page.name}
+                </a>
+              ))}
+            </nav>
+            <div className="who">
+              <div>
+                {handler.name}
+                <div className="muted small">{handler.role}</div>
+              </div>
+              <SignOutButton />
+            </div>
+          </header>
+          <main>
+            <Page hash={hash} />
+          </main>
         </div>
-      </header>
-      <main>
-        <Page hash={hash} />
-      </main>
+        {open ? (
+          <Copilot
+            onClose={() => {
+              change(false);
+            }}
+          />
+        ) : (
+          <CopilotTab
+            onOpen={() => {
+              change(true);
+            }}
+          />
+        )}
+      </div>
     </SignedInHandler>
   );
 }

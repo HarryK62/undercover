@@ -153,3 +153,27 @@ it("says so when the handler can't be looked up", async () => {
   expect(await screen.findByText("Try again in a moment.")).toBeDefined();
   expect(screen.getByRole("button", { name: "Sign out" })).toBeDefined();
 });
+
+it("has the Copilot on every page, and remembers whether it's open", async () => {
+  serve({
+    "GET /api/me": dana,
+    "GET /api/claims": [summary()],
+    ...configurationRoutes(),
+  });
+  const first = render(<App />);
+  expect(await screen.findByLabelText("Ask the Copilot")).toBeDefined();
+  go("#/configuration");
+  expect(
+    await screen.findByText("You are the UnderCover Agent."),
+  ).toBeDefined();
+  expect(screen.getByLabelText("Ask the Copilot")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Close the Copilot" }));
+  expect(screen.queryByLabelText("Ask the Copilot")).toBeNull();
+
+  first.unmount();
+  render(<App />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Open the Copilot" }),
+  );
+  expect(screen.getByLabelText("Ask the Copilot")).toBeDefined();
+});
