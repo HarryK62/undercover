@@ -369,6 +369,70 @@ work_periods = Table(
     Column("seconds", Float, nullable=False),
 )
 
+# The handlers' conversations with the Copilot. A conversation's id is also its Runtime
+# session's, its saved state's and its memory's.
+copilot_conversations = Table(
+    "copilot_conversations",
+    metadata,
+    Column("conversation_id", Text, primary_key=True),
+    Column("handler_id", Text, ForeignKey("handlers.handler_id"), nullable=False),
+    # Its first question.
+    Column("title", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    # Updated first by each new turn, which locks the row until the turn is saved.
+    Column("touched_at", Text, nullable=False),
+)
+# What a handler asked, and what became of it. A turn is working, waiting for a
+# confirmation, done or failed, and one working for too long is read as stopped.
+copilot_turns = Table(
+    "copilot_turns",
+    metadata,
+    Column("turn_id", Integer, primary_key=True, autoincrement=True),
+    Column(
+        "conversation_id",
+        Text,
+        ForeignKey("copilot_conversations.conversation_id"),
+        nullable=False,
+        index=True,
+    ),
+    Column("message", Text, nullable=False),
+    Column("state", Text, nullable=False),
+    # When it started, or when the handler last answered a confirmation.
+    Column("working_since", Text, nullable=False),
+    # How long it had worked before then.
+    Column("worked", Float, nullable=False),
+    # The latest payment it asked the handler to confirm, and what they said.
+    Column("confirmation", JSON(none_as_null=True)),
+    Column("confirmed", Boolean),
+    Column("answer", Text),
+    Column("error", Text),
+    Column("model_calls", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+)
+# The tools the Copilot called in a turn, as the sidebar shows them.
+copilot_steps = Table(
+    "copilot_steps",
+    metadata,
+    Column("step_id", Integer, primary_key=True, autoincrement=True),
+    Column(
+        "turn_id",
+        Integer,
+        ForeignKey("copilot_turns.turn_id"),
+        nullable=False,
+        index=True,
+    ),
+    Column("tool", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    # The main input, and all of them.
+    Column("about", Text, nullable=False),
+    Column("asked", Text, nullable=False),
+    Column("state", Text, nullable=False),
+    Column("result", Text),
+    Column("sources", JSON, nullable=False),
+    Column("started_at", Text, nullable=False),
+    Column("seconds", Float),
+)
+
 
 def db_path() -> Path:
     """Return the SQLite file, from UNDERCOVER_DB or the repo root."""

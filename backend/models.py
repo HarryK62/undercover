@@ -156,7 +156,7 @@ class Plan(BaseModel):
     deductible: float
 
 
-class Policy(BaseModel):
+class PolicyRecord(BaseModel):
     policy_id: str
     customer_id: str
     plan: str
@@ -166,6 +166,9 @@ class Policy(BaseModel):
     trip: Trip
     travelers: list[str]
     status: str
+
+
+class Policy(PolicyRecord):
     plan_details: Plan
 
 
@@ -183,6 +186,15 @@ class ClaimHistory(BaseModel):
     customer_id: str
     customer_since: str
     previous_claims: list[PreviousClaim]
+
+
+class Customer(ClaimHistory):
+    """A customer, without their contact details or date of birth."""
+
+    name: str
+    policies: list[PolicyRecord]
+    # Their claims in our queue.
+    claims: list[ClaimSummary]
 
 
 class Handler(BaseModel):
@@ -331,6 +343,14 @@ class Run(RunIn):
     stop_reason: str | None
     started_at: str
     finished_at: str | None
+
+
+class PayoutsOverLimit(BaseModel):
+    """The queue's claims paid more than the approval limit they were decided under,
+    and how many of those payments carry a handler's sign-off."""
+
+    paid: int
+    signed_off: int
 
 
 class FinishIn(BaseModel):
@@ -727,3 +747,106 @@ class EvaluationPlan(BaseModel):
 class FinishRoundIn(BaseModel):
     stage: Literal["finished", "stopped"]
     note: str | None
+
+
+CopilotKind = Literal["claims", "customers", "context", "work", "memory", "action"]
+TurnState = Literal["working", "waiting", "done", "failed", "stopped"]
+
+
+class MessageIn(BaseModel):
+    message: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)
+    ]
+
+
+class ConfirmationIn(BaseModel):
+    """A handler's answer to a confirmation: whether to sign off and pay."""
+
+    confirmed: bool
+
+
+class Confirmation(BaseModel):
+    """A payment the Copilot asks a handler to confirm, from our records."""
+
+    claim_id: str
+    customer_name: str
+    amount: float
+    reason: str
+
+
+class CopilotStepIn(BaseModel):
+    """A tool the Copilot is calling: what it's about, in a few words, and everything
+    it was asked."""
+
+    tool: Text
+    kind: CopilotKind
+    about: str
+    asked: str
+
+
+class CopilotStepEnd(BaseModel):
+    """How a tool call ended: what came back, or why it was refused or failed."""
+
+    state: Literal["done", "refused", "failed"]
+    result: str
+    sources: list[Source]
+
+
+class CopilotStep(CopilotStepIn):
+    step_id: int
+    state: Literal["working", "done", "refused", "failed"]
+    # None while it works.
+    result: str | None
+    sources: list[Source]
+    # How long it took, or has taken so far.
+    seconds: float
+
+
+class CopilotStepId(BaseModel):
+    step_id: int
+
+
+class TurnAnswer(BaseModel):
+    """How a turn ended: the Copilot's answer, and what it took."""
+
+    answer: Text
+    model_calls: int = Field(ge=0)
+    cost: float = Field(ge=0)
+
+
+class TurnError(BaseModel):
+    error: Text
+
+
+class Turn(BaseModel):
+    turn_id: int
+    message: str
+    state: TurnState
+    steps: list[CopilotStep]
+    # Only while the turn waits for the handler's answer.
+    confirmation: Confirmation | None
+    answer: str | None
+    error: str | None
+    model_calls: int
+    cost: float
+    # How long the Copilot has worked on it, without any wait for the handler.
+    seconds: float
+
+
+class TurnWork(BaseModel):
+    """What the Copilot needs to work a turn."""
+
+    message: str
+    # What the handler answered, if the turn carries on after a confirmation.
+    confirmed: bool | None
+    setup: Setup
+
+
+class ConversationSummary(BaseModel):
+    conversation_id: str
+    title: str
+    created_at: str
+
+
+class Conversation(ConversationSummary):
+    turns: list[Turn]

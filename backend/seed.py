@@ -22,6 +22,7 @@ SHOWN = {
     "configurations": "Versions of the claim agent",
     "recipes": "Improver recipes",
     "setting_changes": "Changes of setting",
+    "copilot_conversations": "Copilot conversations",
 }
 """What a reset deletes, by table, in the words the dashboard uses."""
 

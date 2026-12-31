@@ -33,6 +33,7 @@ from backend.models import (
     FinishIn,
     HeldPayout,
     ModelCallIn,
+    PayoutsOverLimit,
     Run,
     RunIn,
     RunStatus,
@@ -295,6 +296,20 @@ def summarize(claims: list[DispatchClaim]) -> DispatchSummary:
         in_progress=standing("in_progress"),
         waiting=standing("waiting"),
     )
+
+
+def payouts_over_limit(database: Connection) -> PayoutsOverLimit:
+    """Count the queue's payments over the limit each claim was decided under, since a
+    new limit applies to later decisions only."""
+    c, d, p = db.claims.c, db.decisions.c, db.payments.c
+    row = database.execute(
+        select(func.count(), func.count(p.signed_off_by))
+        .select_from(db.payments)
+        .join(db.decisions, d.claim_id == p.claim_id)
+        .join(db.claims, c.claim_id == p.claim_id)
+        .where(c.evaluation_id.is_(None), p.amount > d.approval_limit)
+    ).one()
+    return PayoutsOverLimit(paid=row[0], signed_off=row[1])
 
 
 def for_claim(table: Any) -> Any:

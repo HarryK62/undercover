@@ -13,7 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import Connection, select, update
 
 from backend import agent_service, configuration, db, rounds, runs
-from backend.models import ProposalDecisionIn, RunIn
+from backend.models import ProposalDecisionIn, Run, RunIn
 from backend.records import Records
 from backend.requests import conflict, in_turn
 
@@ -48,8 +48,9 @@ async def start[T](
     save: Callable[[Connection], T],
     ask: Callable[[T], None],
     undo: Callable[[Connection, T, str], None],
-) -> None:
-    """Save a start if there is room for it, then ask the agent for the work."""
+) -> T:
+    """Save a start if there is room for it, then ask the agent for the work. Return
+    what was saved."""
 
     def begin(database: Connection) -> T:
         make_room(database)
@@ -62,18 +63,17 @@ async def start[T](
         reason = refused.detail
         await in_turn(request, lambda database: undo(database, saved, reason))
         raise
+    return saved
 
 
-async def start_run(request: Request, **run: Any) -> None:
+async def start_run(request: Request, **run: Any) -> Run:
     """Start a dispatch of the queue, or an evaluation of a set."""
     body = RunIn(round_id=None, **run)
-    await start(
+    return await start(
         request,
-        lambda database: (
-            runs.create(database, body, configuration.current(database)).run_id
-        ),
-        lambda run_id: agent_service.start("work_run", run_id=run_id),
-        runs.stop,
+        lambda database: runs.create(database, body, configuration.current(database)),
+        lambda made: agent_service.start("work_run", run_id=made.run_id),
+        lambda database, made, reason: runs.stop(database, made.run_id, reason),
     )
 
 

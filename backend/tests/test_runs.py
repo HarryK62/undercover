@@ -1,4 +1,5 @@
 import httpx
+import pytest
 
 from backend.tests.decisions import decide
 from backend.tests.making import make_run
@@ -210,3 +211,21 @@ def test_sign_off_needs_an_unpaid_approval(client):
         release(client)
     response = client.post("/api/claims/CLM-1001/sign-off", headers=DANA)
     assert response.status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/dispatches", {"agents": 4}),
+        (
+            "/api/evaluations",
+            {"agents": 4, "claim_set": "held_out", "tiny": True},
+        ),
+    ],
+)
+def test_a_start_answers_with_the_run_a_handler_can_follow(client, path, body):
+    started = client.post(path, json=body, headers=DANA).json()
+    assert (started["run_id"], started["status"]) == (1, "running")
+    assert started["agents"] == 4
+    del client.headers["X-API-Key"]
+    assert client.get("/api/runs/1", headers=DANA).json() == started

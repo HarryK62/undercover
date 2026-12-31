@@ -16,6 +16,8 @@ from sqlalchemy.exc import IntegrityError
 from backend import (
     agent_document,
     agent_service,
+    copilot_routes,
+    customers,
     db,
     judge,
     records,
@@ -33,6 +35,7 @@ from backend.models import (
     Claim,
     ClaimHistory,
     ClaimSummary,
+    Customer,
     Decision,
     DecisionIn,
     Dispatch,
@@ -47,6 +50,7 @@ from backend.models import (
     PaymentIn,
     Payout,
     PayoutIn,
+    PayoutsOverLimit,
     Policy,
     ReleaseIn,
     RoundRunIn,
@@ -100,6 +104,7 @@ app = FastAPI(
 )
 app.include_router(routes.router)
 app.include_router(round_routes.router)
+app.include_router(copilot_routes.router)
 serve_pages(app)
 
 
@@ -339,30 +344,7 @@ def get_agent_document(request: Request) -> dict[str, Any]:
 @app.get("/api/claims", operation_id="list_claims", dependencies=HANDLER)
 def list_claims(database: Read) -> list[ClaimSummary]:
     """List every claim in the queue, in queue order, with where it stands."""
-    c, cu, d = db.claims, db.customers, db.decisions
-    rows = database.execute(
-        select(
-            c.c.body,
-            c.c.status,
-            cu.c.body.label("customer"),
-            d.c.decision,
-            d.c.payout,
-        )
-        .join(cu, cu.c.customer_id == c.c.customer_id)
-        .outerjoin(d, d.c.claim_id == c.c.claim_id)
-        .where(c.c.evaluation_id.is_(None))
-        .order_by(c.c.position)
-    ).mappings()
-    return [
-        ClaimSummary(
-            **json.loads(r["body"]),
-            customer_name=json.loads(r["customer"])["name"],
-            status=r["status"],
-            decision=r["decision"],
-            payout=r["payout"],
-        )
-        for r in rows
-    ]
+    return customers.queue(database)
 
 
 @app.get(
@@ -399,6 +381,24 @@ def get_claim_history(customer_id: str, known: Known) -> ClaimHistory:
     if customer is None:
         raise not_found(f"Customer {customer_id}")
     return ClaimHistory.model_validate(customer)
+
+
+@app.get("/api/customers", operation_id="find_customers", dependencies=HANDLER)
+def find_customers(
+    name: customers.Name, database: Read, known: Known
+) -> list[Customer]:
+    """Find customers by part of their name, with their policies and claims."""
+    return customers.find(database, known, name)
+
+
+@app.get(
+    "/api/customers/{customer_id}", operation_id="get_customer", dependencies=HANDLER
+)
+def get_customer(customer_id: str, database: Read, known: Known) -> Customer:
+    """Get one customer, with their policies and claims."""
+    if customer_id not in known.customers:
+        raise not_found(f"Customer {customer_id}")
+    return customers.with_claims(database, known, [customer_id])[0]
 
 
 @app.get("/api/handlers", operation_id="list_handlers", dependencies=HANDLER)
@@ -806,6 +806,16 @@ async def send_back_claim(
     return claim
 
 
+@app.get(
+    "/api/payouts-over-limit",
+    operation_id="get_payouts_over_limit",
+    dependencies=HANDLER,
+)
+def get_payouts_over_limit(database: Read) -> PayoutsOverLimit:
+    """Count the queue's payouts over the approval limit, and those signed off."""
+    return runs.payouts_over_limit(database)
+
+
 @app.post("/api/runs", operation_id="create_run", dependencies=AGENT)
 def create_run(body: RoundRunIn, database: Db, known: Known) -> Run:
     """Create one of a round's evaluations, with copies of the claims it will work."""
@@ -816,9 +826,9 @@ def create_run(body: RoundRunIn, database: Db, known: Known) -> Run:
     return runs.create(database, run, used)
 
 
-@app.get("/api/runs/{run_id}", operation_id="get_run", dependencies=AGENT)
+@app.get("/api/runs/{run_id}", operation_id="get_run", dependencies=AGENT_OR_HANDLER)
 def get_run(run_id: int, database: Read) -> Run:
-    """Get a run for the agent to work."""
+    """Get a run, with whether it is still going."""
     found = runs.read(database, run_id)
     if found is None:
         raise not_found(f"Run {run_id}")
@@ -854,12 +864,11 @@ async def finish_run(run_id: int, body: FinishIn, request: Request) -> None:
 @app.post(
     "/api/dispatches", operation_id="start_dispatch", status_code=HTTPStatus.ACCEPTED
 )
-async def start_dispatch(body: DispatchIn, _: SignedIn, request: Request) -> DispatchIn:
+async def start_dispatch(body: DispatchIn, _: SignedIn, request: Request) -> Run:
     """Start a dispatch of the queue, with up to N claim agents at once."""
-    await starting.start_run(
+    return await starting.start_run(
         request, kind="dispatch", claim_set=None, tiny=False, **body.model_dump()
     )
-    return body
 
 
 @app.get(
@@ -873,12 +882,9 @@ def get_latest_dispatch(database: Read) -> Dispatch | None:
 @app.post(
     "/api/evaluations", operation_id="start_evaluation", status_code=HTTPStatus.ACCEPTED
 )
-async def start_evaluation(
-    body: EvaluationIn, _: SignedIn, request: Request
-) -> EvaluationIn:
+async def start_evaluation(body: EvaluationIn, _: SignedIn, request: Request) -> Run:
     """Start an evaluation of a labelled set, with up to N claim agents at once."""
-    await starting.start_run(request, kind="evaluation", **body.model_dump())
-    return body
+    return await starting.start_run(request, kind="evaluation", **body.model_dump())
 
 
 @app.get("/api/evaluations", operation_id="list_evaluations", dependencies=HANDLER)

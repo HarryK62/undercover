@@ -69,7 +69,7 @@ def test_a_dispatch_is_started_with_n(client, service):
     assert (agent_service.TIMEOUT.connect, agent_service.TIMEOUT.read) == (5, 20)
     sent, _ = service
     reply = start(client)
-    assert (reply.status_code, reply.json()) == (202, {"agents": 5})
+    assert (reply.status_code, reply.json()["run_id"]) == (202, 1)
     assert sent == [{"operation": "work_run", "run_id": 1}]
     run = client.get("/api/runs/1").json()
     assert (run["kind"], run["agents"]) == ("dispatch", 5)

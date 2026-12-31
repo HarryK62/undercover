@@ -155,9 +155,10 @@ def test_an_evaluation_is_started_with_its_set_and_n(client, service):
     sent, _ = service
     body = {"agents": 5, "claim_set": "held_out", "tiny": True}
     reply = client.post("/api/evaluations", json=body, headers=DANA)
-    assert (reply.status_code, reply.json()) == (202, body)
+    assert reply.status_code == 202
     assert sent == [{"operation": "work_run", "run_id": 1}]
     run = client.get("/api/runs/1").json()
+    assert reply.json() == run
     assert body | {"kind": "evaluation", "status": "running"} == {
         name: run[name] for name in (*body, "kind", "status")
     }
