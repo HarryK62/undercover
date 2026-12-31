@@ -1,8 +1,9 @@
 import { Answer } from "./Answer";
 import type { Confirmation } from "./api";
+import { Asked } from "./Asked";
+import { actionOf, questionOf } from "./confirmation";
 import type { Turn } from "./copilotApi";
 import { duration, modelCost, money } from "./format";
-import { PayoutChanges } from "./PayoutChanges";
 import { StepCard } from "./StepCard";
 
 const STOPPED =
@@ -17,14 +18,14 @@ function Confirm({
   busy: boolean;
   onAnswer: (confirmed: boolean) => void;
 }>) {
-  const action =
-    asked.was === undefined ? "Sign off and pay" : "Approve and pay";
+  const declines = asked.decision === "decline";
   return (
-    <section className="confirm" aria-label="Confirm the payment">
-      <h3>
-        {action} {money(asked.amount)}?
-      </h3>
-      <dl>
+    <section
+      className="confirm"
+      aria-label={declines ? "Confirm the decline" : "Confirm the payment"}
+    >
+      <h3>{questionOf(asked)}</h3>
+      <Asked asked={asked}>
         <dt>Claim</dt>
         <dd>
           <a className="mono" href={`#/claims/${asked.claim_id}`}>
@@ -33,12 +34,13 @@ function Confirm({
         </dd>
         <dt>Customer</dt>
         <dd>{asked.customer_name}</dd>
-        <dt>Amount</dt>
-        <dd className="number">{money(asked.amount)}</dd>
-        <PayoutChanges asked={asked} />
-        <dt>Reason</dt>
-        <dd>{asked.reason}</dd>
-      </dl>
+        {!declines && (
+          <>
+            <dt>Amount</dt>
+            <dd className="number">{money(asked.amount)}</dd>
+          </>
+        )}
+      </Asked>
       <div className="actions">
         <button
           type="button"
@@ -57,7 +59,7 @@ function Confirm({
             onAnswer(true);
           }}
         >
-          {action}
+          {actionOf(asked)}
         </button>
       </div>
     </section>

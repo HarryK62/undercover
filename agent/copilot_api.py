@@ -98,6 +98,16 @@ class App:
         body = {**asked, "payout": payout}
         return self.call("POST", f"/claims/{at(claim_id)}/amendment", body)
 
+    def check_settlement(self, claim_id: str, asked: dict[str, Any]) -> dict[str, Any]:
+        """What a decision on a referred claim would do, or a refusal with why not."""
+        return self.call("POST", f"/claims/{at(claim_id)}/settlement/check", asked)
+
+    def settle_claim(
+        self, claim_id: str, asked: dict[str, Any], payout: float
+    ) -> dict[str, Any]:
+        body = {**asked, "payout": payout}
+        return self.call("POST", f"/claims/{at(claim_id)}/settlement", body)
+
     @property
     def turn(self) -> str:
         return f"/copilot/conversations/{self.conversation_id}/turns/{self.turn_id}"

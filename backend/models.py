@@ -98,11 +98,11 @@ class SentBack(BaseModel):
 
 
 class Amendment(BaseModel):
-    """What the agent had recorded on a claim whose payout a handler amended."""
+    """What the agent had recorded on a claim that a handler then amended or settled."""
 
     decision: Decision
-    # The calculation the handler amended.
-    calculation: Calculation
+    # The agent's calculation, if it had made one.
+    calculation: Calculation | None
     # The handler's name.
     amended_by: str
     amended_at: str
@@ -155,7 +155,7 @@ class Claim(BaseModel):
     payment: Payment | None
     # The earlier decisions handlers sent back, oldest first.
     sent_back: list[SentBack]
-    # Set once a handler has amended the payout, or while one still may.
+    # Set once a handler has amended or settled it, or while one may amend it.
     amendment: Amendment | None
     to_amend: Amendable | None
     # The evaluation this copy was made for, if it is one.
@@ -350,6 +350,26 @@ class Payout(BaseModel):
     calculation: list[PayoutStep]
     payout: float
     needs_sign_off: bool
+
+
+class SettlementIn(BaseModel):
+    """A handler's own decision on a claim the agent referred to them."""
+
+    decision: Literal["approve", "decline"]
+    # What an approval covers. None for a decline.
+    covered: PayoutIn | None
+    # The part of the policy wording it relies on.
+    section: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ]
+    reason: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+    ]
+
+
+class ConfirmedSettlementIn(SettlementIn):
+    # What the handler was told it pays: nothing for a decline.
+    payout: float
 
 
 class DispatchIn(BaseModel):
@@ -834,8 +854,16 @@ class AmendmentConfirmation(Confirmation):
     changes: list[PayoutChange]
 
 
-# The fuller one first, as it has everything the other has.
-ToConfirm = AmendmentConfirmation | Confirmation
+class SettlementConfirmation(Confirmation):
+    """A handler's decision on a referred claim, to confirm. A decline pays nothing."""
+
+    decision: Literal["approve", "decline"]
+    section: str
+    calculation: Calculation | None
+
+
+# The fuller ones first, as they have everything the last has.
+ToConfirm = AmendmentConfirmation | SettlementConfirmation | Confirmation
 
 
 class CopilotStepIn(BaseModel):

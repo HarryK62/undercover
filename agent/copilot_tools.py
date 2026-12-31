@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from agent import api, copilot_context, harness, memory
 from agent.copilot_api import App
+from agent.tools import Benefit, Line
 
 log = logging.getLogger(__name__)
 
@@ -60,12 +61,14 @@ Turn = ToolRuntime[TurnContext]
 def claim_for_copilot(claim: dict[str, Any]) -> dict[str, Any]:
     """A claim as the Copilot sees it. One the security check flagged comes without the
     customer's own words, which hold an instruction for a model."""
-    decision = claim["decision"]
+    # Once a handler has decided it, the check's own decision is kept beside theirs.
+    kept = claim["amendment"]
+    decision = kept["decision"] if kept else claim["decision"]
     if not decision or decision["decided_by"] != harness.CHECK:
         return claim
     hidden = {"story", "documents"}
-    kept = {name: value for name, value in claim.items() if name not in hidden}
-    return {**kept, "withheld": WITHHELD}
+    shown = {name: value for name, value in claim.items() if name not in hidden}
+    return {**shown, "withheld": WITHHELD}
 
 
 def needs_a_handler(claims: list[dict[str, Any]]) -> dict[str, Any]:
@@ -374,6 +377,48 @@ def amend_payout(claim_id: str, changes: list[LineChange], reason: str) -> str:
     raise NotImplementedError("The graph does this once the handler has confirmed")
 
 
+@tool
+def approve_claim(  # noqa: PLR0913, PLR0917
+    claim_id: str,
+    benefit: Benefit,
+    lines: list[Line],
+    paid_by_others: float,
+    section: str,
+    reason: str,
+) -> str:
+    """Approve a claim the agent referred, as the handler decided, which pays it. Our
+    app works out the payout from what is covered, with our limits and deductible. For a
+    claim whose to_amend isn't null, a senior handler can use amend_payout instead. The
+    handler sees a card with the calculation, and nothing is paid unless they confirm it
+    there, so don't ask them to confirm first. One at a time.
+
+    Args:
+        claim_id: The claim
+        benefit: The benefit it is paid under
+        lines: What the handler covers, one line for each item or expense on the claim,
+            with the rest left out
+        paid_by_others: Anything a carrier, hotel or other party has paid or refunded
+            for the same loss, or 0
+        section: The section of the policy wording it relies on, such as 3. Trip Delay
+        reason: Why, in the handler's own words. It goes on record in their name
+    """
+    raise NotImplementedError("The graph does this once the handler has confirmed")
+
+
+@tool
+def decline_claim(claim_id: str, section: str, reason: str) -> str:
+    """Decline a claim the agent referred, as the handler decided. The handler sees a
+    card, and nothing is recorded unless they confirm it there, so don't ask them to
+    confirm first. One at a time.
+
+    Args:
+        claim_id: The claim
+        section: The section of the policy wording it relies on, such as an exclusion
+        reason: Why, in the handler's own words. It goes on record in their name
+    """
+    raise NotImplementedError("The graph does this once the handler has confirmed")
+
+
 KINDS: dict[str, Kind] = {
     "list_claims": "claims",
     "get_claim": "claims",
@@ -392,9 +437,11 @@ KINDS: dict[str, Kind] = {
     "check_success_criteria": "action",
     "sign_off": "action",
     "amend_payout": "action",
+    "approve_claim": "action",
+    "decline_claim": "action",
 }
-# The tools that pay, which the graph runs once the handler has confirmed.
-PAYING: list[BaseTool] = [sign_off, amend_payout]
+# The tools that decide a claim, which the graph runs once the handler has confirmed.
+DECIDING: list[BaseTool] = [sign_off, amend_payout, approve_claim, decline_claim]
 OURS: list[BaseTool] = [
     list_claims,
     get_claim,
@@ -419,11 +466,18 @@ def shorten(text: str, limit: int) -> str:
 
 def about(arguments: dict[str, Any]) -> str:
     """A tool's main input, in a few words."""
+
+    def lines(value: list[Any]) -> str:
+        return f"{len(value)} line{'' if len(value) == 1 else 's'}"
+
     words = {
         "agents": lambda value: f"{value} agents",
         "run_id": lambda value: f"run {value}",
         "number": lambda value: f"section {value}",
-        "changes": lambda value: f"{len(value)} line{'' if len(value) == 1 else 's'}",
+        "changes": lines,
+        "lines": lines,
+        "benefit": lambda value: str(value).replace("_", " "),
+        "paid_by_others": lambda value: f"${value:,.2f} paid by others",
         "tiny": lambda value: "five tiny claims" if value else "whole set",
     }
     said = [
@@ -524,5 +578,5 @@ def tool_node(tools: list[BaseTool]) -> ToolNode:
 
 
 def every_tool() -> list[BaseTool]:
-    """What the Copilot can call, but for the tools that pay."""
+    """What the Copilot can call, but for the tools that decide a claim."""
     return [*OURS, *copilot_context.lookups()]

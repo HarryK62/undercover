@@ -2,7 +2,7 @@ import type { Calculation, Decision } from "./api";
 import { money, when } from "./format";
 
 /** How the payout was worked out, line by line. Lines repeat, so they go by place. */
-function CalculationTable({
+export function CalculationTable({
   calculation,
 }: Readonly<{ calculation: Calculation }>) {
   return (

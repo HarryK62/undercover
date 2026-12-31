@@ -254,6 +254,41 @@ it("shows what an amended payout was, and what changes", async () => {
   expect(screen.getByRole("button", { name: "Approve and pay" })).toBeDefined();
 });
 
+it("shows a decision on a referral, with its section and calculation", async () => {
+  const { confirmation } = waiting;
+  if (!confirmation) throw new Error("nothing to confirm");
+  const decided = { ...confirmation, section: "9. General Exclusions" };
+  await reopened({
+    ...waiting,
+    confirmation: {
+      ...decided,
+      amount: 0,
+      decision: "decline",
+      calculation: null,
+    },
+  });
+  const decline = screen.getByRole("region", { name: "Confirm the decline" });
+  expect(decline.textContent).toContain(`Decline ${confirmation.claim_id}?`);
+  expect(decline.textContent).toContain("Section9. General Exclusions");
+  expect(decline.textContent).not.toContain("$");
+  expect(
+    screen.getByRole("button", { name: "Decline the claim" }),
+  ).toBeDefined();
+  cleanup();
+  const lines = [{ step: "Dental exam", amount: 290 }];
+  await reopened({
+    ...waiting,
+    confirmation: {
+      ...decided,
+      decision: "approve",
+      calculation: { lines, payout: 3750 },
+    },
+  });
+  const approve = screen.getByRole("region", { name: "Confirm the payment" });
+  expect(approve.textContent).toContain("Approve and pay $3,750.00?");
+  expect(approve.textContent).toContain("Dental exam$290.00");
+});
+
 it.each([
   ["Sign off and pay", true],
   ["Cancel", false],

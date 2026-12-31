@@ -6,6 +6,7 @@ import { Amend } from "./Amend";
 import { DecisionRecord } from "./DecisionRecord";
 import { useHandler } from "./handler";
 import { PageHeader, Pending, Stale } from "./Page";
+import { Settle } from "./Settle";
 import { SignOff } from "./SignOff";
 import { StatusBadge } from "./StatusBadge";
 import { Steps } from "./Steps";
@@ -90,7 +91,7 @@ function DecisionPanel({
   onChange,
 }: Readonly<{ claim: Claim; onChange: () => void }>) {
   const { decision, payment, to_amend: toAmend } = claim;
-  const handler = useHandler();
+  const canAmend = useHandler().can_approve_over_limit && toAmend !== null;
   if (decision === null) {
     return (
       <p className="muted">
@@ -121,22 +122,36 @@ function DecisionPanel({
         </p>
       )}
       <SignOffPanel claim={claim} onChange={onChange} />
-      {toAmend && handler.can_approve_over_limit && (
+      {canAmend && (
         <Amend claim={claim} toAmend={toAmend} onAnswered={onChange} />
+      )}
+      {decision.decision === "refer" && claim.evaluation_id === null && (
+        <Settle
+          claim={claim}
+          referral={decision}
+          canApprove={!canAmend}
+          onAnswered={onChange}
+        />
       )}
     </>
   );
 }
 
-/** What the agent had recorded, on a claim whose payout a handler amended. */
+/** What the agent had recorded, on a claim a handler then amended or settled. */
 function AmendedDecision({ claim }: Readonly<{ claim: Claim }>) {
   if (claim.amendment === null) return null;
   const { decision, calculation, amended_by, amended_at } = claim.amendment;
   return (
     <section className="sent-back">
       <h3>
-        Amended: {decisionLabels[decision.decision]}, worked out as{" "}
-        <span className="mono">{money(calculation.payout)}</span>
+        {calculation ? "Amended" : "Settled"}:{" "}
+        {decisionLabels[decision.decision]}
+        {calculation && (
+          <>
+            , worked out as{" "}
+            <span className="mono">{money(calculation.payout)}</span>
+          </>
+        )}
       </h3>
       <p>
         {amended_by} on {when(amended_at)}

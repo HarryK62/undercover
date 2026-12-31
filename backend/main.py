@@ -41,6 +41,7 @@ from backend.models import (
     ClaimSummary,
     Confirmation,
     ConfirmedAmendmentIn,
+    ConfirmedSettlementIn,
     Customer,
     Decision,
     DecisionIn,
@@ -65,6 +66,8 @@ from backend.models import (
     RunIn,
     SendBackIn,
     SentBack,
+    SettlementConfirmation,
+    SettlementIn,
     SignOff,
     StartIn,
     Status,
@@ -76,7 +79,7 @@ from backend.models import (
 )
 from backend.pages import serve_pages
 from backend.payout import Rules, amend, amendable_lines, calculate
-from backend.records import Known, known_records
+from backend.records import Known, Records, known_records
 from backend.requests import (
     Autocommit,
     Db,
@@ -664,6 +667,17 @@ def record_decision(
     return claim_of(with_status(record, status, decision=made))
 
 
+def worked_out(record: Record, body: PayoutIn, known: Records) -> Payout:
+    """What a claim pays for what is covered, by our payout rules."""
+    policy = known.policies[json.loads(record.row["body"])["policy_id"]]
+    rules = Rules(
+        json.loads(known.documents["plans"]),
+        json.loads(known.documents["company"]),
+        record.limit,
+    )
+    return calculate(policy, body.benefit, body.lines, body.paid_by_others, rules)
+
+
 @app.post(
     "/api/claims/{claim_id}/payout", operation_id="calculate_payout", dependencies=AGENT
 )
@@ -672,14 +686,7 @@ def calculate_payout(
 ) -> Payout:
     """Work out the payout on an approved claim with UnderCover's payout rules."""
     # The calculation is kept, as an approval must record its payout.
-    record = read_claim(database, claim_id)
-    policy = known.policies[json.loads(record.row["body"])["policy_id"]]
-    rules = Rules(
-        json.loads(known.documents["plans"]),
-        json.loads(known.documents["company"]),
-        record.limit,
-    )
-    worked = calculate(policy, body.benefit, body.lines, body.paid_by_others, rules)
+    worked = worked_out(read_claim(database, claim_id), body, known)
     kept = Calculation(lines=worked.calculation, payout=worked.payout)
     database.execute(
         update(db.claims)
@@ -928,29 +935,41 @@ def check_amendment(
     )
 
 
-def approved_amended(
-    database: Connection,
-    record: Record,
-    handler: Handler,
-    asked: ConfirmedAmendmentIn,
-    manual_version: str,
-) -> Claim:
-    """Put the handler's decision in place of the agent's, which is kept, and pay it."""
-    claim_id, original = record.row["claim_id"], record.decision
-    worked = amended(record, handler, asked)
-    before, after = worked.before, worked.after
-    assert original is not None  # noqa: S101
-    if round(asked.payout, 2) != after.payout:
+def confirmed(claim_id: str, told: float, pays: float) -> None:
+    """Refuse a payment that isn't the one the handler was shown."""
+    if round(told, 2) != pays:
         raise conflict(
-            f"Claim {claim_id} would now pay {money(after.payout)}, not "
-            f"{money(asked.payout)}. Look at it again."
+            f"Claim {claim_id} would now pay {money(pays)}, not {money(told)}. "
+            "Look at it again."
         )
+
+
+def decided_by(
+    handler: Handler, record: Record, manual_version: str, **made: Any
+) -> Decision:
+    return Decision(
+        decided_by=f"{handler.name}, {handler.role}",
+        manual_version=manual_version,
+        approval_limit=record.limit,
+        decided_at=db.now(),
+        **made,
+    )
+
+
+def overruled(
+    database: Connection, record: Record, handler: Handler, made: Decision, said: str
+) -> Claim:
+    """Put the handler's decision in place of the agent's, which is kept, and pay it if
+    it is an approval."""
+    claim_id, original = record.row["claim_id"], record.decision
+    before = calculation_to_amend(record)
+    assert original is not None  # noqa: S101
     move(database, record, "decided")
-    signed = SignOff(handler_id=handler.handler_id, signed_off_at=db.now())
     kept = {
         "decision": original.model_dump(),
-        "calculation": before.model_dump(),
-        "amended_at": signed.signed_off_at,
+        # Without one, this is saved as a JSON null, which the column takes.
+        "calculation": before and before.model_dump(),
+        "amended_at": made.decided_at,
     }
     # A referral is decided before and after, so of two at once this lets one through.
     try:
@@ -960,31 +979,18 @@ def approved_amended(
             )
         )
     except IntegrityError as error:
-        raise conflict(f"Claim {claim_id} has already been amended") from error
-    made = Decision(
-        decision="approve",
-        payout=after.payout,
-        reason=asked.reason,
-        section=original.section,
-        decided_by=f"{handler.name}, {handler.role}",
-        calculation=after,
-        manual_version=manual_version,
-        approval_limit=record.limit,
-        decided_at=signed.signed_off_at,
-    )
+        raise conflict(f"A handler has already decided claim {claim_id}") from error
     database.execute(
         update(db.decisions)
         .where(db.decisions.c.claim_id == claim_id)
         .values(**made.model_dump())
     )
-    database.execute(insert(db.sign_offs).values(claim_id=claim_id, **dict(signed)))
-    paid = record_payment(database, claim_id, after.payout, signed)
-    said = (
-        f"{handler.name} approved {money(after.payout)}, from a calculation of "
-        f"{money(before.payout)}: {asked.reason}"
-    )
+    signed = paid = None
+    if made.decision == "approve":
+        signed = SignOff(handler_id=handler.handler_id, signed_off_at=made.decided_at)
+        database.execute(insert(db.sign_offs).values(claim_id=claim_id, **dict(signed)))
+        paid = record_payment(database, claim_id, made.payout, signed)
     add_steps(database, claim_id, [StepIn(kind="amended", content=said, sources=[])])
-    amendment = Amendment(amended_by=handler.name, **kept)
     return claim_of(
         with_status(
             record,
@@ -992,9 +998,38 @@ def approved_amended(
             decision=made,
             sign_off=signed,
             payment=paid,
-            amendment=amendment,
+            amendment=Amendment(amended_by=handler.name, **kept),
         )
     )
+
+
+def approved_amended(
+    database: Connection,
+    record: Record,
+    handler: Handler,
+    asked: ConfirmedAmendmentIn,
+    manual_version: str,
+) -> Claim:
+    """Approve and pay what an amendment leaves."""
+    worked = amended(record, handler, asked)
+    payout, original = worked.after.payout, record.decision
+    assert original is not None  # noqa: S101
+    confirmed(record.row["claim_id"], asked.payout, payout)
+    made = decided_by(
+        handler,
+        record,
+        manual_version,
+        decision="approve",
+        payout=payout,
+        reason=asked.reason,
+        section=original.section,
+        calculation=worked.after,
+    )
+    said = (
+        f"{handler.name} approved {money(payout)}, from a calculation of "
+        f"{money(worked.before.payout)}: {asked.reason}"
+    )
+    return overruled(database, record, handler, made, said)
 
 
 @app.post("/api/claims/{claim_id}/amendment", operation_id="amend_claim")
@@ -1019,6 +1054,89 @@ async def amend_claim(
     if waited:
         tasks.add_task(agent_service.resume_claim, claim_id)
     return claim
+
+
+def settlement(
+    record: Record, handler: Handler, asked: SettlementIn, known: Records
+) -> Calculation | None:
+    """Work out what a handler's decision on a referred claim pays, or refuse it and
+    say why. A decline has no calculation."""
+    claim_id, decision = record.row["claim_id"], record.decision
+    if record.row["evaluation_id"] is not None:
+        raise conflict(
+            f"Claim {claim_id} is a copy made for an evaluation, so nobody decides it"
+        )
+    if decision is None or decision.decision != "refer":
+        raise conflict(f"Claim {claim_id} isn't referred to a handler")
+    if asked.decision == "decline":
+        if asked.covered is not None:
+            raise unusable("A decline covers nothing")
+        return None
+    if asked.covered is None:
+        raise unusable("An approval needs what is covered")
+    claimed = json.loads(record.row["body"])["amount_claimed"]
+    covered = round(sum(line.amount for line in asked.covered.lines), 2)
+    if covered > claimed:
+        raise unusable(
+            f"That covers {money(covered)}, more than the {money(claimed)} claimed"
+        )
+    worked = worked_out(record, asked.covered, known)
+    if worked.payout <= 0:
+        raise unusable("Nothing would be left to pay. Decline the claim instead")
+    if worked.needs_sign_off and not handler.can_approve_over_limit:
+        raise HTTPException(
+            HTTPStatus.FORBIDDEN,
+            f"This would pay {money(worked.payout)}. {handler.name} can't approve "
+            f"payouts over the limit of {money(record.limit)}",
+        )
+    return Calculation(lines=worked.calculation, payout=worked.payout)
+
+
+@app.post("/api/claims/{claim_id}/settlement/check", operation_id="check_settlement")
+def check_settlement(
+    claim_id: str, body: SettlementIn, handler: SignedIn, database: Read, known: Known
+) -> SettlementConfirmation:
+    """Get what a decision on a referred claim would pay, or why it can't be made."""
+    record = read_claim(database, claim_id)
+    calculation = settlement(record, handler, body, known)
+    return SettlementConfirmation(
+        claim_id=claim_id,
+        customer_name=known.customers[record.row["customer_id"]]["name"],
+        amount=calculation.payout if calculation else 0,
+        reason=body.reason,
+        decision=body.decision,
+        section=body.section,
+        calculation=calculation,
+    )
+
+
+@app.post("/api/claims/{claim_id}/settlement", operation_id="settle_claim")
+def settle_claim(
+    claim_id: str,
+    body: ConfirmedSettlementIn,
+    handler: SignedIn,
+    database: Db,
+    known: Known,
+) -> Claim:
+    """Approve a claim the agent referred, which pays it, or decline it."""
+    record = read_claim(database, claim_id)
+    calculation = settlement(record, handler, body, known)
+    payout = calculation.payout if calculation else 0
+    confirmed(claim_id, body.payout, payout)
+    made = decided_by(
+        handler,
+        record,
+        known.versions["claims_manual"],
+        decision=body.decision,
+        payout=payout,
+        reason=body.reason,
+        section=body.section,
+        calculation=calculation,
+    )
+    did = f"approved {money(payout)}" if calculation else "declined the claim"
+    said = f"{handler.name} {did}: {body.reason}"
+    # The agent's work on a referral has ended, so there is nobody to tell.
+    return overruled(database, record, handler, made, said)
 
 
 @app.get(

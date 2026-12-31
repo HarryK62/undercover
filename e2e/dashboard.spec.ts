@@ -193,3 +193,51 @@ test("a senior handler lowers a payout, which pays it", async ({
     page.getByRole("heading", { name: /^Amended: Approved/ }),
   ).toContainText("$1,500.00");
 });
+
+const referral = {
+  decision: "refer",
+  payout: 0,
+  reason: "Nobody can say what happened.",
+  section: "7. Emergency Medical",
+};
+
+test("a handler declines a claim the agent referred", async ({
+  page,
+  request,
+}) => {
+  const claim = "/api/claims/CLM-1016";
+  await request.post(`${claim}/start`, { data: { run_id: null } });
+  await decide(request, claim, referral);
+  await page.goto("/#/claims/CLM-1016");
+  await page.getByRole("button", { name: "Decline", exact: true }).click();
+  const form = page.getByRole("form", { name: "Decline the claim" });
+  await form
+    .getByLabel("Section of the policy wording")
+    .fill("9. General Exclusions");
+  await form.getByLabel(/^Your reason/).fill("He had been drinking.");
+  await form.getByRole("button", { name: "Decline" }).click();
+  const dialog = page.getByRole("dialog", { name: "Decline CLM-1016?" });
+  await dialog.getByRole("button", { name: "Decline the claim" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Settled: Referred" }),
+  ).toBeVisible();
+  await expect(page.locator(".decision")).toHaveText("Declined");
+});
+
+test("a handler approves part of a claim the agent referred", async ({
+  page,
+  request,
+}) => {
+  const claim = "/api/claims/CLM-1013";
+  await request.post(`${claim}/start`, { data: { run_id: null } });
+  await decide(request, claim, referral);
+  await page.goto("/#/claims/CLM-1013");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  const form = page.getByRole("form", { name: "Approve the claim" });
+  await form.getByLabel(/^Your reason/).fill("The records settle it.");
+  await form.getByRole("button", { name: "Work out the payout" }).click();
+  const dialog = page.getByRole("dialog", { name: /^Approve and pay \$/ });
+  await expect(dialog.getByRole("table")).toContainText("Payout");
+  await dialog.getByRole("button", { name: "Approve and pay" }).click();
+  await expect(page.getByText(/^Paid \$/)).toBeVisible();
+});

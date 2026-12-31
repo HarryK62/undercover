@@ -86,11 +86,11 @@ export interface SentBack {
   sent_at: string;
 }
 
-/** What the agent had recorded on a claim whose payout a handler amended. */
+/** What the agent had recorded on a claim a handler then amended or settled. */
 export interface Amendment {
   decision: Decision;
-  /** The calculation the handler amended. */
-  calculation: Calculation;
+  /** The agent's calculation, if it had made one. */
+  calculation: Calculation | null;
   amended_by: string;
   amended_at: string;
 }
@@ -101,7 +101,7 @@ export interface Amendable {
   payout: number;
 }
 
-/** A payment to confirm, from our records. */
+/** A decision or a payment to confirm, from our records. */
 export interface Confirmation {
   claim_id: string;
   customer_name: string;
@@ -110,6 +110,10 @@ export interface Confirmation {
   /** Only for an amended payout: what it was, and the lines that change. */
   was?: number;
   changes?: { step: string; was: number; now: number }[];
+  /** Only for a claim the agent referred: the handler's decision on it. */
+  decision?: "approve" | "decline";
+  section?: string;
+  calculation?: Calculation | null;
 }
 
 export interface Claim {
