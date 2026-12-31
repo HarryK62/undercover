@@ -91,7 +91,7 @@ After `deploy_app` in Lab 1, run the Part 5 cell that sets `UNDERCOVER_AGENT_RUN
 
 ## Deciding a referred claim
 
-Built on 31 December 2026: Dana told the Copilot to decline CLM-1010, which the agent had referred, and no handler had a way to. It is tested with stand-ins only, not yet with the real model or on AWS.
+Built on 31 December 2026: Dana told the Copilot to decline CLM-1010, which the agent had referred, and no handler had a way to. On AWS the same day, Dana declined CLM-1010 through the Copilot, which looked section 9 of the wording up, asked them to confirm and recorded it, with the referral kept. It wrote a fuller reason than Dana gave, which the card showed before they confirmed. An approval of a referred claim, and the forms on the claim's page, are tested with stand-ins only.
 
 ## The Copilot's live checks
 
