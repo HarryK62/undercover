@@ -84,7 +84,9 @@ On Windows, stopping `npm run dev` can leave the backend's worker process runnin
 
 ## Amending a payout
 
-Built on 31 December 2026, after the handover on AWS: Dana sent CLM-1011 back to have the shoes left out, the agent found the wording covers them and referred the claim, and nobody could then do anything with it. It is tested with stand-ins only, not yet with the real model or on AWS.
+Built on 31 December 2026, after the handover on AWS: Dana sent CLM-1011 back to have the shoes left out, the agent found the wording covers them and referred the claim, and nobody could then do anything with it. On AWS the same day, Dana amended CLM-1011 on its page and it paid $920.00, with the referral kept on record. The Copilot's `amend_payout` is tested with stand-ins only, not yet with the real model.
+
+After `deploy_app` in Lab 1, run the Part 5 cell that sets `UNDERCOVER_AGENT_RUNTIME` and `UNDERCOVER_COPILOT_RUNTIME` again. `deploy_app` clears both, and until then the app can't reach the claim agent or the Copilot.
 
 ## The Copilot's live checks
 
